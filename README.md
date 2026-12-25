@@ -98,6 +98,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Sound that the app calculates live | yes, heard on a real iPhone | add-on |
 | Sound at night on iPhone: a timer that fades out, back after a call, a pause without headphones, buttons on the lock screen | yes, but only tried in the simulator with made-up calls | add-on |
 | Sound at night on Android: the same, with a notification, and it goes on when the app is closed | yes, but only tried in the emulator | add-on |
+| An alarm on Android that rings when the app is closed, a screen that stays on, dimming | yes, but only tried in the emulator | add-on |
 | SVG drawings | yes | add-on |
 | Text with mixed styles, own fonts | yes | yes |
 | Pull to refresh, rotation, the phone's text size | yes | yes |
@@ -227,6 +228,9 @@ tools/android.sh ../my-app
 python tools/names.py ../my-app && blood test              # its tests, without a phone
 ```
 
+An app that sets an alarm (`cmds.alarm_set`) says so in its `Info.plist` with `<key>BoneAlarm</key><true/>`. Only then does the Android app get the permissions,
+the two classes and the sound that this needs, about 60 KB. On the iPhone the alarm comes from the app's own add-on. `v.on_news` tells whether the phone took it.
+
 For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for Android.
 
 `blood check` and `blood test` need no phone tools and also work on Windows.
@@ -238,6 +242,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | [`hello`](examples/hello/app.blood) | The counter above, with its test |
 | [`rain`](examples/rain/app.blood) | Rain to fall asleep to. There is no recording: [`rain.blood`](examples/rain/rain.blood) calculates every drop while it plays |
 | [`ink`](examples/ink/app.blood) | An SVG drawing, mixed text styles and a font of its own |
+| [`alarm`](examples/alarm/app.blood) | An alarm, a dark screen that stays on, and sound until it rings |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, a long list, questions, sharing, saving |
 
 ## How it works
@@ -254,7 +259,8 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 - **On Android it calls the system through JNI,** the table of functions that Android gives to native apps. [`java.blood`](bone/java.blood) makes the
   calls and [`droidkit.blood`](bone/droidkit.blood) lists them.
 - **Android needs five small Java classes,** for taps and other news, the screen reader, and sound that goes on in the background. The build writes them byte by
-  byte with a Blood program, [`classes.blood`](tools/classes.blood). So there is no Java file and no Java compiler.
+  byte with a Blood program, [`classes.blood`](tools/classes.blood). So there is no Java file and no Java compiler. An app with an alarm gets two more, which ring without
+  the app: Android's alarm clock starts our own sound, softly, and a minute later a second alarm checks that it plays. If not, a notification rings instead.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
 - **Some things Apple offers to Swift only,** such as Live Activities. Bone Native has none of that, but an app may bring its own `ios/build.sh`:
   [`tools/iphone.sh`](tools/iphone.sh) runs it and links what it makes. Calls of a module that Bone Native does not know go to the app's class `BoneAddon`.
@@ -264,7 +270,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 |---|---|
 | `bone` | The framework. `kit`, `host`, `work` and `start` are the iPhone side; `java` and the files that begin with `droid` are the Android side |
 | `entry`, `droid` | The functions that iOS and Android call, the same for every app |
-| `examples` | The four apps above |
+| `examples` | The five apps above |
 | `tools` | The scripts that build, and the one for TestFlight |
 | `bench` | The same screen in other frameworks, the measuring scripts and the robot |
 | `docs/art` | The pictures of this page, made with [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) |
@@ -278,6 +284,8 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
 - **It has run on one real iPhone, with one app, and on no real Android phone.** Not checked there yet: sound with the screen locked, and the sleep timer.
 - **No app made with it has been through App Store review.** Apple has accepted one for TestFlight. Use Blood 0.0.23 or newer: programs from 0.0.22 contain two
   private Apple calls (`___ulock_wait`, `___ulock_wake`).
+- **An alarm on Android is lost when the person ends the app with "Force stop"** in the settings, until the app is opened again. Android does that to every app.
+  On a phone with a PIN it rings before the first unlock after a restart, but the app itself can only show after it.
 - **Android builds are arm64 only.** When Android ends the whole app, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
 - It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.
