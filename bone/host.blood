@@ -36,6 +36,14 @@ pub struct Host<S, Msg> {
     keyboard: f32 = 0.0
     /// The function that hears the answer to a question.
     answer: u64 = 0
+    /// The function that iOS calls when it waits no longer, its block, and what iOS calls the wait.
+    expire: u64 = 0
+    expire_at: u64 = 0
+    stay: u64 = 0
+    jobs: u32 = 0
+    edge: u64 = 0
+    wheels: Vec<u64> = []
+    page: u32 = NONE
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -66,8 +74,8 @@ pub layer PhoneRuler: Ruler needs { Kit } {
 }
 
 /// `sound` is the shared memory of the sound and the function that fills it, or zeros.
-pub fn Host.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, root: u64, shared: u64, call: u64, answer: u64) -> Host<S, Msg> {
-    Host<S, Msg> { app: Runtime.new<S, Msg>(move state), root, sound: Sounder { shared, call }, answer }
+pub fn Host.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, root: u64, shared: u64, call: u64, answer: u64, expire: u64) -> Host<S, Msg> {
+    Host<S, Msg> { app: Runtime.new<S, Msg>(move state), root, sound: Sounder { shared, call }, answer, expire }
 }
 
 /// Something happened. `a` and `b` are what UIKit sent along.
@@ -141,7 +149,10 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         w.word(1)
         w.word((picked >> 32).to_u32())
         w.str("")
+    } else if what >= AT_REFRESH {
+        if !h.phone_news(mut w, what, a) { return }
     } else if what == AT_DONE {
+        h.job_ended()
         let at = Kit.big_number_of(Obj { raw: a })
         let j = job_at(at)
         if j.token == 0 {
@@ -175,7 +186,7 @@ priv fn Host.send<S: std.Storable, Msg: std.Clone + std.Storable>(
         let bytes = std.bytes.Bytes.with_capacity(w.words.len() * 4 + 12)
         bytes.push_u32_le((now & 0xFFFF_FFFF).to_u32())
         bytes.push_u32_le((now >> 32).to_u32())
-        bytes.push_u32_le(0u32)
+        bytes.push_u32_le(zone_word())
         for word in w.words { bytes.push_u32_le(word) }
         h.app.step(bytes.view_of(), draw, on)
         h.replies.words.clear()
@@ -194,6 +205,7 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
         width: r.c.to_f32()
         height: r.d.to_f32()
         scale: scale.to_f32()
+        font_scale: letter_scale(root)
         dark: Kit.look(Kit.traits(root)) == 2
         top: safe.a.to_f32()
         left: safe.b.to_f32()
@@ -293,7 +305,9 @@ priv fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S
             let _ = c.str(w)
         } else if op == OP_ANIMATE {
             c.at += 2
-        } else if op == OP_CLEAR_TIMER || op == OP_CANCEL || op == OP_BACK {
+        } else if op == OP_BACK {
+            h.hear_back(c.next(w) == 1)
+        } else if op == OP_CLEAR_TIMER || op == OP_CANCEL {
             c.at += 1
         } else if op == OP_MEASURE {
             h.measure(c.next(w))
@@ -350,6 +364,8 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         Kit.class(c"UISwitch")
     } else if view == V_SPINNER {
         Kit.class(c"UIActivityIndicatorView")
+    } else if view == V_REFRESH {
+        Kit.class(c"UIRefreshControl")
     } else if view == V_IMAGE {
         Kit.class(c"UIImageView")
     } else if view == V_INPUT {
@@ -359,7 +375,7 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         h.pieces[slot] = Piece { view }
         return
     } else {
-        Kit.class(c"UIView")
+        Kit.class(c"BoneBox")
     }
     let o = Kit.make(class)
     let root = Obj { raw: h.root }
@@ -367,6 +383,7 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
     if view == V_SLIDER { Kit.on(o, root, Kit.sel(c"boneSlide:"), 4096) }
     if view == V_SWITCH { Kit.on(o, root, Kit.sel(c"boneFlip:"), 4096) }
     if view == V_SPINNER { Kit.spin(o) }
+    if view == V_REFRESH { Kit.on(o, root, Kit.sel(c"boneRefresh:"), 4096) }
     if view == V_SCROLL {
         Kit.set_delegate(o, root)
         Kit.set_adjust(o, 2)
@@ -386,8 +403,13 @@ priv fn Host.adopt<S, Msg>(mut h: Host<S, Msg>, mut c: Cut, w: Vec<u32>, slot: u
     let count = c.next(w)
     let o = h.pieces[slot].obj
     for _ in 0..count {
-        let child = h.pieces[c.next(w).to_u64()].obj
-        if o != 0 && child != 0 { Kit.add(Obj { raw: o }, Obj { raw: child }) }
+        let at = c.next(w).to_u64()
+        let child = h.pieces[at].obj
+        if o != 0 && child != 0 && h.pieces[at].view == V_REFRESH {
+            // The scroll view puts it where it belongs, once.
+            if h.pieces[at].told == 0 { Kit.set_refresher(Obj { raw: o }, Obj { raw: child }) }
+            h.pieces[at].told = 1
+        } else if o != 0 && child != 0 { Kit.add(Obj { raw: o }, Obj { raw: child }) }
     }
 }
 
@@ -419,7 +441,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = Obj { raw: h.pieces[slot].obj }
         let f = h.layout.frames[i]
-        if o.raw != 0 && f != h.pieces[slot].frame {
+        if o.raw != 0 && f != h.pieces[slot].frame && h.pieces[slot].view != V_REFRESH {
             h.pieces[slot].frame = f
             // The middle and the size, because a frame means nothing while a view is turned or scaled.
             let r = Kit.bounds(o)
@@ -428,14 +450,16 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
             if h.pieces[slot].gradient != 0 { Kit.set_frame(Obj { raw: h.pieces[slot].gradient }, Four { a: 0.0, b: 0.0, c: f.w.to_f64(), d: f.h.to_f64() }) }
         }
         if h.pieces[slot].view == V_SCROLL && i + 1 < n {
-            let inside = h.layout.frames[i + 1]
+            let inside = h.layout.frames[if h.app.view.tree.nodes[i + 1].view == V_REFRESH && i + 2 < n { i + 2 } else { i + 1 }]
             if inside != h.pieces[slot].content {
                 h.pieces[slot].content = inside
                 Kit.set_content(o, Pair { x: (inside.x + inside.w).to_f64(), y: (inside.y + inside.h).to_f64() })
             }
         }
     }
+    h.speak_top()
     Kit.commit(still)
+    h.turn_wheels()
 }
 
 priv fn known(v: f32, other: f32) -> f64 { (if v == UNSET { other } else { v }).to_f64() }
@@ -444,6 +468,12 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     let o = Obj { raw: h.pieces[slot].obj }
     let s = h.app.view.tree.nodes[i].style
     let view = h.pieces[slot].view
+    if view == V_REFRESH {
+        let tint = h.app.view.tree.attr_bits(i.to_u32(), K_TINT_COLOR)
+        if tint != 0 { Kit.set_tint(o, paint(Color { argb: tint })) }
+        h.wheels.push(slot)
+        return
+    }
     let layer = Kit.layer(o)
     if view != V_SLIDER && view != V_SWITCH && view != V_SPINNER {
         Kit.set_back(o, paint(if s.gradient_to.argb != 0 { CLEAR } else { s.background }))
@@ -469,13 +499,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
         tx: s.move_x.to_f64(), ty: s.move_y.to_f64()
     })
     let node = i.to_u32()
-    let name = h.app.view.tree.attr_str(node, K_ACCESSIBILITY_LABEL)
-    if name.len() > 0 { Kit.set_label(o, words(name)) }
-    if h.app.view.tree.nodes[i].flags & F_PRESS != 0 {
-        Kit.set_readable(o, true)
-        Kit.set_traits(o, 1)
-        if name.len() == 0 { Kit.set_label(o, words(h.app.view.tree.words_in(i))) }
-    }
+    h.voice(o, i, view)
     if view == V_TEXT { h.dress_text(o, i, s) }
     if view == V_SLIDER {
         let v = h.app.view.tree.attr_num(node, K_VALUE)
@@ -578,7 +602,10 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
     h.pieces[slot].serial = h.serial
     if source.starts_with("[") {
         let texts = list_words(source)
-        if texts.len() == 2 { begin_work(h.root, 0, slot, h.serial, [texts[1].clone()]) }
+        if texts.len() == 2 {
+            h.jobs += 1
+            begin_work(h.root, 0, slot, h.serial, [texts[1].clone()])
+        }
     } else {
         let picture = Kit.image_named(Kit.class(c"UIImage"), words(source))
         if picture != 0 { Kit.set_image(o, Obj { raw: picture }) }
@@ -680,6 +707,7 @@ priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) n
     if o.raw == 0 { return }
     if name == C_SCROLL_TO && n.len() == 3 { Kit.scroll_to(o, Pair { x: n[0], y: n[1] }, n[2] == 1.0) }
     if name == C_SET_VALUE && n.len() == 1 { Kit.slide_on(o, n[0] == 1.0, true) }
+    if name == C_SET_NATIVE_REFRESHING && Kit.refreshing(o) { Kit.end_refresh(o) }
     if name == C_FOCUS { let _ = Kit.focus(o) }
     if name == C_BLUR { let _ = Kit.blur(o) }
     if name == C_SET_TEXT_AND_SELECTION {
@@ -693,11 +721,12 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
     let answer = ""
     let ok = true
     if module == "haptics" {
-        feel(args)
+        feel_kind(haptic_kind(args))
     } else if module == "sound" {
         ok = h.sound.call(method, list_numbers(args))
         if method == "pause" { h.later(QUIET, 500.0) }
     } else if module == "http" {
+        h.jobs += 1
         begin_work(h.root, token, 0, 0, list_words(args))
         return
     } else if module == "alert" {
@@ -726,20 +755,6 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
     h.replies.word(if ok { 1 } else { 0 })
     h.replies.word(if ok { 200 } else { 0 })
     h.replies.str(answer)
-}
-
-priv fn feel(args: str) needs { Kit } {
-    let select = args == "[\"select\"]" || args == "[\"selection\"]"
-    let kind: i64 = if args == "[\"success\"]" { 0 } else if args == "[\"warning\"]" { 1 } else if args == "[\"error\"]" { 2 } else { -1 }
-    let o = if kind >= 0 {
-        Kit.make(Kit.class(c"UINotificationFeedbackGenerator"))
-    } else if select {
-        Kit.make(Kit.class(c"UISelectionFeedbackGenerator"))
-    } else {
-        Kit.make(Kit.class(c"UIImpactFeedbackGenerator"))
-    }
-    if kind >= 0 { Kit.notify(o, kind) } else if select { Kit.tick(o) } else { Kit.bump(o) }
-    Kit.release(o)
 }
 
 /// The controller that is on top, so that a question can show above everything.

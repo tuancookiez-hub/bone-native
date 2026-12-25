@@ -9,6 +9,7 @@ pub extern service Vm {
     @indirect fn find(f: u64, env: u64, name: std.ffi.CStr) -> u64;
     @indirect fn member(f: u64, env: u64, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64;
     @indirect fn call_word(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> u64;
+    @indirect fn call_above(f: u64, env: u64, o: u64, class: u64, m: u64, @ptr args: [u64]);
     @indirect fn call_float(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> f32;
     @indirect fn call_none(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]);
     @indirect fn field_float(f: u64, env: u64, o: u64, m: u64) -> f32;
@@ -44,6 +45,12 @@ pub const D_BACK: u64 = 12
 pub const D_SOUND: u64 = 13
 pub const D_FONTS: u64 = 14
 pub const D_KEYBOARD: u64 = 15
+pub const D_SDK: u64 = 24
+/// Whether the finger that moves now is pulling the page.
+pub const D_PULL: u64 = 25
+pub const D_ROLE_CLASS: u64 = 26
+/// One helper of the screen reader for each kind of view, five words.
+pub const D_ROLES: u64 = 27
 priv const FOUND: u64 = 32
 pub const D_WORDS: u64 = 1024
 
@@ -78,7 +85,10 @@ pub fn Droid.class(d: Droid, name: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe }
 priv fn Droid.id(d: Droid, m: Java, still: bool) -> u64 needs { Vm, std.Unsafe } {
     let known = d.get(FOUND + m.at)
     if known != 0 { return known }
-    let id = Vm.member(d.f(if still { 113 } else { 33 }), d.env, d.class(m.on), m.name, m.sig)
+    // An older Android may lack the whole class.
+    let class = d.class(m.on)
+    if class == 0 { return 0 }
+    let id = Vm.member(d.f(if still { 113 } else { 33 }), d.env, class, m.name, m.sig)
     let _ = d.calm()
     d.set(FOUND + m.at, id)
     id
@@ -125,6 +135,14 @@ pub fn Droid.make(d: Droid, m: Java, args: [u64]) -> u64 needs { Vm, std.Unsafe 
     if id == 0 { return 0 }
     let r = Vm.call_word(d.f(30), d.env, d.class(m.on), id, args)
     if d.calm() { r } else { 0 }
+}
+
+/// The method as the class `m.on` has it, whatever the class of `o` made of it: `super` in Java.
+pub fn Droid.run_above(d: Droid, o: u64, m: Java, args: [u64]) needs { Vm, std.Unsafe } {
+    let id = d.id(m, false)
+    if o == 0 || id == 0 { return }
+    Vm.call_above(d.f(93), d.env, o, d.class(m.on), id, args)
+    let _ = d.calm()
 }
 
 /// Methods that belong to the class itself.
@@ -280,26 +298,36 @@ priv fn keep(s: str) -> u64 needs { Vm, std.Unsafe } {
     p
 }
 
-/// Teaches Android the class from `dex.blood`. `call` is the Blood function behind its one method.
-pub fn Droid.teach(d: Droid, call: u64) -> bool needs { Vm, std.Unsafe } {
-    let file = bone_dex()
+/// Teaches Android the classes from `dex.blood`. `call` is the Blood function behind the listener's one method, `speak` the one
+/// behind the method that a screen reader asks.
+pub fn Droid.teach(d: Droid, call: u64, speak: u64) -> bool needs { Vm, std.Unsafe } {
+    let (loader, class) = d.learn(bone_dex(), "Bone", "invoke", "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;", call)
+    if class == 0 { return false }
+    d.set(D_LOADER, loader)
+    d.set(D_CLASS, class)
+    d.set(D_FIELD, Vm.member(d.f(94), d.env, class, c"id", c"J"))
+    // Without this one the app works, but a screen reader does not say what is a button.
+    let (_, role) = d.learn(role_dex(), "BoneRole", "onInitializeAccessibilityNodeInfo", "(Landroid/view/View;Landroid/view/accessibility/AccessibilityNodeInfo;)V", speak)
+    d.set(D_ROLE_CLASS, role)
+    true
+}
+
+/// One class with one method in Blood. Returns what loaded it, and the class, both for good.
+priv fn Droid.learn(d: Droid, file: Vec<u8>, name: str, method: str, types: str, call: u64) -> (u64, u64) needs { Vm, std.Unsafe } {
     let copy = Vm.room(1, file.len())
     for i in 0..file.len() { std.ffi.MutPtr.from_raw<u8>(copy + i).write(file[i]) }
     let buffer = Vm.word2(d.f(229), d.env, copy, file.len())
     let parent = d.obj(d.obj(d.get(D_ACTIVITY), CLASS_OF, [0]), LOADER_OF, [0])
     let loader = d.make(NEW_LOADER, [buffer, parent])
-    let class = d.obj(loader, LOAD, [d.words("Bone")])
-    if class == 0 { return false }
-    d.set(D_LOADER, d.hold(loader))
-    d.set(D_CLASS, d.hold(class))
-    d.set(D_FIELD, Vm.member(d.f(94), d.env, class, c"id", c"J"))
+    let class = d.obj(loader, LOAD, [d.words(name)])
+    if class == 0 { return (0, 0) }
     // A list of one: the name of the method, its types, and the function.
     let one = Vm.room(3, 8)
-    std.ffi.MutPtr.from_raw<u64>(one).write(keep("invoke"))
-    std.ffi.MutPtr.from_raw<u64>(one + 8).write(keep("(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;"))
+    std.ffi.MutPtr.from_raw<u64>(one).write(keep(method))
+    std.ffi.MutPtr.from_raw<u64>(one + 8).write(keep(types))
     std.ffi.MutPtr.from_raw<u64>(one + 16).write(call)
     let ok = Vm.word3(d.f(215), d.env, class, one, 1) & 0xFFFF_FFFF == 0
-    d.calm() && ok
+    if d.calm() && ok { (d.hold(loader), d.hold(class)) } else { (0, 0) }
 }
 
 /// What a listener stands for: which kind of news, and about what.
@@ -308,15 +336,21 @@ pub struct Ear { pub at: u64, pub kind: u32, pub what: u64, raw: u64 }
 
 /// An object that Android takes for a listener of the type `face`. Its news come back as an `Ear`.
 pub fn Droid.listener(d: Droid, face: std.ffi.CStr, kind: u32, what: u64) -> u64 needs { Vm, std.Unsafe } {
+    let bone = d.ear(d.get(D_CLASS), kind, what)
+    let faces = d.list(c"java/lang/Class", [d.class(face)])
+    d.still(NEW_PROXY, [d.get(D_LOADER), faces, bone])
+}
+
+/// An object of one of our classes, with a note of what it stands for.
+pub fn Droid.ear(d: Droid, class: u64, kind: u32, what: u64) -> u64 needs { Vm, std.Unsafe } {
     let note = Vm.room(3, 8)
     let p = std.ffi.MutPtr.from_raw<u64>(note)
     p.write(d.at)
     std.ffi.MutPtr.from_raw<u64>(note + 8).write(kind.to_u64())
     std.ffi.MutPtr.from_raw<u64>(note + 16).write(what)
-    let bone = Vm.word1(d.f(27), d.env, d.get(D_CLASS))
-    Vm.none3(d.f(110), d.env, bone, d.get(D_FIELD), note)
-    let faces = d.list(c"java/lang/Class", [d.class(face)])
-    d.still(NEW_PROXY, [d.get(D_LOADER), faces, bone])
+    let bone = Vm.word1(d.f(27), d.env, class)
+    Vm.none3(d.f(110), d.env, bone, Vm.member(d.f(94), d.env, class, c"id", c"J"), note)
+    bone
 }
 
 /// Reads what a listener stands for. `env` is Android's table on the thread that calls.

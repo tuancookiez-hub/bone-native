@@ -99,7 +99,7 @@ priv fn View.header<Msg>(mut v: View<Msg>, s: Screen, parts: Parts, bar: Color, 
     let ink = if s.title_color.argb != 0 { s.title_color } else { v.ink() }
     let tint = if s.tint.argb != 0 { s.tint } else if android { v.ink() } else { rgb(0x007AFF) }
     let _ = v.wrap("~header", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: high, padding_top: v.env.top, background: bar })
-    let _ = v.wrap("~bar", V_VIEW, Style { height: row, dir: .Row, align: .Center, padding_x: 8.0 })
+    let _ = v.wrap("~bar", V_VIEW, Style { height: row, dir: .Row, align: .Center, padding_left: 8.0 + v.env.left, padding_right: 8.0 + v.env.right })
     // An iPhone has the title in the middle, between two sides of one width. Android has it at the left.
     let _ = v.wrap("~left", V_VIEW, if android { Style { dir: .Row, align: .Center } } else { Style { dir: .Row, align: .Center, flex: 1.0 } })
     if s.left.len() > 0 {

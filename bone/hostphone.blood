@@ -1,0 +1,182 @@
+/// The iPhone's own ways: pull to refresh, the swipe back from the edge, the screen reader, and sleeping and waking.
+namespace bone
+
+/// The size of letters that the person chose, 1 for the usual one.
+pub fn letter_scale(root: Obj) -> f32 needs { Kit } {
+    let v = Kit.scaled(Kit.metrics(Kit.class(c"UIFontMetrics")), 1000.0, Kit.traits(root))
+    if v <= 0.0 { 1.0 } else { (v / 10.0).round().to_f32() / 100.0 }
+}
+
+pub fn zone_word() -> u32 needs { Kit } { offset_word(Kit.zone_seconds(Kit.zone(Kit.class(c"NSTimeZone")))) }
+
+/// News that belongs to this file. False when the app need not hear of it.
+pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u64) -> bool needs { Kit, std.Unsafe } {
+    if what == AT_REFRESH {
+        w.word(EV_NATIVE)
+        w.word(E_REFRESH)
+        w.word(slot_of(Obj { raw: a }))
+        w.word(0)
+    } else if what == AT_PRESS {
+        press_news(mut w, slot_of(Obj { raw: a }))
+    } else if what == AT_EDGE {
+        // Only when the finger went far enough, or fast enough.
+        let g = Obj { raw: a }
+        let root = Obj { raw: h.root }
+        if Kit.stage(g) != 3 { return false }
+        if Kit.way(g, root).x < Kit.bounds(root).c * 0.3 && Kit.speed(g, root).x < 500.0 { return false }
+        w.word(EV_BACK)
+    } else if what == AT_ESCAPE {
+        w.word(EV_BACK)
+    } else if what == AT_RESUME {
+        h.end_stay()
+        h.sound.wake()
+        // The time went on, and the settings may be others.
+        w.word(EV_REDRAW)
+    } else if what == AT_SLEEP {
+        // iOS stops an app a moment after it leaves the screen. Requests on their way may finish first.
+        if h.jobs > 0 && h.stay == 0 { h.stay = Kit.stay(Kit.phone(Kit.class(c"UIApplication")), h.expire_block()) }
+        return false
+    } else {
+        if what == AT_EXPIRE { h.end_stay() }
+        return false
+    }
+    true
+}
+
+pub fn Host.end_stay<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    if h.stay == 0 { return }
+    let task = h.stay
+    h.stay = 0
+    Kit.end_stay(Kit.phone(Kit.class(c"UIApplication")), task)
+}
+
+/// A piece of work came back.
+pub fn Host.job_ended<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    if h.jobs > 0 { h.jobs -= 1 }
+    if h.jobs == 0 { h.end_stay() }
+}
+
+/// A block, as in `answer_block`. iOS calls it when it will not wait any longer. One is enough for the whole life of the app.
+priv fn Host.expire_block<S, Msg>(mut h: Host<S, Msg>) -> u64 needs { Kit, std.Unsafe } {
+    if h.expire_at == 0 {
+        let b = Kit.memory(7, 8)
+        let word = [Kit.symbol(-2, c"_NSConcreteGlobalBlock"), 1u64 << 28, h.expire, b + 40, h.root, 0, 40]
+        for i in 0u64..7u64 { std.ffi.MutPtr.from_raw<u64>(b + i * 8).write(word[i]) }
+        h.expire_at = b
+    }
+    h.expire_at
+}
+
+/// The page that a block of ours belongs to.
+pub fn block_page(block: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(block + 32).read() }
+
+/// After a call or another app took the speaker.
+pub fn Sounder.wake(s: Sounder) needs { Kit } {
+    if !s.playing || s.unit == 0 { return }
+    let _ = Kit.set_active(Kit.shared_instance(Kit.class(c"AVAudioSession")), true, 0)
+    let _ = Kit.start(s.unit)
+}
+
+pub fn listen_life(root: u64) needs { Kit } {
+    let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+    Kit.listen(from, Obj { raw: root }, Kit.sel(c"boneResume:"), words("UIApplicationDidBecomeActiveNotification"), 0)
+    Kit.listen(from, Obj { raw: root }, Kit.sel(c"boneSleep:"), words("UIApplicationDidEnterBackgroundNotification"), 0)
+}
+
+/// Takes the swipe from the left edge while a page can go back.
+pub fn Host.hear_back<S, Msg>(mut h: Host<S, Msg>, on: bool) needs { Kit } {
+    if h.edge == 0 {
+        if !on { return }
+        let root = Obj { raw: h.root }
+        let g = Kit.gesture(Kit.alloc(Kit.class(c"UIScreenEdgePanGestureRecognizer")), root, Kit.sel(c"boneEdge:"))
+        Kit.set_edges(g, 2)
+        Kit.add_gesture(root, g)
+        h.edge = g.raw
+    }
+    Kit.set_enabled(Obj { raw: h.edge }, on)
+}
+
+/// Shows or ends the wheel of a pull. It waits until the page is laid out, because it moves by itself.
+pub fn Host.turn_wheels<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    for slot in std.mem.take(mut h.wheels) {
+        let o = Obj { raw: h.pieces[slot].obj }
+        if o.raw == 0 || h.nodes[slot] == NONE { continue }
+        let busy = h.app.view.tree.attr_true(h.nodes[slot], K_REFRESHING)
+        if busy == Kit.refreshing(o) { continue }
+        if busy { Kit.begin_refresh(o) } else { Kit.end_refresh(o) }
+    }
+}
+
+/// What a screen reader says about a view, and whether it stops there.
+pub fn Host.voice<S, Msg>(h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs { Kit, std.Unsafe } {
+    let t = h.app.view.tree
+    let node = i.to_u32()
+    let name = t.attr_str(node, K_ACCESSIBILITY_LABEL)
+    if name.len() > 0 { Kit.set_label(o, words(name)) }
+    // The phone's own controls speak for themselves.
+    if view != V_VIEW && view != V_TEXT && view != V_IMAGE { return }
+    let role = t.attr_bits(node, K_ACCESSIBILITY_ROLE)
+    let press = t.nodes[i].flags & F_PRESS != 0
+    let traits = voice_traits(role, press)
+    if role == S_SWITCH || role == S_CHECKBOX {
+        let toggle = Kit.symbol(-2, c"UIAccessibilityTraitToggleButton")
+        if toggle != 0 { traits |= std.ffi.MutPtr.from_raw<u64>(toggle).read() }
+    }
+    if view == V_TEXT && !press {
+        if role != 0 { Kit.set_traits(o, traits | 0x40) }
+        return
+    }
+    let stops = press || (role != 0 || t.attr_true(node, K_ACCESSIBLE)) && !t.holds_touch(i)
+    Kit.set_readable(o, stops)
+    if !stops { return }
+    Kit.set_traits(o, traits)
+    if name.len() == 0 { Kit.set_label(o, words(t.words_in(i))) }
+}
+
+/// The numbers of UIKit: a button, a link, a picture, a heading.
+pub fn voice_traits(role: u32, press: bool) -> u64 {
+    if role == S_LINK { return 2 }
+    let plain: u64 = if role == S_IMAGE { 4 } else if role == S_HEADER { 0x10000 } else { 0 }
+    if press || role == S_BUTTON { plain | 1 } else { plain }
+}
+
+/// A screen reader hears only the page on top, and is told when that is another one.
+pub fn Host.speak_top<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    let (top, count) = h.app.view.tree.top_page()
+    for i in 0..h.app.view.tree.nodes.len() {
+        if h.app.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
+        let o = h.pieces[h.app.view.tree.nodes[i].slot.to_u64()].obj
+        if o != 0 { Kit.set_modal(Obj { raw: o }, count > 1 && i.to_u32() == top) }
+    }
+    let page = if top == NONE { NONE } else { h.app.view.tree.nodes[top.to_u64()].slot }
+    if h.page != page && h.page != NONE { Kit.announce(1000, 0) }
+    h.page = page
+}
+
+/// The page that one of our views is on. The view itself knows nothing about the app.
+pub fn page_above(this: u64) -> u64 needs { Kit } {
+    let at = this
+    while at != 0 && Kit.field(Kit.class_of(Obj { raw: at }), c"_bone") == 0 { at = Kit.above(Obj { raw: at }) }
+    at
+}
+
+/// Whether a double tap of the screen reader means something here.
+pub fn is_button(this: u64) -> bool needs { Kit } { Kit.traits_now(Obj { raw: this }) & 3 != 0 }
+
+pub fn feel_kind(kind: Haptic) needs { Kit } {
+    let o = match kind {
+        .Success | .Warning | .Error => Kit.make(Kit.class(c"UINotificationFeedbackGenerator"))
+        .Select => Kit.make(Kit.class(c"UISelectionFeedbackGenerator"))
+        .Light => Kit.impact(Kit.alloc(Kit.class(c"UIImpactFeedbackGenerator")), 0)
+        .Heavy => Kit.impact(Kit.alloc(Kit.class(c"UIImpactFeedbackGenerator")), 2)
+        .Medium => Kit.impact(Kit.alloc(Kit.class(c"UIImpactFeedbackGenerator")), 1)
+    }
+    match kind {
+        .Success => Kit.notify(o, 0)
+        .Warning => Kit.notify(o, 1)
+        .Error => Kit.notify(o, 2)
+        .Select => Kit.tick(o)
+        _ => Kit.bump(o)
+    }
+    Kit.release(o)
+}

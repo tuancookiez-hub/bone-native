@@ -1,12 +1,17 @@
-/// The only class a bone app brings along on Android. Blood writes it byte by byte when the app starts, so there is no Java file
-/// and no Java compiler. In Java it would be:
+/// The only two classes a bone app brings along on Android. Blood writes them byte by byte when the app starts, so there is no
+/// Java file and no Java compiler. In Java they would be:
 ///
 ///     public final class Bone implements InvocationHandler {
 ///         public long id;
 ///         public native Object invoke(Object proxy, Method method, Object[] args);
 ///     }
 ///
-/// With `java.lang.reflect.Proxy` this one method can stand in for every listener that Android knows.
+///     public final class BoneRole extends View.AccessibilityDelegate {
+///         public long id;
+///         public native void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info);
+///     }
+///
+/// With `java.lang.reflect.Proxy` the first one method can stand in for every listener that Android knows.
 namespace bone
 
 priv const STRINGS: u32 = 9
@@ -32,21 +37,32 @@ priv fn Dex.set(mut d: Dex, at: u32, v: u32) {
 
 priv fn Dex.even(mut d: Dex) { while d.b.len() % 4 != 0 { d.b.push(0) } }
 
-/// The file, ready for `InMemoryDexClassLoader`.
+/// The names are in the order of their letters, as the format wants it.
 pub fn bone_dex() -> Vec<u8> {
-    // In the order of their letters, as the format wants it.
-    let names: [str; 9] = [
+    write_dex([
         "J", "LBone;", "LLLL", "Ljava/lang/Object;", "Ljava/lang/reflect/InvocationHandler;", "Ljava/lang/reflect/Method;", "[Ljava/lang/Object;", "id", "invoke"
-    ]
+    ], [0, 1, 3, 4, 5, 6], 2, 2, [2, 4, 5], 2, 3)
+}
+
+pub fn role_dex() -> Vec<u8> {
+    write_dex([
+        "J", "LBoneRole;", "Landroid/view/View$$AccessibilityDelegate;", "Landroid/view/View;", "Landroid/view/accessibility/AccessibilityNodeInfo;", "V", "VLL", "id"
+        "onInitializeAccessibilityNodeInfo"
+    ], [0, 1, 2, 3, 4, 5], 6, 5, [3, 4], 2, 0)
+}
+
+/// The file, ready for `InMemoryDexClassLoader`. `types` are places in `names`. The method's short form is another name, and what it
+/// gives and takes, its class's parent and what that promises (0 for nothing) are places in `types`.
+priv fn write_dex(names: Vec<str>, types: Vec<u32>, short: u32, gives: u32, takes: Vec<u32>, parent: u32, promise: u32) -> Vec<u8> {
     let d = Dex {}
     for c in [100u32, 101, 120, 10, 48, 51, 53, 0] { d.b.push(c.to_u8()) }
     while d.b.len() < 0x70 { d.b.push(0) }
     let string_ids = d.at()
     for _ in 0..STRINGS { d.word(0) }
     let type_ids = d.at()
-    for name in [0u32, 1, 3, 4, 5, 6] { d.word(name) }
+    for name in types { d.word(name) }
     let protos = d.at()
-    for v in [2u32, 2, 0] { d.word(v) }
+    for v in [short, gives, 0] { d.word(v) }
     let fields = d.at()
     d.half(1)
     d.half(0)
@@ -56,16 +72,20 @@ pub fn bone_dex() -> Vec<u8> {
     d.half(0)
     d.word(8)
     let classes = d.at()
-    for v in [1u32, 0x11, 2, 0, 0xFFFF_FFFF, 0, 0, 0] { d.word(v) }
+    for v in [1u32, 0x11, parent, 0, 0xFFFF_FFFF, 0, 0, 0] { d.word(v) }
     let data = d.at()
     // What `invoke` takes, and what the class implements.
     d.set(protos + 8, d.at())
-    d.word(3)
-    for t in [2u32, 4, 5] { d.half(t) }
-    d.even()
-    d.set(classes + 12, d.at())
-    d.word(1)
-    d.half(3)
+    d.word(takes.len().to_u32())
+    for t in takes { d.half(t) }
+    let lists: u32 = 1
+    if promise != 0 {
+        d.even()
+        d.set(classes + 12, d.at())
+        d.word(1)
+        d.half(promise)
+        lists = 2
+    }
     let texts = d.at()
     for i in 0u64..9u64 {
         d.set(string_ids + i.to_u32() * 4, d.at())
@@ -81,7 +101,7 @@ pub fn bone_dex() -> Vec<u8> {
     let map = d.at()
     let parts: [(u32, u32, u32); 11] = [
         (0, 1, 0), (1, STRINGS, string_ids), (2, TYPES, type_ids), (3, 1, protos), (4, 1, fields), (5, 1, methods), (6, 1, classes)
-        (0x1001, 2, data), (0x2002, STRINGS, texts), (0x2000, 1, class_data), (0x1000, 1, map)
+        (0x1001, lists, data), (0x2002, STRINGS, texts), (0x2000, 1, class_data), (0x1000, 1, map)
     ]
     d.word(11)
     for p in parts {

@@ -25,6 +25,13 @@ extern service Calls {
     @c_symbol("bone_keys") fn on_keys() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_work") fn work() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_answer") fn answer() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_refresh") fn on_refresh() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_edge") fn on_edge() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_resume") fn on_resume() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_sleep") fn on_sleep() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_press") fn on_press() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @c_symbol("bone_escape") fn on_escape() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @c_symbol("bone_expire") fn on_expire() -> std.ffi.CFn<fn(u64) -> ()>;
     @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
 }
 
@@ -49,10 +56,11 @@ pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
         let root = bone.new_root()
         let shared = bone.Kit.memory(1, bone.SHARED_BYTES)
         bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
-        let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw())
+        let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw(), Calls.on_expire().raw())
         bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
         bone.open_window(scene, root)
         bone.listen_keys(root)
+        bone.listen_life(root)
     }
 }
 
@@ -113,6 +121,44 @@ pub fn hear_done(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe }
 @c_fn("bone_keys")
 pub fn hear_keys(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_KEYS, a, 0) } }
 
+@c_fn("bone_refresh")
+pub fn hear_refresh(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_REFRESH, a, 0) } }
+
+@c_fn("bone_edge")
+pub fn hear_edge(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_EDGE, a, 0) } }
+
+@c_fn("bone_resume")
+pub fn hear_resume(this: u64, cmd: u64, a: u64) {
+    provide { bone.Kit, std.Unsafe } {
+        tell(this, bone.AT_LAYOUT, 0, 0)
+        tell(this, bone.AT_RESUME, 0, 0)
+    }
+}
+
+@c_fn("bone_sleep")
+pub fn hear_sleep(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_SLEEP, 0, 0) } }
+
+/// The double tap of a screen reader. The answer tells whether it did something.
+@c_fn("bone_press")
+pub fn hear_press(this: u64, cmd: u64) -> u64 {
+    provide { bone.Kit, std.Unsafe } {
+        let page = bone.page_above(this)
+        if page == 0 || !bone.is_button(this) { return 0 }
+        tell(page, bone.AT_PRESS, this, 0)
+        1
+    }
+}
+
+/// The screen reader's gesture for going back.
+@c_fn("bone_escape")
+pub fn hear_escape(this: u64, cmd: u64) -> u64 {
+    provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_ESCAPE, 0, 0) }
+    1
+}
+
+@c_fn("bone_expire")
+pub fn hear_expire(block: u64) { provide { bone.Kit, std.Unsafe } { tell(bone.block_page(block), bone.AT_EXPIRE, 0, 0) } }
+
 /// On a thread of its own: it must not touch the app.
 @c_fn("bone_work")
 pub fn on_work(this: u64, cmd: u64, note: u64) { provide { bone.Kit, std.Unsafe } { bone.do_work(this, note) } }
@@ -164,6 +210,11 @@ pub fn run(argc: i32, argv: u64) -> i32 {
             bone.Method { name: c"textViewDidBeginEditing:", call: Calls.on_enter().raw(), types: c"v@:@" }
             bone.Method { name: c"textViewDidEndEditing:", call: Calls.on_leave().raw(), types: c"v@:@" }
             bone.Method { name: c"boneWork:", call: Calls.work().raw(), types: c"v@:@" }
-        ])
+            bone.Method { name: c"boneRefresh:", call: Calls.on_refresh().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneEdge:", call: Calls.on_edge().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneResume:", call: Calls.on_resume().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneSleep:", call: Calls.on_sleep().raw(), types: c"v@:@" }
+            bone.Method { name: c"accessibilityPerformEscape", call: Calls.on_escape().raw(), types: c"B@:" }
+        ], bone.Method { name: c"accessibilityActivate", call: Calls.on_press().raw(), types: c"B@:" })
     }
 }

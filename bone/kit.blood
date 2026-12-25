@@ -251,6 +251,27 @@ pub extern service Kit {
     @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj;
     @objc("setObject:forKey:") fn save(o: Obj, value: Obj, key: Obj);
     @objc("stringForKey:") fn load(o: Obj, key: Obj) -> u64;
+    @objc("defaultMetrics") fn metrics(class: Obj) -> Obj;
+    @objc("scaledValueForValue:compatibleWithTraitCollection:") fn scaled(o: Obj, v: f64, traits: Obj) -> f64;
+    @objc("localTimeZone") fn zone(class: Obj) -> Obj;
+    @objc("secondsFromGMT") fn zone_seconds(o: Obj) -> i64;
+    @objc("setRefreshControl:") fn set_refresher(o: Obj, r: Obj);
+    @objc("isRefreshing") fn refreshing(o: Obj) -> bool;
+    @objc("beginRefreshing") fn begin_refresh(o: Obj);
+    @objc("endRefreshing") fn end_refresh(o: Obj);
+    @objc("initWithTarget:action:") fn gesture(o: Obj, target: Obj, sel: Sel) -> Obj;
+    @objc("setEdges:") fn set_edges(o: Obj, edges: u64);
+    @objc("addGestureRecognizer:") fn add_gesture(o: Obj, g: Obj);
+    @objc("state") fn stage(o: Obj) -> i64;
+    @objc("translationInView:") fn way(o: Obj, view: Obj) -> Pair;
+    @objc("velocityInView:") fn speed(o: Obj, view: Obj) -> Pair;
+    @objc("superview") fn above(o: Obj) -> u64;
+    @objc("accessibilityTraits") fn traits_now(o: Obj) -> u64;
+    @objc("setAccessibilityViewIsModal:") fn set_modal(o: Obj, on: bool);
+    fn announce(what: u32, o: u64) = "UIAccessibilityPostNotification";
+    @objc("initWithStyle:") fn impact(o: Obj, style: i64) -> Obj;
+    @objc("beginBackgroundTaskWithExpirationHandler:") fn stay(o: Obj, block: u64) -> u64;
+    @objc("endBackgroundTask:") fn end_stay(o: Obj, task: u64);
 }
 
 /// A text for Objective-C. It lives until the end of the event.

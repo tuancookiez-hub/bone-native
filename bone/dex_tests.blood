@@ -2,8 +2,12 @@ namespace bone
 
 priv fn word_at(b: Vec<u8>, at: u64) -> u32 { b[at].to_u32() | b[at + 1].to_u32() << 8 | b[at + 2].to_u32() << 16 | b[at + 3].to_u32() << 24 }
 
-test "the class for Android is a whole file" {
-    let b = bone_dex()
+test "the classes for Android are whole files" {
+    whole(bone_dex())
+    whole(role_dex())
+}
+
+priv fn whole(b: Vec<u8>) {
     assert word_at(b, 0) == 0x0A78_6564
     assert word_at(b, 32) == b.len().to_u32()
     assert word_at(b, 36) == 0x70

@@ -1,0 +1,130 @@
+/// What makes an app at home on a phone, as far as it is the same on both: letters in the person's own size, presses from a
+/// screen reader, and the pull at the top of a page.
+namespace bone
+
+/// News that both hosts have from here on.
+pub const AT_REFRESH: u32 = 50
+pub const AT_PRESS: u32 = 51
+pub const AT_EDGE: u32 = 52
+pub const AT_RESUME: u32 = 53
+pub const AT_SLEEP: u32 = 54
+pub const AT_EXPIRE: u32 = 55
+pub const AT_ESCAPE: u32 = 56
+pub const AT_PULL: u32 = 57
+pub const AT_KEY: u32 = 58
+
+/// The bar at the top keeps its height, so its letters grow only this far.
+priv const BAR_MOST: f32 = 1.3
+
+/// Makes all letters as large as the person asked for in the phone's settings. It happens here, once, so that both phones do the
+/// same and what they measure is right.
+pub fn View.scale_letters<Msg>(mut v: View<Msg>) {
+    let k = v.env.font_scale
+    if k == 1.0 || k <= 0.0 { return }
+    let bar_end: u64 = 0
+    let bars: Vec<Id> = []
+    for i in 0..v.tree.nodes.len() {
+        if v.tree.nodes[i].flags & F_SCREEN != 0 { bars.push(v.tree.nodes[i].id.child("~header")) }
+        for b in bars { if b == v.tree.nodes[i].id { bar_end = v.tree.nodes[i].end.to_u64() } }
+        let view = v.tree.nodes[i].view
+        if view != V_TEXT && view != V_SPAN && v.tree.nodes[i].flags & F_FIELD == 0 { continue }
+        let by = if i < bar_end { std.num.min(k, BAR_MOST) } else { k }
+        let s = v.tree.nodes[i].style
+        if s.font_size != UNSET {
+            v.tree.nodes[i].style.font_size = s.font_size * by
+        } else if view != V_SPAN {
+            // A part of a text without a size of its own has the size of the text around it.
+            v.tree.nodes[i].style.font_size = 14.0 * by
+        }
+        if s.line_height != UNSET { v.tree.nodes[i].style.line_height = s.line_height * by }
+        if s.letter_spacing != UNSET { v.tree.nodes[i].style.letter_spacing = s.letter_spacing * by }
+    }
+}
+
+/// A press without a finger, from a screen reader or a keyboard: down and up again at once.
+pub fn press_news(mut w: Wire, slot: u32) {
+    for down in [1.0f64, 0.0] {
+        w.word(EV_NATIVE)
+        w.word(if down > 0.0 { E_TOUCH_START } else { E_TOUCH_END })
+        w.word(slot)
+        numbers(mut w, [down, 255.0, 0.0, 0.0])
+    }
+}
+
+/// How the phone's offset from UTC travels with the news.
+pub fn offset_word(seconds: i64) -> u32 { (seconds / 60).to_i32().to_u32() }
+
+/// Whether something below a node can be touched. A screen reader must reach that by itself.
+pub fn Tree.holds_touch(t: Tree, i: u64) -> bool {
+    for at in i + 1..t.nodes[i].end.to_u64() {
+        if t.nodes[at].flags & F_TOUCHED != 0 { return true }
+    }
+    false
+}
+
+/// The page on top, and how many there are.
+pub fn Tree.top_page(t: Tree) -> (u32, u32) {
+    let top = NONE
+    let count: u32 = 0
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].flags & F_SCREEN != 0 {
+            top = i.to_u32()
+            count += 1
+        }
+    }
+    (top, count)
+}
+
+/// How far a pull must go before it counts, and where it ends.
+pub const TUG_FULL: f32 = 64.0
+priv const TUG_MOST: f32 = 96.0
+priv const TUG_SLOP: f32 = 12.0
+
+/// A finger that may pull a page down.
+@derive(Copy)
+pub struct Tug { slot: u32 = NONE, x: f32 = 0.0, y: f32 = 0.0, pulling: bool = false, by: f32 = 0.0 }
+
+/// The finger moved. True when it pulls. `top` tells whether the page is at its top.
+pub fn Tug.follow(mut t: Tug, x: f32, y: f32, top: bool) -> bool {
+    if !t.pulling {
+        if !top || y < t.y {
+            t.x = x
+            t.y = y
+            return false
+        }
+        if y - t.y < TUG_SLOP || y - t.y < (x - t.x).abs() { return false }
+        t.pulling = true
+        t.y = y
+    }
+    t.by = std.num.max(0.0, std.num.min((y - t.y) / 2.0, TUG_MOST))
+    true
+}
+
+pub fn Tug.full(t: Tug) -> bool { t.pulling && t.by >= TUG_FULL }
+
+/// The kind of haptic that a call names, as `Cmds.haptic` writes it.
+pub fn haptic_kind(args: str) -> Haptic {
+    match args {
+        "[\"light\"]" => .Light
+        "[\"heavy\"]" => .Heavy
+        "[\"success\"]" => .Success
+        "[\"warning\"]" => .Warning
+        "[\"error\"]" => .Error
+        "[\"select\"]" => .Select
+        "[\"selection\"]" => .Select
+        _ => .Medium
+    }
+}
+
+/// Android's number for it. Phones before Android 11 have no feeling for yes and no.
+pub fn haptic_droid(kind: Haptic, sdk: u64) -> i32 {
+    match kind {
+        .Light => 6
+        .Medium => 1
+        .Heavy => 0
+        .Success => if sdk >= 30 { 16 } else { 1 }
+        .Warning => 0
+        .Error => if sdk >= 30 { 17 } else { 0 }
+        .Select => 4
+    }
+}

@@ -4,11 +4,12 @@ namespace app
 pub struct State {
     name: str = "", secret: str = "", on: bool = true, presses: u32 = 0
     loading: bool = false, status: u32 = 0, body: str = "", picked: str = "nothing yet", saved: str = "", long: bool = false, open: u32 = 0
+    pulling: bool = false, pulls: u32 = 0, ticks: u32 = 0
 }
 
 @derive(Eq)
 pub enum Msg {
-    Name(str), Secret(str), Submit, Flip(bool), Press, Long, Load, Loaded(u32, str), Ask, Picked(str), Share, Copy, Link, Save, Restore(str), Open(u32)
+    Name(str), Secret(str), Submit, Flip(bool), Press, Long, Load, Loaded(u32, str), Ask, Picked(str), Share, Copy, Link, Save, Restore(str), Open(u32), Pull, Pulled, Tick, Feel(bone.Haptic)
 }
 
 const BONE: bone.Color = bone.rgb(0xEFE6CF)
@@ -43,6 +44,13 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
         .Save => cmds.save("name", s.name)
         .Restore(t) => { s.saved = move t }
         .Open(n) => { s.open = n }
+        .Pull => { s.pulling = true }
+        .Pulled => {
+            s.pulling = false
+            s.pulls += 1
+        }
+        .Tick => { s.ticks += 1 }
+        .Feel(kind) => cmds.haptic(kind)
     }
 }
 
@@ -50,19 +58,41 @@ fn button(mut v: bone.View<Msg>, key: str, label: str, move msg: Msg) {
     v.button(key, label, move msg, bone.Style { background: BLOOD, color: bone.WHITE, padding_x: 16.0, padding_y: 11.0, radius: 10.0, font_size: 15.0, weight: .Semibold, press_opacity: 0.6 })
 }
 
-fn head(mut v: bone.View<Msg>, key: str, text: str) { v.text(key, text, bone.Style { font_size: 13.0, weight: .Bold, color: DIM, margin_top: 8.0 }) }
+fn head(mut v: bone.View<Msg>, key: str, text: str) {
+    v.col(key, bone.Style { margin_top: 8.0 }) { mut v =>
+        v.role(.Header)
+        v.text("text", text, bone.Style { font_size: 13.0, weight: .Bold, color: DIM })
+    }
+}
+
+/// The colors turn around in the dark.
+fn paper(v: bone.View<Msg>) -> bone.Color { if v.env.dark { INK } else { BONE } }
+fn ink(v: bone.View<Msg>) -> bone.Color { if v.env.dark { BONE } else { INK } }
+
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// What the phone says about itself.
+fn about(v: bone.View<Msg>) -> str {
+    let now = v.clock()
+    let look = if v.env.dark { "dark" } else { "light" }
+    let grown = (v.env.font_scale * 100.0).round().to_i32()
+    "${two(now.hour)}:${two(now.minute)}, ${v.env.width.round().to_i32()} x ${v.env.height.round().to_i32()}, $look, letters $grown%"
+}
 
 pub fn draw(s: State, mut v: bone.View<Msg>) {
-    v.status_bar(.Dark)
+    v.status_bar(.Auto)
+    v.every("tick", 5000.0, .Tick)
+    if s.pulling { v.after("pulled", 1500.0, .Pulled) }
+    let (paper, ink) = (paper(v), ink(v))
     v.stack("nav") { mut v =>
-        v.screen("home", bone.Screen { title: "Bone tour", right: "Sheet", tint: BLOOD, background: BONE, title_color: INK }) { mut v =>
+        v.screen("home", bone.Screen { title: "Bone tour", right: "Sheet", tint: BLOOD, background: paper, title_color: ink }) { mut v =>
             v.on_right(.Open(2))
-            home(s, mut v)
+            v.refresh("pull", s.pulling, BLOOD, .Pull) { mut v => home(s, mut v) }
         }
         if s.open == 1 {
-            v.screen("more", bone.Screen { title: "A second page", tint: BLOOD, background: BONE, title_color: INK }) { mut v =>
+            v.screen("more", bone.Screen { title: "A second page", tint: BLOOD, background: paper, title_color: ink }) { mut v =>
                 v.on_back(.Open(0))
-                v.list("list", 1000, 48.0, bone.Style { padding_x: 20.0 }) { mut v, i => v.text("row", "Bone number $i of 1000", bone.Style { font_size: 16.0, color: INK }) }
+                v.list("list", 1000, 48.0, bone.Style { padding_left: 20.0 + v.env.left, padding_right: 20.0 }) { mut v, i => v.text("row", "Bone number $i of 1000", bone.Style { font_size: 16.0, color: ink }) }
             }
         }
         if s.open == 2 {
@@ -81,9 +111,11 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
 
 fn home(s: State, mut v: bone.View<Msg>) {
     let field = bone.Style { background: bone.WHITE, color: INK, radius: 10.0, border_width: 1.0, border_color: DIM, padding_x: 12.0, padding_y: 12.0, font_size: 16.0 }
-    let line = bone.Style { font_size: 15.0, color: INK }
-    let base = bone.Style { padding_x: 20.0, padding_top: 12.0, padding_bottom: v.env.bottom + v.env.keyboard + 24.0, gap: 10.0 }
+    let line = bone.Style { font_size: 15.0, color: ink(v) }
+    let base = bone.Style { padding_left: 20.0 + v.env.left, padding_right: 20.0 + v.env.right, padding_top: 12.0, padding_bottom: v.env.bottom + v.env.keyboard + 24.0, gap: 10.0 }
     v.scroll("all", base) { mut v =>
+        v.text("about", about(v), line)
+        v.text("pulls", "pulled ${s.pulls} times", line)
         button(mut v, "open", "Open a second page", .Open(1))
         head(mut v, "h1", "TYPING")
         v.field("name", s.name, bone.Field { placeholder: "Your name", return_key: .Send, capitalize: .Words }, field) { move t => .Name(move t) }
@@ -110,6 +142,8 @@ fn home(s: State, mut v: bone.View<Msg>) {
             button(mut v, "copy", "Copy", .Copy)
             button(mut v, "link", "Link", .Link)
             button(mut v, "save", "Save", .Save)
+            button(mut v, "yes", "Buzz yes", .Feel(.Success))
+            button(mut v, "no", "Buzz no", .Feel(.Error))
         }
         v.text("saved", "saved: ${s.saved}", line)
         head(mut v, "h5", "SIDEWAYS")

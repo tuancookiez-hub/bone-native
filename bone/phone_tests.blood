@@ -1,0 +1,113 @@
+namespace bone
+
+@derive(Eq)
+enum HomeMsg { Pull, Hit, Back }
+
+@derive(Copy, Eq)
+struct Home { busy: bool = false, hits: u32 = 0, open: bool = true }
+
+priv fn draw_home(s: Home, mut v: View<HomeMsg>) {
+    v.stack("nav") { v =>
+        v.screen("home", Screen { title: "Home" }) { v =>
+            v.refresh("pull", s.busy, WHITE, .Pull) { v =>
+                v.scroll("all", Style {}) { v =>
+                    v.button("hit", "Hit", .Hit, Style { font_size: 10.0, line_height: 12.0 })
+                    v.rich("rich", Style { font_size: 20.0 }) { v => v.span("part", "Part", Style {}) }
+                    v.text("plain", "Plain", Style {})
+                    v.text("clock", "${v.clock().hour}:${v.clock().minute}", Style {})
+                }
+            }
+        }
+        if s.open { v.screen("more", Screen { title: "More" }) { v => v.on_back(.Back) } }
+    }
+}
+
+priv fn on_home(mut s: Home, move msg: HomeMsg, mut cmds: Cmds<HomeMsg>) {
+    match msg {
+        .Pull => { s.busy = true }
+        .Hit => { s.hits += 1 }
+        .Back => { s.open = false }
+    }
+}
+
+test "letters grow with the phone's setting, the same on both phones" {
+    for platform in [Platform.Ios, Platform.Android] {
+        let t = Test.open_in<Home, HomeMsg>(Home {}, Env { platform, font_scale: 2.0 }, draw_home, on_home)
+        assert t.prop("nav/home/pull/all/hit/label", "fontSize") == "20.0"
+        assert t.prop("nav/home/pull/all/hit/label", "lineHeight") == "24.0"
+        assert t.prop("nav/home/pull/all/plain", "fontSize") == "28.0"
+        assert t.prop("nav/home/pull/all/rich", "fontSize") == "40.0"
+        assert t.prop("nav/home/pull/all/rich/part", "fontSize") == ""
+        // The bar has a fixed height.
+        assert t.prop("nav/home/~title", "fontSize") == if platform is .Android { "26.0" } else { "${17.0f32 * 1.3}" }
+        let w = Wire {}
+        w.word(EV_ENV)
+        Env { platform }.write(mut w)
+        t.feed(w)
+        assert t.prop("nav/home/pull/all/hit/label", "fontSize") == "10.0"
+        assert t.prop("nav/home/pull/all/plain", "fontSize") == ""
+    }
+}
+
+test "a screen reader presses without a finger" {
+    let t = Test.open<Home, HomeMsg>(Home {}, draw_home, on_home)
+    let w = Wire {}
+    press_news(mut w, t.app.view.tree.nodes[t.app.view.tree.find(Id.of("nav/home/pull/all/hit")).to_u64()].slot)
+    t.feed(w)
+    assert t.app.state.hits == 1
+    t.tap("nav/home/pull/all/hit")
+    assert t.app.state.hits == 2
+}
+
+test "the clock knows how far the phone is from UTC" {
+    // 2026-01-01 09:00 UTC in Kuala Lumpur, in New York and in Kathmandu.
+    for (seconds, says) in [(28800i64, "17:0"), (-18000, "4:0"), (20700, "14:45")] {
+        let t = Test.open<Home, HomeMsg>(Home {}, draw_home, on_home)
+        let w = Wire {}
+        w.word((t.now & 0xFFFF_FFFF).to_u32())
+        w.word((t.now >> 32).to_u32())
+        w.word(offset_word(seconds))
+        w.word(EV_REDRAW)
+        let bytes = std.bytes.Bytes.new()
+        for word in w.words { bytes.push_u32_le(word) }
+        t.app.step(bytes.view_of(), draw_home, on_home)
+        t.screen.run(t.app.out.words)
+        assert t.text("nav/home/pull/all/clock") == says
+    }
+}
+
+test "a pull begins at the top, downwards, and must go far enough" {
+    let t = Tug { x: 50.0, y: 100.0 }
+    assert !t.follow(50.0, 110.0, true)
+    assert t.follow(50.0, 120.0, true)
+    assert t.by == 0.0
+    assert t.follow(50.0, 220.0, true) && !t.full()
+    assert t.follow(50.0, 250.0, true) && t.full()
+    assert t.follow(50.0, 900.0, true) && t.by == 96.0
+    // Back up again.
+    assert t.follow(50.0, 60.0, true) && t.by == 0.0 && !t.full()
+    let sideways = Tug { x: 50.0, y: 100.0 }
+    assert !sideways.follow(90.0, 120.0, true)
+    let scrolled = Tug { x: 50.0, y: 100.0 }
+    assert !scrolled.follow(50.0, 300.0, false)
+    // Only what the finger goes after the page is at its top counts.
+    assert !scrolled.follow(50.0, 305.0, true)
+    assert scrolled.follow(50.0, 320.0, true) && scrolled.by == 0.0
+}
+
+test "Android finds the page to refresh, and the page on top" {
+    let t = Test.open_in<Home, HomeMsg>(Home {}, Env { platform: .Android }, draw_home, on_home)
+    let tree = t.app.view.tree
+    let (over, scroll) = tree.refresh_over(tree.find(Id.of("nav/home/pull/all/hit")))
+    assert over == tree.find(Id.of("nav/home/pull")) && scroll == tree.find(Id.of("nav/home/pull/all"))
+    assert tree.refresh_over(tree.find(Id.of("nav/more"))).0 == NONE
+    assert tree.top_page() == (tree.find(Id.of("nav/more")), 2)
+}
+
+test "haptics have a number on every Android" {
+    assert haptic_droid(haptic_kind("[\"success\"]"), 34) == 16
+    assert haptic_droid(haptic_kind("[\"success\"]"), 28) == 1
+    assert haptic_droid(haptic_kind("[\"error\"]"), 34) == 17
+    assert haptic_droid(haptic_kind("[\"select\"]"), 34) == 4
+    assert voice_traits(S_LINK, true) == 2 && voice_traits(S_BUTTON, true) == 1 && voice_traits(S_HEADER, false) == 0x10000
+}

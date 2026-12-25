@@ -8,6 +8,10 @@ Package {
     ffi: Ffi {
         symbols: [
             "ANativeActivity_onCreate"
+            "bone_describe"
+            "bone_droid_config"
+            "bone_droid_destroy"
+            "bone_droid_resume"
             "bone_droid_sound"
             "bone_heard"
         ]

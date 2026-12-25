@@ -3,6 +3,10 @@ namespace droid
 
 extern service Calls {
     @c_symbol("bone_heard") fn heard() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_describe") fn describe() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_droid_resume") fn resume() -> std.ffi.CFn<fn(u64) -> ()>;
+    @c_symbol("bone_droid_config") fn config() -> std.ffi.CFn<fn(u64) -> ()>;
+    @c_symbol("bone_droid_destroy") fn destroy() -> std.ffi.CFn<fn(u64) -> ()>;
     @c_symbol("bone_droid_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, i32) -> i32>;
 }
 
@@ -17,13 +21,50 @@ pub fn start(activity: u64, saved: u64, size: u64) {
         let d = bone.Droid { env, at: bone.Vm.room(bone.D_WORDS, 8) }
         d.set(bone.D_ENV, env)
         d.set(bone.D_ACTIVITY, d.hold(std.ffi.MutPtr.from_raw<u64>(activity + 24).read()))
-        if !d.teach(Calls.heard().raw()) { return }
+        d.set(bone.D_SDK, std.ffi.MutPtr.from_raw<u32>(activity + 48).read().to_u64())
+        if !d.teach(Calls.heard().raw(), Calls.describe().raw()) { return }
+        // What Android calls when the activity comes back, ends, or finds other settings. A listener for the layout hears neither
+        // a dark theme nor larger letters.
+        std.ffi.MutPtr.from_raw<u64>(activity + 56).write(d.at)
+        let calls = std.ffi.MutPtr.from_raw<u64>(activity).read()
+        std.ffi.MutPtr.from_raw<u64>(calls + 8).write(Calls.resume().raw())
+        std.ffi.MutPtr.from_raw<u64>(calls + 40).write(Calls.destroy().raw())
+        std.ffi.MutPtr.from_raw<u64>(calls + 112).write(Calls.config().raw())
         let shared = bone.Vm.room(1, bone.SHARED_BYTES)
         bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
         d.set(bone.D_APP, std.hot.box_new<App>(App { host: bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw()) }))
         d.open()
     } }
 }
+
+/// The app's memory, which `start` left with the activity.
+fn droid_of(activity: u64) -> bone.Droid needs { std.Unsafe } {
+    bone.Droid { env: std.ffi.MutPtr.from_raw<u64>(activity + 16).read(), at: std.ffi.MutPtr.from_raw<u64>(activity + 56).read() }
+}
+
+fn soon(activity: u64, kind: u32) needs { bone.Vm, std.Unsafe } {
+    let d = droid_of(activity)
+    d.frame()
+    d.later(kind, 0, 0)
+    d.end_frame()
+}
+
+@c_fn("bone_droid_resume")
+pub fn on_resume(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } { soon(activity, bone.AT_RESUME) } } }
+
+@c_fn("bone_droid_config")
+pub fn on_config(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } { soon(activity, bone.AT_LAYOUT) } } }
+
+/// The app is taken out of its box for good, so whatever still calls finds nobody.
+@c_fn("bone_droid_destroy")
+pub fn on_destroy(activity: u64) {
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } {
+        if std.hot.try_box_take<App>(droid_of(activity).get(bone.D_APP)) is .Some(it) { it.host.end() }
+    } }
+}
+
+@c_fn("bone_describe")
+pub fn describe(env: u64, this: u64, view: u64, info: u64) { provide { std.Unsafe } { provide { bone.Vm } { bone.describe(env, this, view, info) } } }
 
 @c_fn("bone_heard")
 pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
@@ -41,6 +82,9 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
             e.done()
             return 0
         }
+        // Answers that must be known before the app hears the news, which may change them.
+        let back = name == "onKey" && d.is_back(args)
+        if e.kind == bone.AT_PULL { d.set(bone.D_PULL, 0) }
         if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {
             d.frame()
             // While the app is busy with the last news, more of it is dropped, as on the iPhone.
@@ -52,7 +96,11 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
             d.end_frame()
         }
         if name == "run" || name == "doFrame" { e.done() }
-        if name == "onTouch" { d.box_bool(true) } else if name == "onEditorAction" { d.box_bool(false) } else { 0 }
+        if name == "onApplyWindowInsets" { return d.item(args, 1) }
+        if name == "onKey" { return d.box_bool(back) }
+        // While the page is pulled it does not scroll. It still hears that the finger left.
+        if name == "onTouch" { return d.box_bool(e.kind != bone.AT_PULL || d.get(bone.D_PULL) != 0) }
+        if name == "onEditorAction" { d.box_bool(false) } else { 0 }
     } } }
 }
 

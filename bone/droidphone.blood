@@ -1,0 +1,262 @@
+/// Android's own ways: pull to refresh, the back key of older phones, the screen reader, and an activity that ends.
+namespace bone
+
+pub const ZONE: Java = Java { at: 500, on: c"java/util/TimeZone", name: c"getDefault", sig: c"()Ljava/util/TimeZone;" }
+pub const ZONE_OFFSET: Java = Java { at: 501, on: c"java/util/TimeZone", name: c"getOffset", sig: c"(J)I" }
+pub const ON_KEY: Java = Java { at: 502, on: c"android/view/View", name: c"setOnKeyListener", sig: c"(Landroid/view/View$$OnKeyListener;)V" }
+pub const KEY_ACTION: Java = Java { at: 503, on: c"android/view/KeyEvent", name: c"getAction", sig: c"()I" }
+pub const FIND_FOCUS: Java = Java { at: 504, on: c"android/view/View", name: c"findFocus", sig: c"()Landroid/view/View;" }
+pub const NO_GLOW: Java = Java { at: 505, on: c"android/view/View", name: c"setDefaultFocusHighlightEnabled", sig: c"(Z)V" }
+pub const SET_DELEGATE: Java = Java { at: 506, on: c"android/view/View", name: c"setAccessibilityDelegate", sig: c"(Landroid/view/View$$AccessibilityDelegate;)V" }
+pub const SET_HEADING: Java = Java { at: 507, on: c"android/view/View", name: c"setAccessibilityHeading", sig: c"(Z)V" }
+pub const SET_STOP: Java = Java { at: 508, on: c"android/view/View", name: c"setScreenReaderFocusable", sig: c"(Z)V" }
+pub const SET_HEARD: Java = Java { at: 509, on: c"android/view/View", name: c"setImportantForAccessibility", sig: c"(I)V" }
+pub const DESCRIBE: Java = Java { at: 510, on: c"android/view/View$$AccessibilityDelegate", name: c"onInitializeAccessibilityNodeInfo", sig: c"(Landroid/view/View;Landroid/view/accessibility/AccessibilityNodeInfo;)V" }
+pub const INFO_CLASS: Java = Java { at: 511, on: c"android/view/accessibility/AccessibilityNodeInfo", name: c"setClassName", sig: c"(Ljava/lang/CharSequence;)V" }
+pub const INFO_EXTRAS: Java = Java { at: 512, on: c"android/view/accessibility/AccessibilityNodeInfo", name: c"getExtras", sig: c"()Landroid/os/Bundle;" }
+pub const PUT_WORDS: Java = Java { at: 513, on: c"android/os/Bundle", name: c"putCharSequence", sig: c"(Ljava/lang/String;Ljava/lang/CharSequence;)V" }
+pub const OVER_SCROLL: Java = Java { at: 514, on: c"android/view/View", name: c"setOverScrollMode", sig: c"(I)V" }
+pub const MOVE_BY: Java = Java { at: 515, on: c"android/view/View", name: c"animate", sig: c"()Landroid/view/ViewPropertyAnimator;" }
+pub const MOVE_Y: Java = Java { at: 516, on: c"android/view/ViewPropertyAnimator", name: c"translationY", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+pub const MOVE_ALPHA: Java = Java { at: 517, on: c"android/view/ViewPropertyAnimator", name: c"alpha", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+pub const MOVE_TIME: Java = Java { at: 518, on: c"android/view/ViewPropertyAnimator", name: c"setDuration", sig: c"(J)Landroid/view/ViewPropertyAnimator;" }
+pub const MOVE_STOP: Java = Java { at: 519, on: c"android/view/ViewPropertyAnimator", name: c"cancel", sig: c"()V" }
+pub const FORGET_ALL: Java = Java { at: 520, on: c"android/os/Handler", name: c"removeCallbacksAndMessages", sig: c"(Ljava/lang/Object;)V" }
+
+/// The phone's offset from UTC. `now` is the time in milliseconds, because summer time moves it.
+pub fn Droid.zone_word(d: Droid, now: u64) -> u32 needs { Vm, std.Unsafe } { offset_word((d.int(d.still(ZONE, [0]), ZONE_OFFSET, [now]) / 1000).to_i64()) }
+
+/// Android 13 and later tell about back by themselves. Before that it is a key, and goes to the view that has the focus.
+pub fn Droid.hear_keys(d: Droid, o: u64) needs { Vm, std.Unsafe } {
+    if d.get(D_SDK) < 33 { d.run(o, ON_KEY, [d.listener(c"android/view/View$$OnKeyListener", AT_KEY, 0)]) }
+}
+
+/// So there must always be such a view.
+pub fn Droid.keep_focus(d: Droid) needs { Vm, std.Unsafe } {
+    let root = d.get(D_ROOT)
+    if d.get(D_SDK) < 33 && d.get(D_BACK) != 0 && d.obj(root, FIND_FOCUS, [0]) == 0 { let _ = d.yes(root, FOCUS, [0]) }
+}
+
+/// Whether a key is the back key and a page takes it. Then the activity must not end.
+pub fn Droid.is_back(d: Droid, args: u64) -> bool needs { Vm, std.Unsafe } { d.get(D_BACK) != 0 && d.int(d.item(args, 1), NUMBER, [0]) == 4 }
+
+pub fn Droid.key_up(d: Droid, args: u64) -> bool needs { Vm, std.Unsafe } { d.int(d.item(args, 2), KEY_ACTION, [0]) == 1 }
+
+/// Reads how dense the screen is. It changes when the person makes everything larger.
+pub fn Droid.read_scale(d: Droid) needs { Vm, std.Unsafe } {
+    let metrics = d.obj(d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0]), RES_METRICS, [0])
+    d.set(D_SCALE, jf(d.float_field(metrics, c"android/util/DisplayMetrics", c"density")))
+}
+
+/// The page that can be refreshed around a node, and its scroll view.
+pub fn Tree.refresh_over(t: Tree, node: u32) -> (u32, u32) {
+    let at = node
+    while at != NONE {
+        let parent = t.nodes[at.to_u64()].parent
+        if parent != NONE && t.nodes[at.to_u64()].view == V_SCROLL && t.nodes[parent.to_u64()].view == V_REFRESH_ANDROID { return (parent, at) }
+        at = parent
+    }
+    (NONE, NONE)
+}
+
+/// Follows a finger that may pull a page down. True while it pulls: then nothing else should hear it.
+///
+/// A finger on a button is heard by the button first. As soon as it moves, a page that scrolls takes the finger over, and one that
+/// is too short to scroll does not. So both ways lead here.
+pub fn DroidHost.tug<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = h.app.view.tree
+    let node = h.nodes[slot.to_u64()]
+    if node == NONE { return false }
+    let (over, scroll) = t.refresh_over(node)
+    if over == NONE { return false }
+    let act = d.int(e, ACTION, [0])
+    let page = t.nodes[over.to_u64()].slot
+    let was = h.pull
+    if act == 1 || act == 3 {
+        h.pull = Tug {}
+        if !was.pulling { return false }
+        if act == 1 && was.full() {
+            h.ball_goes(page.to_u64(), true)
+            w.word(EV_NATIVE)
+            w.word(E_REFRESH)
+            w.word(page)
+            w.word(0)
+        } else {
+            h.ball_goes(page.to_u64(), false)
+        }
+        return true
+    }
+    if t.attr_true(over, K_REFRESHING) { return false }
+    let k = h.env.scale
+    let x = d.float(e, RAW_X, [0]) / k
+    let y = d.float(e, RAW_Y, [0]) / k
+    if act == 0 || h.pull.slot != page { h.pull = Tug { slot: page, x, y } }
+    let top = d.int(h.parts[t.nodes[scroll.to_u64()].slot.to_u64()].obj, SCROLL_Y, [0]) == 0
+    if !h.pull.follow(x, y, top) { return false }
+    if !was.pulling {
+        // The button under the finger is not meant any more.
+        w.word(EV_NATIVE)
+        w.word(E_TOUCH_CANCEL)
+        w.word(slot)
+        w.word(0)
+    }
+    let ball = if was.pulling { h.parts[page.to_u64()].ball } else { h.ball(page.to_u64()) }
+    d.run(d.obj(ball, MOVE_BY, [0]), MOVE_STOP, [0])
+    d.run(ball, SET_ALPHA, [jf(std.num.min(1.0, h.pull.by / 40.0))])
+    d.run(ball, SET_MOVE_Y, [jf((h.pull.by - BALL_HIDDEN) * k)])
+    true
+}
+
+priv const BALL_HIDDEN: f32 = 44.0
+priv const BALL_RESTS: f32 = 20.0
+
+/// The round plate with a wheel in it. Android has one only in a library for Java, so this is made of a box and a progress bar.
+priv fn DroidHost.ball<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let k = h.env.scale
+    if h.parts[slot].ball == 0 {
+        let me = d.get(D_ACTIVITY)
+        let ball = d.hold(d.make(NEW_BOX, [me]))
+        let wheel = d.make(NEW_SPINNER, [me])
+        d.run(wheel, SET_PLACE, [d.make(NEW_PLACE, [ji(px(24.0, k)), ji(px(24.0, k)), ji(17)])])
+        let tint = h.app.view.tree.attr_bits(h.nodes[slot], K_COLORS)
+        if tint != 0 { d.run(wheel, SPIN_TINT, [d.still(ONE_COLOR, [tint.to_u64()])]) }
+        d.run(ball, ADD_AT, [wheel, ji(-1)])
+        // At the top, in the middle.
+        d.run(ball, SET_PLACE, [d.make(NEW_PLACE, [ji(px(40.0, k)), ji(px(40.0, k)), ji(49)])])
+        d.run(ball, SET_ELEVATION, [jf(4.0 * k)])
+        d.run(ball, SET_ALPHA, [0])
+        d.run(ball, SET_MOVE_Y, [jf(0.0 - BALL_HIDDEN * k)])
+        d.run(h.parts[slot].obj, ADD_AT, [ball, ji(-1)])
+        h.parts[slot].ball = ball
+    }
+    let shape = d.make(NEW_SHAPE, [0])
+    d.run(shape, SHAPE_COLOR, [(if h.env.dark { 0xFF2C_2C2Eu32 } else { 0xFFFF_FFFFu32 }).to_u64()])
+    d.run(shape, SHAPE_RADIUS, [jf(20.0 * k)])
+    d.run(h.parts[slot].ball, SET_BACK, [shape])
+    h.parts[slot].ball
+}
+
+/// To its place, or away.
+pub fn DroidHost.ball_goes<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, shown: bool) needs { Vm, std.Unsafe } {
+    if !shown && h.parts[slot].ball == 0 { return }
+    let d = h.d
+    let move_by = d.obj(h.ball(slot), MOVE_BY, [0])
+    let _ = d.obj(move_by, MOVE_Y, [jf((if shown { BALL_RESTS } else { 0.0 - BALL_HIDDEN }) * h.env.scale)])
+    let _ = d.obj(move_by, MOVE_ALPHA, [jf(if shown { 1.0 } else { 0.0 })])
+    let _ = d.obj(move_by, MOVE_TIME, [200])
+}
+
+/// Shows what the app says about its pages: which are busy.
+pub fn DroidHost.dress_refresh<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, node: u32) needs { Vm, std.Unsafe } {
+    if h.pull.pulling && h.pull.slot.to_u64() == slot { return }
+    h.ball_goes(slot, h.app.view.tree.attr_true(node, K_REFRESHING))
+}
+
+/// What a screen reader says about a view, and whether it stops there.
+pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = h.app.view.tree
+    let node = i.to_u32()
+    let view = h.parts[slot].view
+    let press = t.nodes[i].flags & F_PRESS != 0
+    let name = t.attr_str(node, K_ACCESSIBILITY_LABEL)
+    // The phone's own controls speak for themselves.
+    let own = view != V_VIEW && view != V_TEXT && view != V_IMAGE
+    let role = if own { 0 } else { t.attr_bits(node, K_ACCESSIBILITY_ROLE) }
+    let stops = press || !own && view != V_TEXT && (role != 0 || t.attr_true(node, K_ACCESSIBLE)) && !t.holds_touch(i)
+    if name.len() > 0 { d.run(o, SET_LABEL, [d.words(name)]) } else if stops { d.run(o, SET_LABEL, [d.words(t.words_in(i))]) }
+    if own { return }
+    d.run(o, SET_STOP, [jb(stops)])
+    if role == h.parts[slot].role { return }
+    h.parts[slot].role = role
+    d.run(o, SET_HEADING, [jb(role == S_HEADER)])
+    d.run(o, SET_DELEGATE, [d.role_helper(role)])
+}
+
+priv fn role_place(role: u32) -> u64 {
+    match role {
+        S_BUTTON => 0
+        S_LINK => 1
+        S_IMAGE => 2
+        S_SWITCH => 3
+        S_CHECKBOX => 4
+        _ => 5
+    }
+}
+
+/// The object that tells a screen reader what a view is. There is one for each role.
+priv fn Droid.role_helper(d: Droid, role: u32) -> u64 needs { Vm, std.Unsafe } {
+    let place = role_place(role)
+    if place == 5 || d.get(D_ROLE_CLASS) == 0 { return 0 }
+    if d.get(D_ROLES + place) == 0 { d.set(D_ROLES + place, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, role.to_u64()))) }
+    d.get(D_ROLES + place)
+}
+
+/// Android asks what a view is. It must not touch the app, and need not.
+pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsafe } {
+    let e = ear_of(env, this)
+    let d = Droid { env, at: e.at }
+    d.run_above(this, DESCRIBE, [view, info])
+    let role = e.what.to_u32()
+    let class = match role_place(role) {
+        0 => "android.widget.Button"
+        2 => "android.widget.ImageView"
+        3 => "android.widget.Switch"
+        4 => "android.widget.CheckBox"
+        _ => ""
+    }
+    if class.len() > 0 { d.run(info, INFO_CLASS, [d.words(class)]) }
+    // Android has no class for a link in a page. This is how its own library names one.
+    if role == S_LINK { d.run(d.obj(info, INFO_EXTRAS, [0]), PUT_WORDS, [d.words("AccessibilityNodeInfo.roleDescription"), d.words("link")]) }
+}
+
+/// A screen reader hears only the page on top.
+pub fn DroidHost.speak_top<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let (top, count) = h.app.view.tree.top_page()
+    if count == 0 { return }
+    for i in 0..h.app.view.tree.nodes.len() {
+        if h.app.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
+        h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if i.to_u32() == top { 0 } else { 4 })])
+    }
+}
+
+/// The activity ends, though the app may go on: Android begins another one, with another host, when the language changes or the
+/// person comes back. Nothing of the old one may play or call any more.
+pub fn DroidHost.end<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm, std.Unsafe } {
+    let d = h.d
+    h.sound.close_droid()
+    d.run(d.get(D_HANDLER), FORGET_ALL, [0])
+    for i in 0..h.parts.len() {
+        d.let_go(h.parts[i].obj)
+        d.let_go(h.parts[i].ball)
+        if h.parts[i].note != 0 { Vm.give_back(h.parts[i].note) }
+    }
+    h.parts.clear()
+    for word in [D_ROOT, D_ACTIVITY] {
+        d.let_go(d.get(word))
+        d.set(word, 0)
+    }
+}
+
+pub fn Sounder.close_droid(mut s: Sounder) needs { Audio } {
+    if s.unit != 0 { let _ = Audio.tell(Audio.find_in(Audio.open_lib(c"libaaudio.so", 2), c"AAudioStream_close"), s.unit) }
+    s.unit = 0
+}
+
+/// Plays, pauses or turns a knob. A stream ends when its speaker goes away, for example with the headphones. Then a new one begins.
+pub fn Sounder.do_droid(mut s: Sounder, method: str, n: Vec<f64>) -> bool needs { Audio, std.Unsafe } {
+    if s.call_droid(method, n) { return true }
+    if method != "play" || s.unit == 0 { return false }
+    s.close_droid()
+    s.call_droid(method, n)
+}
+
+/// Back on the screen: what should play, plays.
+pub fn Sounder.wake_droid(mut s: Sounder) needs { Audio, std.Unsafe } {
+    if !s.playing || s.unit == 0 { return }
+    let state = Audio.tell(Audio.find_in(Audio.open_lib(c"libaaudio.so", 2), c"AAudioStream_getState"), s.unit)
+    // Starting, or started.
+    if state != 3 && state != 4 { let _ = s.do_droid("play", []) }
+}

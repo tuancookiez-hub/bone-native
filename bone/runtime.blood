@@ -754,6 +754,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.spare.start(r.env)
     draw(r.state, mut r.spare)
     r.spare.finish()
+    r.spare.scale_letters()
     r.listen_new(r.spare.needs)
     r.name_fonts()
     r.before_commit()
