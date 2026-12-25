@@ -133,6 +133,16 @@ pub fn View.slider<Msg>(mut v: View<Msg>, key: str, value: f32, tint: Color, s: 
     if v.probing(id, P_NUM) { v.reply = .Some(send(v.probe.x)) }
 }
 
+/// The phone's own wheel for a time of day, in minutes since midnight: 0 to 1439. It shows AM and PM to those whose phone does.
+/// Give it a height, about 180.
+pub fn View.time_wheel<Msg>(mut v: View<Msg>, key: str, at: i64, s: Style, send: |i64| -> Msg) {
+    let id = v.id(key)
+    let i = v.leaf(key, V_WHEEL, s)
+    v.tree.nodes[i.to_u64()].flags |= F_SLIDER
+    v.set_num(i, K_VALUE, at.to_f32())
+    if v.probing(id, P_NUM) { v.reply = .Some(send(v.probe.x.round().to_i64())) }
+}
+
 pub fn View.spinner<Msg>(mut v: View<Msg>, key: str, color: Color) {
     let android = v.env.platform is .Android
     let i = v.leaf(key, if android { V_SPINNER_ANDROID } else { V_SPINNER }, Style { width: 20.0, height: 20.0 })

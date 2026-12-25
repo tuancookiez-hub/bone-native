@@ -168,6 +168,13 @@ pub fn Droid.still_int(d: Droid, m: Java, args: [u64]) -> i32 needs { Vm, std.Un
     if d.calm() { (r & 0xFFFF_FFFF).to_u32().to_i32() } else { 0 }
 }
 
+pub fn Droid.still_yes(d: Droid, m: Java, args: [u64]) -> bool needs { Vm, std.Unsafe } {
+    let id = d.id(m, true)
+    if id == 0 { return false }
+    let r = Vm.call_word(d.f(119), d.env, d.class(m.on), id, args)
+    d.calm() && r & 255 != 0
+}
+
 /// For methods that answer with a long number, such as a time.
 pub fn Droid.still_long(d: Droid, m: Java, args: [u64]) -> u64 needs { Vm, std.Unsafe } {
     let id = d.id(m, true)

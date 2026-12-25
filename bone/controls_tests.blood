@@ -362,3 +362,15 @@ test "the rows of a list follow the padding of each side" {
         assert t.prop("$list/0", "right") == right
     }
 }
+
+priv fn wheel_page(s: i64, mut v: View<i64>) { v.time_wheel("at", s, Style { height: 180.0 }, |to| { to }) }
+
+priv fn wheel_turn(mut s: i64, move m: i64, mut cmds: Cmds<i64>) { s = m }
+
+test "the wheel tells the minute of the day" {
+    let t = Test.open<i64, i64>(420, wheel_page, wheel_turn)
+    t.slide("at", 1439.0)
+    assert t.app.state == 1439
+    t.slide("at", 0.0)
+    assert t.app.state == 0
+}

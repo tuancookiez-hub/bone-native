@@ -214,6 +214,7 @@ pub fn Env.write(e: Env, mut w: Wire) {
     w.num(e.keyboard)
     w.word(if e.reduce_motion { 1 } else { 0 })
     w.word(e.os)
+    w.word(if e.full_day { 1 } else { 0 })
 }
 
 pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {

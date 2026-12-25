@@ -186,3 +186,17 @@ pub const PAD_L: Java = Java { at: 201, on: c"android/view/View", name: c"getPad
 pub const PAD_T: Java = Java { at: 202, on: c"android/view/View", name: c"getPaddingTop", sig: c"()I" }
 pub const PAD_R: Java = Java { at: 203, on: c"android/view/View", name: c"getPaddingRight", sig: c"()I" }
 pub const PAD_B: Java = Java { at: 204, on: c"android/view/View", name: c"getPaddingBottom", sig: c"()I" }
+
+// The wheel for a time: number wheels in a row.
+pub const NEW_ROW: Java = Java { at: 720, on: c"android/widget/LinearLayout", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+pub const ROW_GRAVITY: Java = Java { at: 721, on: c"android/widget/LinearLayout", name: c"setGravity", sig: c"(I)V" }
+pub const NEW_WHEEL: Java = Java { at: 722, on: c"android/widget/NumberPicker", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+pub const WHEEL_LEAST: Java = Java { at: 723, on: c"android/widget/NumberPicker", name: c"setMinValue", sig: c"(I)V" }
+pub const WHEEL_MOST: Java = Java { at: 724, on: c"android/widget/NumberPicker", name: c"setMaxValue", sig: c"(I)V" }
+pub const WHEEL_SET: Java = Java { at: 725, on: c"android/widget/NumberPicker", name: c"setValue", sig: c"(I)V" }
+pub const WHEEL_GET: Java = Java { at: 726, on: c"android/widget/NumberPicker", name: c"getValue", sig: c"()I" }
+pub const WHEEL_WORDS: Java = Java { at: 727, on: c"android/widget/NumberPicker", name: c"setDisplayedValues", sig: c"([Ljava/lang/String;)V" }
+pub const ON_WHEEL: Java = Java { at: 728, on: c"android/widget/NumberPicker", name: c"setOnValueChangedListener", sig: c"(Landroid/widget/NumberPicker$$OnValueChangeListener;)V" }
+pub const WHEEL_SIZE: Java = Java { at: 729, on: c"android/widget/NumberPicker", name: c"setTextSize", sig: c"(F)V" }
+pub const NO_TYPING: Java = Java { at: 730, on: c"android/view/ViewGroup", name: c"setDescendantFocusability", sig: c"(I)V" }
+pub const FULL_DAY: Java = Java { at: 731, on: c"android/text/format/DateFormat", name: c"is24HourFormat", sig: c"(Landroid/content/Context;)Z" }

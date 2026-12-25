@@ -116,7 +116,9 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what >= AT_TOUCH && what <= AT_CANCEL {
         h.touch(mut w, what, a, b)
     } else if what == AT_SLIDE {
-        h.changed(mut w, a, Kit.value(Obj { raw: a }))
+        let slot = slot_of(Obj { raw: a })
+        let wheel = slot != NONE && slot.to_u64() < h.pieces.len() && h.pieces[slot.to_u64()].view == V_WHEEL
+        h.changed(mut w, a, if wheel { wheel_time(Obj { raw: a }).to_f32() } else { Kit.value(Obj { raw: a }) })
     } else if what == AT_FLIP {
         h.changed(mut w, a, if Kit.is_on(Obj { raw: a }) { 1.0 } else { 0.0 })
     } else if what == AT_TIMER {
@@ -228,7 +230,24 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
         right: safe.d.to_f32()
         reduce_motion: Kit.less_motion()
         keyboard: h.keyboard
+        full_day: full_day()
     }
+}
+
+/// The phone's own way to write an hour has an "a" in it where people say AM and PM.
+priv fn full_day() -> bool needs { Kit } {
+    let form = Kit.date_form(Kit.class(c"NSDateFormatter"), words("j"), 0, Kit.locale(Kit.class(c"NSLocale")))
+    if form == 0 { return false }
+    let text = Kit.utf8(Obj { raw: form }) ?? "a"
+    for i in 0..text.len() { if text.byte(i) == 'a' { return false } }
+    true
+}
+
+/// Minutes since midnight.
+priv fn wheel_time(o: Obj) -> i64 needs { Kit } {
+    let days = Kit.calendar(Kit.class(c"NSCalendar"))
+    let date = Kit.picked(o)
+    Kit.date_part(days, 32, date) * 60 + Kit.date_part(days, 64, date)
 }
 
 /// bone gives each view the number of its slot, plus one.
@@ -376,6 +395,8 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         Kit.class(c"BoneScroll")
     } else if view == V_SLIDER {
         Kit.class(c"UISlider")
+    } else if view == V_WHEEL {
+        Kit.class(c"UIDatePicker")
     } else if view == V_SWITCH {
         Kit.class(c"UISwitch")
     } else if view == V_SPINNER {
@@ -396,7 +417,11 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
     let o = Kit.make(class)
     let root = Obj { raw: h.root }
     Kit.set_tag(o, slot.to_i64() + 1)
-    if view == V_SLIDER { Kit.on(o, root, Kit.sel(c"boneSlide:"), 4096) }
+    if view == V_SLIDER || view == V_WHEEL { Kit.on(o, root, Kit.sel(c"boneSlide:"), 4096) }
+    if view == V_WHEEL {
+        Kit.set_picks(o, 0)
+        Kit.set_wheels(o, 1)
+    }
     if view == V_SWITCH { Kit.on(o, root, Kit.sel(c"boneFlip:"), 4096) }
     if view == V_SPINNER { Kit.spin(o) }
     if view == V_REFRESH { Kit.on(o, root, Kit.sel(c"boneRefresh:"), 4096) }
@@ -493,7 +518,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     }
     let layer = Kit.layer(o)
     h.pieces[slot].stale = true
-    if view != V_SLIDER && view != V_SWITCH && view != V_SPINNER {
+    if view != V_SLIDER && view != V_WHEEL && view != V_SWITCH && view != V_SPINNER {
         Kit.set_back(o, paint(if s.gradient_to.argb != 0 { CLEAR } else { s.background }))
         s.round(layer)
         Kit.set_border(layer, if s.has_edges() { 0.0 } else { known(s.border_width, 0.0) })
@@ -524,6 +549,14 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
         if (Kit.value(o) - v).abs() > 0.0005 { Kit.set_value(o, v) }
         let tint = h.app.view.tree.attr_bits(node, K_TINT_COLOR)
         if tint != 0 { Kit.set_track(o, paint(Color { argb: tint })) }
+    }
+    if view == V_WHEEL {
+        let at = h.app.view.tree.attr_num(node, K_VALUE).round().to_i64()
+        if wheel_time(o) != at {
+            let date = Kit.at_time(Kit.calendar(Kit.class(c"NSCalendar")), at / 60, at % 60, 0, Kit.date(Kit.class(c"NSDate")), 0)
+            if date != 0 { Kit.turn_to(o, Obj { raw: date }, h.pieces[slot].told != 0) }
+        }
+        h.pieces[slot].told = 1
     }
     if view == V_SWITCH {
         let on = h.app.view.tree.attr_true(node, K_VALUE)
