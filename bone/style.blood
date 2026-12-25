@@ -1,0 +1,139 @@
+namespace bone
+
+pub const UNSET: f32 = -1.0e30
+pub const AUTO: f32 = 1.0e30
+
+@derive(Copy, Eq)
+pub struct Color { pub argb: u32 = 0 }
+
+pub const CLEAR: Color = Color { argb: 0 }
+pub const WHITE: Color = rgb(0xFFFFFF)
+pub const BLACK: Color = rgb(0x000000)
+
+pub fn rgb(hex: u32) -> Color { Color { argb: 0xFF00_0000 | (hex & 0x00FF_FFFF) } }
+
+pub fn Color.fade(c: Color, alpha: f32) -> Color {
+    let a = if alpha <= 0.0 { 0.0 } else if alpha >= 1.0 { 1.0 } else { alpha }
+    let bits = (a * 255.0 + 0.5).to_u32()
+    Color { argb: (bits << 24) | (c.argb & 0x00FF_FFFF) }
+}
+
+pub fn Color.mix(a: Color, b: Color, t: f32) -> Color {
+    let k = if t <= 0.0 { 0.0 } else if t >= 1.0 { 1.0 } else { t }
+    Color { argb: lane(a, b, k, 24) | lane(a, b, k, 16) | lane(a, b, k, 8) | lane(a, b, k, 0) }
+}
+
+priv fn lane(a: Color, b: Color, t: f32, shift: u32) -> u32 {
+    let x = ((a.argb >> shift) & 255).to_f32()
+    let y = ((b.argb >> shift) & 255).to_f32()
+    (x + (y - x) * t + 0.5).to_u32() << shift
+}
+
+@derive(Copy, Eq)
+pub enum Dir { Auto, Row, Column, RowReverse, ColumnReverse }
+
+@derive(Copy, Eq)
+pub enum Align { Auto, Start, Center, End, Stretch, Baseline }
+
+@derive(Copy, Eq)
+pub enum Justify { Auto, Start, Center, End, Between, Around, Evenly }
+
+@derive(Copy, Eq)
+pub enum Position { Relative, Absolute }
+
+@derive(Copy, Eq)
+pub enum Overflow { Visible, Hidden, Scroll }
+
+@derive(Copy, Eq)
+pub enum Weight { Auto, Light, Regular, Medium, Semibold, Bold, Heavy, Black }
+
+@derive(Copy, Eq)
+pub enum TextAlign { Auto, Left, Center, Right }
+
+@derive(Copy, Eq)
+pub enum Line { None, Under, Through }
+
+@derive(Copy, Eq)
+pub enum Font { System, Mono, Serif, Rounded, Condensed, Named(u32) }
+
+@derive(Copy, Eq)
+pub struct Style {
+    pub flex: f32 = UNSET
+    pub grow: f32 = UNSET
+    pub shrink: f32 = UNSET
+    pub basis: f32 = UNSET
+    pub width: f32 = UNSET
+    pub height: f32 = UNSET
+    pub width_pct: f32 = UNSET
+    pub height_pct: f32 = UNSET
+    pub min_width: f32 = UNSET
+    pub min_height: f32 = UNSET
+    pub max_width: f32 = UNSET
+    pub max_height: f32 = UNSET
+    pub aspect: f32 = UNSET
+    pub gap: f32 = UNSET
+    pub row_gap: f32 = UNSET
+    pub column_gap: f32 = UNSET
+    pub padding: f32 = UNSET
+    pub padding_x: f32 = UNSET
+    pub padding_y: f32 = UNSET
+    pub padding_top: f32 = UNSET
+    pub padding_right: f32 = UNSET
+    pub padding_bottom: f32 = UNSET
+    pub padding_left: f32 = UNSET
+    pub margin: f32 = UNSET
+    pub margin_x: f32 = UNSET
+    pub margin_y: f32 = UNSET
+    pub margin_top: f32 = UNSET
+    pub margin_right: f32 = UNSET
+    pub margin_bottom: f32 = UNSET
+    pub margin_left: f32 = UNSET
+    pub top: f32 = UNSET
+    pub right: f32 = UNSET
+    pub bottom: f32 = UNSET
+    pub left: f32 = UNSET
+    pub z: f32 = UNSET
+    pub opacity: f32 = UNSET
+    pub radius: f32 = UNSET
+    pub radius_top_left: f32 = UNSET
+    pub radius_top_right: f32 = UNSET
+    pub radius_bottom_right: f32 = UNSET
+    pub radius_bottom_left: f32 = UNSET
+    pub border_width: f32 = UNSET
+    pub border_top: f32 = UNSET
+    pub border_right: f32 = UNSET
+    pub border_bottom: f32 = UNSET
+    pub border_left: f32 = UNSET
+    pub move_x: f32 = 0.0
+    pub move_y: f32 = 0.0
+    pub scale: f32 = 1.0
+    pub rotate: f32 = 0.0
+    pub shadow_y: f32 = 0.0
+    pub shadow_blur: f32 = 0.0
+    pub shadow_color: Color = Color { argb: 0 }
+    pub background: Color = Color { argb: 0 }
+    pub gradient_to: Color = Color { argb: 0 }
+    pub gradient_angle: f32 = 180.0
+    pub border_color: Color = Color { argb: 0 }
+    pub color: Color = Color { argb: 0 }
+    pub font_size: f32 = UNSET
+    pub line_height: f32 = UNSET
+    pub letter_spacing: f32 = UNSET
+    pub weight: Weight = .Auto
+    pub font: Font = .System
+    pub italic: bool = false
+    pub line: Line = .None
+    pub tabular: bool = false
+    pub text_align: TextAlign = .Auto
+    pub dir: Dir = .Auto
+    pub wrap: bool = false
+    pub align: Align = .Auto
+    pub align_self: Align = .Auto
+    pub justify: Justify = .Auto
+    pub position: Position = .Relative
+    pub overflow: Overflow = .Visible
+    pub hidden: bool = false
+    pub press_opacity: f32 = UNSET
+    pub press_scale: f32 = UNSET
+    pub press_background: Color = Color { argb: 0 }
+}

@@ -1,0 +1,118 @@
+/// The README banner: a name made of bones, and a phone whose screen falls into place bone by bone. Eight seconds, without a jump.
+namespace banner
+
+pub fn film() -> bf.Film { wide().film() }
+pub fn draw(f: bf.Frame) -> bf.Svg { wide().draw(f) }
+
+pub struct Line { pub words: str, pub x: f64, pub y: f64, pub wide: f64, pub gap: f64 }
+pub struct Words { pub text: str, pub key: bool = false }
+pub struct Tagline { pub y: f64, pub parts: Vec<Words> }
+
+/// Where everything stands, so that the wide and the narrow banner share the rest.
+pub struct Layout {
+    pub width: u64, pub height: u64, pub size: f64, pub lines: Vec<Line>
+    pub text: f64, pub left: f64, pub tagline: Vec<Tagline>
+    /// The phone: its corner and its height.
+    pub x: f64, pub y: f64, pub high: f64
+    /// Half as thick as the bones of the letters, as a part of `size`.
+    pub thick: f64 = 0.094
+}
+
+const LOOP: f64 = 8.0
+
+fn wide() -> Layout {
+    Layout {
+        width: 1280, height: 620, size: 214.0
+        lines: [Line { words: "BONE", x: 40.0, y: 252.0, wide: 160.0, gap: 50.0 }, Line { words: "NATIVE", x: 40.0, y: 500.0, wide: 114.0, gap: 40.0 }]
+        text: 29.0, left: 42.0
+        tagline: [Tagline { y: 578.0, parts: [Words { text: "iPhone apps, " }, Words { text: "BLOOD", key: true }, Words { text: " to the bone. nothing in between." }] }]
+        x: 958.0, y: 30.0, high: 560.0
+    }
+}
+
+pub fn Layout.film(l: Layout) -> bf.Film { bf.Film { width: l.width, height: l.height, fps: 20, seconds: LOOP, background: brand.GROUND } }
+
+/// How far above its place a piece is: it falls, bounces once, stays, and drops out of the picture at the end.
+fn fall(t: f64, lands: f64, leaves: f64, high: f64) -> f64 {
+    let s = t - lands
+    if s < 0.0 { return std.f64.max(-high, -high * (s * 2.6) * (s * 2.6)) }
+    if t > leaves { return high * (t - leaves) * (t - leaves) * 2.6 }
+    if s < 0.34 { -high * 0.05 * (s / 0.34 * std.f64.PI).sin() } else { 0.0 }
+}
+
+pub fn Layout.draw(l: Layout, f: bf.Frame) -> bf.Svg {
+    let t = f.seconds
+    let turn = t / LOOP * std.f64.TAU
+    let r = l.size * l.thick
+    // The jaw of the big skull claps when the button in the phone is pressed.
+    let clap = if t > 3.2 && t < 6.2 { ((t - 3.2) / 3.0 * 6.0 * std.f64.PI).sin().abs() } else { 0.0 }
+    let p = brand.pool(0.0, 0.0, l.width.to_f64(), l.height.to_f64(), 3.0)
+    let blood = brand.pool(0.0, 0.0, l.width.to_f64(), l.height.to_f64(), 3.0)
+    for line in l.lines {
+        let x = line.x
+        let n: f64 = 0.0
+        for c: u32 in line.words.chars() {
+            let wide = if c == 'I' { r * 3.6 } else { line.wide }
+            bones.letter(mut p, c, x, line.y, wide, l.size, r, clap)
+            // Marrow drips from some of the feet.
+            if c == 'E' || c == 'A' || c == 'T' {
+                let at = if c == 'T' { x + wide / 2.0 } else { x + r * 1.2 }
+                blood.drip(at, line.y - r, (t + n * 2.9) % LOOP, r: r * 0.36, long: r * 2.1, lets_go: 3.4, floor: line.y + l.size * 0.9)
+            }
+            x += wide + line.gap
+            n += 1.0
+        }
+    }
+    let words: Vec<bf.Svg> = []
+    for line in l.tagline {
+        let x = l.left
+        for part in line.parts {
+            if part.key {
+                words.push(brand.label(part.text, x + l.text * 0.2, line.y, size: l.text, seed: 4.0))
+                x += brand.label_width(part.text, l.text) - l.text * 0.2
+            } else {
+                words.push(brand.mono(part.text, x, line.y, size: l.text))
+                x += part.text.len().to_f64() * l.text * 0.6
+            }
+        }
+    }
+    bf.svg"${blood.wet(soft: 6.0, dots: 4.0)}${bones.dry(p, l.size * 0.07)}${l.phone(t)}$words"
+}
+
+/// A phone. Its title, button, slider and chips are bones.
+fn Layout.phone(l: Layout, t: f64) -> bf.Svg {
+    let (k, x, y) = (l.high / 560.0, l.x, l.y)
+    let (wide, m) = (280.0 * k, x + 140.0 * k)
+    let p = brand.pool(x, y, wide, l.high, 2.5)
+    let far = l.high
+    let (title, small, face, line) = (fall(t, 0.5, 7.0, far), fall(t, 0.9, 7.06, far), fall(t, 1.4, 7.12, far), fall(t, 1.9, 7.2, far))
+    bones.bone(mut p, m - 72.0 * k, y + 92.0 * k + title, m + 72.0 * k, y + 92.0 * k + title, 15.0 * k)
+    bones.bone(mut p, m - 38.0 * k, y + 132.0 * k + small, m + 38.0 * k, y + 132.0 * k + small, 7.0 * k)
+    let play = brand.ramp(t, 3.2, 3.6) * (1.0 - brand.ramp(t, 6.2, 6.6))
+    let press = brand.ramp(t, 3.0, 3.15) * (1.0 - brand.ramp(t, 3.15, 3.35))
+    let clap = if t > 3.2 && t < 6.2 { ((t - 3.2) / 3.0 * 6.0 * std.f64.PI).sin().abs() } else { 0.0 }
+    bones.skull(mut p, m, y + 262.0 * k + face, 150.0 * k * (1.0 - 0.1 * press), clap)
+    bones.bone(mut p, m - 100.0 * k, y + 410.0 * k + line, m + 100.0 * k, y + 410.0 * k + line, 8.0 * k)
+    let amount = 0.25 + 0.6 * brand.ramp(t, 3.9, 5.0) * (1.0 - brand.ramp(t, 7.2, 7.9))
+    for n in 0u64..3 {
+        let (at, down) = (m + (n.to_f64() - 1.0) * 80.0 * k, fall(t, 2.2 + n.to_f64() * 0.18, 7.26, far))
+        bones.bone(mut p, at - 20.0 * k, y + 474.0 * k + down, at + 20.0 * k, y + 474.0 * k + down, 9.0 * k)
+    }
+    let knob = brand.pool(x, y, wide, l.high, 2.5)
+    knob.ball(m + (amount * 200.0 - 100.0) * k, y + 410.0 * k + line, 17.0 * k)
+    let blood = brand.pool(x, y, wide, l.high, 2.5)
+    // Rain, more of it when the slider goes up. Each drop falls a whole number of times in the loop.
+    for n in 0u64..46 {
+        let c = n.to_f64()
+        if brand.chance(c + 70.0) > (amount - 0.1) * 1.25 || play < 0.02 { continue }
+        let way = (t / LOOP * (9.0 + (brand.chance(c + 5.0) * 5.0).floor()) + brand.chance(c)) % 1.0
+        blood.ball(x + wide * (0.05 + 0.9 * brand.chance(c + 31.0)), y + l.high * (way * 1.1 - 0.05), (3.0 + 1.6 * brand.chance(c + 12.0)) * k * play, 3.4, 2.0)
+    }
+    let (px, py, round, inner) = (x + 3.0, y + 3.0, 42.0 * k, 36.0 * k)
+    bf.svg"""
+        <defs><clipPath id='screen'><rect x='${x + 10.0}' y='${y + 10.0}' width='${wide - 20.0}' height='${l.high - 20.0}' rx='$inner'/></clipPath></defs>
+        <g clip-path='url(#screen)'>${brand.hatched(x, y, wide, l.high, line: "#242322", border: "")}${blood.wet(soft: 6.0, dots: 4.0)}${bones.dry(p, 10.0 * k)}${knob.wet(soft: 10.0, dots: 4.0)}</g>
+        <rect x='$px' y='$py' width='${wide - 6.0}' height='${l.high - 6.0}' rx='$round' fill='none' stroke='#d9ccac' stroke-width='${5.0 * k}'/>
+        <rect x='${m - 34.0 * k}' y='${y + 20.0 * k}' width='${68.0 * k}' height='${17.0 * k}' rx='${8.5 * k}' fill='#d9ccac'/>
+        """
+}

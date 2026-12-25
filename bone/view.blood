@@ -1,0 +1,413 @@
+namespace bone
+
+pub const N_SCROLL: u32 = 1
+pub const N_FIELD: u32 = 2
+pub const N_SWITCH: u32 = 4
+pub const N_REFRESH: u32 = 8
+pub const N_SCREEN: u32 = 16
+pub const N_LAYOUT: u32 = 32
+
+pub const P_NONE: u32 = 0
+pub const P_TEXT: u32 = 1
+pub const P_FLAG: u32 = 2
+pub const P_REPLY: u32 = 3
+pub const P_NUM: u32 = 4
+pub const P_POINT: u32 = 5
+
+pub struct Probe {
+    id: Id = Id {}
+    kind: u32 = P_NONE
+    trail: Vec<Id> = []
+    text: str = ""
+    status: u32 = 0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    flag: bool = false
+}
+
+pub struct Scroll {
+    id: Id
+    x: f32 = 0.0
+    y: f32 = 0.0
+    width: f32 = 0.0
+    height: f32 = 0.0
+    row: f32 = 0.0
+    count: u64 = 0
+    first: u64 = 0
+    last: u64 = 0
+    turn: u32 = 0
+    long: f32 = 0.0
+    page: bool = false
+    over: bool = true
+}
+
+pub struct Task {
+    id: Id
+    parent: u32
+    sig: u64
+    kind: u32
+    msg: u32 = NONE
+    ms: f32 = 0.0
+    token: u32 = 0
+    done: bool = false
+    module: str = ""
+    method: str = ""
+    args: str = ""
+}
+
+pub const TASK_AFTER: u32 = 1
+pub const TASK_EVERY: u32 = 2
+pub const TASK_CALL: u32 = 3
+
+pub struct Reply {
+    pub ok: bool
+    pub status: u32
+    pub body: str
+}
+
+pub struct View<Msg> {
+    pub env: Env = Env {}
+    tree: Tree
+    msgs: Vec<Msg> = []
+    open: Vec<u32> = []
+    tasks: Vec<Task> = []
+    probe: Probe = Probe {}
+    reply: Option<Msg> = .None
+    pressed: Id = Id {}
+    focus: Id = Id {}
+    scrolls: Vec<Scroll> = []
+    springs: Vec<Spring> = []
+    moving: bool = false
+    turn: u32 = 0
+    needs: u32 = 0
+    inputs: Vec<Input> = []
+    parts: Parts = Parts {}
+    under_bar: u32 = NONE
+    slides: bool = false
+    pull: Pull = Pull {}
+    bar: StatusBar = .Auto
+    top_bar: Option<StatusBar> = .None
+    fonts: Vec<str> = []
+    now: i64 = 0
+    offset: i64 = 0
+}
+
+pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
+
+pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
+    v.env = env
+    v.tree.clear()
+    v.msgs.clear()
+    v.open.clear()
+    v.tasks.clear()
+    v.reply = .None
+    v.moving = false
+    v.under_bar = NONE
+    v.slides = false
+    v.pull = Pull {}
+    v.bar = .Auto
+    v.top_bar = .None
+    v.turn += 1
+    v.tree.nodes.push(Node { id: ROOT, scope: ROOT, view: V_ROOT, parent: NONE, style: Style { height_pct: 100.0, background: v.paper() } })
+    v.open.push(0)
+}
+
+pub fn View.finish<Msg>(mut v: View<Msg>) { v.close() }
+
+pub fn View.ink<Msg>(v: View<Msg>) -> Color { if v.env.dark { WHITE } else { BLACK } }
+
+pub fn View.paper<Msg>(v: View<Msg>) -> Color {
+    if !v.env.dark { WHITE } else if v.env.platform is .Android { rgb(0x111111) } else { BLACK }
+}
+
+pub fn View.inked<Msg>(v: View<Msg>, s: Style) -> Style { if s.color.argb != 0 { s } else { Style { color: v.ink(), ..s } } }
+
+pub fn View.time<Msg>(v: View<Msg>) -> i64 { v.now }
+
+pub fn View.clock<Msg>(v: View<Msg>) -> Clock { Clock.at(v.now, v.offset) }
+
+pub fn View.clock_at<Msg>(v: View<Msg>, ms: i64) -> Clock { Clock.at(ms, v.offset) }
+
+@derive(Copy, Eq)
+pub enum StatusBar { Auto, Light, Dark }
+
+pub fn View.status_bar<Msg>(mut v: View<Msg>, style: StatusBar) { v.bar = style }
+
+pub fn View.font<Msg>(mut v: View<Msg>, family: str) -> Font {
+    for i in 0..v.fonts.len() {
+        if v.fonts[i] == family { return .Named(i.to_u32()) }
+    }
+    v.fonts.push(family.clone())
+    .Named(v.fonts.len().to_u32() - 1)
+}
+
+pub fn View.parent<Msg>(v: View<Msg>) -> u32 { v.open[v.open.len() - 1] }
+
+pub fn View.parent_id<Msg>(v: View<Msg>) -> Id { v.tree.nodes[v.parent().to_u64()].id }
+
+pub fn View.scope<Msg>(v: View<Msg>) -> Id { v.tree.nodes[v.parent().to_u64()].scope }
+
+pub fn View.id<Msg>(v: View<Msg>, key: str) -> Id { v.scope().child(key) }
+
+pub fn View.probing<Msg>(v: View<Msg>, id: Id, kind: u32) -> bool { v.probe.kind == kind && v.probe.id == id }
+
+pub fn View.skips<Msg>(v: View<Msg>) -> bool {
+    if v.probe.kind == P_NONE { return false }
+    if v.reply is .Some(_) { return true }
+    let id = v.parent_id()
+    for t in v.probe.trail {
+        if t == id { return false }
+    }
+    true
+}
+
+pub fn View.leaf<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
+    let i = v.push(key, view, s)
+    v.tree.nodes[i.to_u64()].end = i + 1
+    i
+}
+
+priv fn View.push<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
+    let id = v.id(key)
+    v.push_as(id, id, view, s)
+}
+
+priv fn View.push_as<Msg>(mut v: View<Msg>, id: Id, scope: Id, view: u32, s: Style) -> u32 {
+    let parent = v.parent()
+    let i = v.tree.nodes.len().to_u32()
+    v.tree.nodes.push(Node { id, scope, view, parent, style: s })
+    i
+}
+
+pub fn View.wrap<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
+    let scope = v.scope()
+    let i = v.push_as(scope.child(key), scope, view, s)
+    v.open.push(i)
+    i
+}
+
+pub fn View.begin<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
+    let i = v.push(key, view, s)
+    v.open.push(i)
+    i
+}
+
+pub fn View.close<Msg>(mut v: View<Msg>) {
+    let i = (v.open.pop() catch { _ => 0 }).to_u64()
+    v.tree.nodes[i].end = v.tree.nodes.len().to_u32()
+    if v.tree.nodes[i].flags & F_PRESS != 0 { v.press_style(i) }
+    if v.tree.nodes[i].flags & (F_LABEL | F_PRESS) == F_LABEL && v.tree.nodes[i].view == V_VIEW && !v.fills_scroll(i) && !v.holds_controls(i) { v.set_bool(i.to_u32(), K_ACCESSIBLE, true) }
+}
+
+priv fn View.fills_scroll<Msg>(v: View<Msg>, i: u64) -> bool {
+    let parent = v.tree.nodes[i].parent
+    parent != NONE && v.tree.nodes[parent.to_u64()].flags & F_SCROLL != 0
+}
+
+priv fn View.holds_controls<Msg>(v: View<Msg>, i: u64) -> bool {
+    for at in i + 1..v.tree.nodes.len() {
+        if v.tree.nodes[at].flags & F_TOUCHED != 0 { return true }
+    }
+    false
+}
+
+priv fn View.press_style<Msg>(mut v: View<Msg>, i: u64) {
+    let held = v.tree.nodes[i].id == v.pressed
+    let s = v.tree.nodes[i].style
+    if held && s.press_opacity != UNSET { v.tree.nodes[i].style.opacity = s.press_opacity }
+    if held && s.press_background.argb != 0 { v.tree.nodes[i].style.background = s.press_background }
+    if s.press_scale != UNSET {
+        let id = v.tree.nodes[i].id.child("press")
+        v.tree.nodes[i].style.scale = s.scale * v.spring_at(id, if held { s.press_scale } else { 1.0 }, SNAPPY)
+    }
+}
+
+priv fn View.attr<Msg>(mut v: View<Msg>, node: u32, key: u32, kind: u32, bits: u32) {
+    v.link(node, Attr { key, kind, bits })
+}
+
+priv fn View.link<Msg>(mut v: View<Msg>, node: u32, move a: Attr) {
+    let at = v.tree.attrs.len().to_u32()
+    v.tree.attrs.push(move a)
+    let n = node.to_u64()
+    let last = v.tree.nodes[n].last_attr
+    if last == NONE { v.tree.nodes[n].attrs = at } else { v.tree.attrs[last.to_u64()].next = at }
+    v.tree.nodes[n].last_attr = at
+}
+
+pub fn View.set_num<Msg>(mut v: View<Msg>, node: u32, key: u32, value: f32) { v.attr(node, key, T_NUM, value.to_bits()) }
+
+pub fn View.set_bool<Msg>(mut v: View<Msg>, node: u32, key: u32, value: bool) { v.attr(node, key, if value { T_TRUE } else { T_FALSE }, 0) }
+
+pub fn View.set_name<Msg>(mut v: View<Msg>, node: u32, key: u32, value: u32) { v.attr(node, key, T_NAME, value) }
+
+pub fn View.set_color<Msg>(mut v: View<Msg>, node: u32, key: u32, value: Color) { v.attr(node, key, T_COLOR, value.argb) }
+
+pub fn View.set_str<Msg>(mut v: View<Msg>, node: u32, key: u32, value: str) { v.set_text(node, key, T_STR, value) }
+
+pub fn View.set_json<Msg>(mut v: View<Msg>, node: u32, key: u32, value: str) { v.set_text(node, key, T_JSON, value) }
+
+pub fn View.set_asset<Msg>(mut v: View<Msg>, node: u32, key: u32, name: str) { v.set_text(node, key, T_ASSET, name) }
+
+pub fn View.set_colors<Msg>(mut v: View<Msg>, node: u32, key: u32, value: Color) { v.attr(node, key, T_COLORS, value.argb) }
+
+pub fn View.set_brush_none<Msg>(mut v: View<Msg>, node: u32, key: u32) { v.attr(node, key, T_BRUSH_NONE, 0) }
+
+pub fn View.set_brush_current<Msg>(mut v: View<Msg>, node: u32, key: u32) { v.attr(node, key, T_BRUSH_CURRENT, 0) }
+
+pub fn View.set_brush<Msg>(mut v: View<Msg>, node: u32, key: u32, value: Color) { v.attr(node, key, T_BRUSH, value.argb) }
+
+priv fn View.set_text<Msg>(mut v: View<Msg>, node: u32, key: u32, kind: u32, value: str) {
+    let from = v.tree.text.len().to_u32()
+    v.tree.text.push_str(value)
+    v.link(node, Attr { key, kind, from, len: value.len().to_u32() })
+}
+
+pub fn View.keep<Msg>(mut v: View<Msg>, move msg: Msg) -> u32 {
+    v.msgs.push(move msg)
+    v.msgs.len().to_u32() - 1
+}
+
+pub fn View.col<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>| -> ()) {
+    let _ = v.begin(key, V_VIEW, s)
+    defer v.close()
+    if !v.skips() { body(mut v) }
+}
+
+pub fn View.row<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>| -> ()) {
+    let dir: Dir = if s.dir is .Auto { .Row } else { s.dir }
+    let align: Align = if s.align is .Auto { .Center } else { s.align }
+    let _ = v.begin(key, V_VIEW, Style { dir, align, ..s })
+    defer v.close()
+    if !v.skips() { body(mut v) }
+}
+
+pub fn View.space<Msg>(mut v: View<Msg>, key: str, s: Style) { let _ = v.leaf(key, V_VIEW, s) }
+
+pub fn View.text<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) { v.lines(key, text, 0, s) }
+
+priv fn View.paragraph<Msg>(mut v: View<Msg>, key: str, s: Style) -> u32 {
+    let i = v.begin(key, V_TEXT, v.inked(s))
+    if v.env.platform is .Ios { v.set_bool(i, K_ACCESSIBLE, true) }
+    i
+}
+
+pub fn View.lines<Msg>(mut v: View<Msg>, key: str, text: str, max: u32, s: Style) {
+    let i = v.paragraph(key, s)
+    if max > 0 {
+        v.set_num(i, K_NUMBER_OF_LINES, max.to_f32())
+    }
+    v.set_name(i, K_ELLIPSIZE_MODE, S_TAIL)
+    v.raw("text", text)
+    v.close()
+}
+
+pub fn View.raw<Msg>(mut v: View<Msg>, key: str, text: str) {
+    let i = v.leaf(key, V_RAW_TEXT, Style {})
+    v.set_str(i, K_TEXT, text)
+}
+
+pub fn View.rich<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>| -> ()) {
+    let _ = v.paragraph(key, s)
+    defer v.close()
+    if !v.skips() { body(mut v) }
+}
+
+pub fn View.span<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
+    let _ = v.begin(key, V_SPAN, s)
+    v.raw("text", text)
+    v.close()
+}
+
+pub fn View.on_press<Msg>(mut v: View<Msg>, move msg: Msg) {
+    let i = v.parent().to_u64()
+    v.tree.nodes[i].press = v.keep(move msg)
+    v.pressable(i)
+}
+
+pub fn View.on_long_press<Msg>(mut v: View<Msg>, move msg: Msg) {
+    let i = v.parent().to_u64()
+    v.tree.nodes[i].long_press = v.keep(move msg)
+    v.pressable(i)
+}
+
+pub fn View.pressable<Msg>(mut v: View<Msg>, i: u64) {
+    if v.tree.nodes[i].flags & F_PRESS != 0 { return }
+    v.tree.nodes[i].flags |= F_PRESS
+    v.set_bool(i.to_u32(), K_COLLAPSABLE, false)
+    v.set_bool(i.to_u32(), K_ACCESSIBLE, true)
+    if v.role_at(i) == NONE { v.set_name(i.to_u32(), K_ACCESSIBILITY_ROLE, S_BUTTON) }
+}
+
+priv fn View.role_at<Msg>(v: View<Msg>, i: u64) -> u32 {
+    let at = v.tree.nodes[i].attrs
+    while at != NONE && v.tree.attrs[at.to_u64()].key != K_ACCESSIBILITY_ROLE { at = v.tree.attrs[at.to_u64()].next }
+    at
+}
+
+pub fn View.pressed<Msg>(v: View<Msg>) -> bool { v.parent_id() == v.pressed }
+
+pub fn View.button<Msg>(mut v: View<Msg>, key: str, label: str, move msg: Msg, s: Style) {
+    let align: Align = if s.align is .Auto { .Center } else { s.align }
+    let justify: Justify = if s.justify is .Auto { .Center } else { s.justify }
+    let _ = v.begin(key, V_VIEW, s.box_part(align, justify))
+    v.on_press(move msg)
+    v.text("label", label, s.type_part())
+    v.close()
+}
+
+priv fn Style.type_part(s: Style) -> Style {
+    Style {
+        color: s.color
+        font_size: s.font_size
+        line_height: s.line_height
+        letter_spacing: s.letter_spacing
+        weight: s.weight
+        font: s.font
+        italic: s.italic
+        line: s.line
+        tabular: s.tabular
+        text_align: s.text_align
+    }
+}
+
+priv fn Style.box_part(s: Style, align: Align, justify: Justify) -> Style {
+    Style {
+        color: CLEAR
+        font_size: UNSET
+        line_height: UNSET
+        letter_spacing: UNSET
+        weight: .Auto
+        font: .System
+        italic: false
+        line: .None
+        tabular: false
+        text_align: .Auto
+        align
+        justify
+        ..s
+    }
+}
+
+pub fn View.label<Msg>(mut v: View<Msg>, text: str) {
+    let i = v.parent()
+    v.tree.nodes[i.to_u64()].flags |= F_LABEL
+    v.set_str(i, K_ACCESSIBILITY_LABEL, text)
+}
+
+@derive(Copy, Eq)
+pub enum Role { Button, Link, Header, Image, Switch, Checkbox }
+
+pub fn View.role<Msg>(mut v: View<Msg>, role: Role) {
+    let i = v.parent()
+    let name = match role {
+        .Button => S_BUTTON
+        .Link => S_LINK
+        .Header => S_HEADER
+        .Image => S_IMAGE
+        .Switch => S_SWITCH
+        .Checkbox => S_CHECKBOX
+    }
+    let at = v.role_at(i.to_u64())
+    if at == NONE { v.set_name(i, K_ACCESSIBILITY_ROLE, name) } else { v.tree.attrs[at.to_u64()].bits = name }
+}

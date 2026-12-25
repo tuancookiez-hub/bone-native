@@ -1,0 +1,197 @@
+/// Everything that bone asks of the iPhone, one line for each call. Blood sends the Objective-C messages itself: there is no
+/// Swift, Objective-C or JavaScript file in between. `package.blood` lists the same names, `tools/names.py` writes that list.
+namespace bone
+
+/// An Objective-C object. bone releases the views it made when the app stops drawing them.
+@derive(Copy)
+@repr(transparent) pub struct Obj { priv raw: u64 }
+
+/// The name of an Objective-C method.
+@derive(Copy)
+@repr(transparent) pub struct Sel { priv raw: u64 }
+
+@repr(C) @derive(Copy)
+pub struct Pair { x: f64, y: f64 }
+
+/// A rectangle, or the four insets of a screen: top, left, bottom, right.
+@repr(C) @derive(Copy)
+pub struct Four { a: f64, b: f64, c: f64, d: f64 }
+
+@repr(C) @derive(Copy)
+pub struct Six { a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64 }
+
+@repr(C) @derive(Copy)
+pub struct AudioPart { kind: u32, sub: u32, maker: u32, flags: u32, mask: u32 }
+
+@repr(C) @derive(Copy)
+pub struct AudioFormat {
+    rate: f64, id: u32, flags: u32, packet_bytes: u32, packet_frames: u32
+    frame_bytes: u32, channels: u32, bits: u32, reserved: u32
+}
+
+@repr(C) @derive(Copy)
+pub struct AudioCall { call: u64, context: u64 }
+
+pub const NIL: Obj = Obj { raw: 0 }
+
+pub fn Obj.at(raw: u64) -> Obj { Obj { raw } }
+pub fn Obj.address(o: Obj) -> u64 { o.raw }
+
+pub extern service Kit {
+    // The language underneath.
+    fn ui_main(argc: i32, argv: u64, principal: u64, delegate: Obj) -> i32 = "UIApplicationMain";
+    fn memory(count: u64, size: u64) -> u64 = "calloc";
+    fn setting(name: std.ffi.CStr) -> u64 = "getenv";
+    fn sel(name: std.ffi.CStr) -> Sel = "sel_registerName";
+    fn new_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair";
+    fn end_class(class: Obj) = "objc_registerClassPair";
+    fn add_field(class: Obj, name: std.ffi.CStr, size: u64, align: u8, types: std.ffi.CStr) -> u8 = "class_addIvar";
+    fn add_method(class: Obj, sel: Sel, call: u64, types: std.ffi.CStr) -> u8 = "class_addMethod";
+    fn protocol(name: std.ffi.CStr) -> u64 = "objc_getProtocol";
+    fn add_protocol(class: Obj, protocol: u64) -> u8 = "class_addProtocol";
+    fn class_of(o: Obj) -> Obj = "object_getClass";
+    fn class(name: std.ffi.CStr) -> Obj = "objc_getClass";
+    fn field(class: Obj, name: std.ffi.CStr) -> u64 = "class_getInstanceVariable";
+    fn field_at(field: u64) -> i64 = "ivar_getOffset";
+    fn release(o: Obj) = "objc_release";
+    fn less_motion() -> bool = "UIAccessibilityIsReduceMotionEnabled";
+    fn seconds() -> f64 = "CACurrentMediaTime";
+    fn unix() -> f64 = "CFAbsoluteTimeGetCurrent";
+
+    // Sound.
+    fn find_part(after: u64, part: AudioPart) -> u64 = "AudioComponentFindNext";
+    fn open_part(part: u64, mut unit: u64) -> i32 = "AudioComponentInstanceNew";
+    fn set_format(unit: u64, id: u32, scope: u32, bus: u32, data: AudioFormat, size: u32) -> i32 = "AudioUnitSetProperty";
+    fn set_call(unit: u64, id: u32, scope: u32, bus: u32, data: AudioCall, size: u32) -> i32 = "AudioUnitSetProperty";
+    fn ready(unit: u64) -> i32 = "AudioUnitInitialize";
+    fn start(unit: u64) -> i32 = "AudioOutputUnitStart";
+    fn stop(unit: u64) -> i32 = "AudioOutputUnitStop";
+    @objc("sharedInstance") fn shared_instance(class: Obj) -> Obj;
+    @objc("setCategory:error:") fn set_category(o: Obj, name: Obj, error: u64) -> bool;
+    @objc("setActive:error:") fn set_active(o: Obj, on: bool, error: u64) -> bool;
+
+    // Objects, texts and numbers.
+    @objc("new") fn make(class: Obj) -> Obj;
+    @objc("stringWithUTF8String:") fn string(class: Obj, s: std.ffi.CStr) -> Obj;
+    @objc("UTF8String") fn utf8(o: Obj) -> Option<str>;
+    @objc("numberWithUnsignedInt:") fn number(class: Obj, n: u32) -> Obj;
+    @objc("unsignedIntValue") fn number_of(o: Obj) -> u32;
+    @objc("count") fn count(o: Obj) -> u64;
+    @objc("anyObject") fn any(o: Obj) -> Obj;
+    @objc("arrayWithObjects:count:") fn array(class: Obj, @ptr items: [Obj], n: u64) -> Obj;
+
+    // Windows and screens.
+    @objc("setWindowScene:") fn set_scene(o: Obj, scene: Obj);
+    @objc("setRootViewController:") fn set_root(o: Obj, c: Obj);
+    @objc("makeKeyAndVisible") fn show(o: Obj);
+    @objc("setView:") fn set_view(o: Obj, v: Obj);
+    @objc("window") fn window(o: Obj) -> Obj;
+    @objc("screen") fn screen(o: Obj) -> Obj;
+    @objc("scale") fn scale(o: Obj) -> f64;
+    @objc("safeAreaInsets") fn insets(o: Obj) -> Four;
+    @objc("traitCollection") fn traits(o: Obj) -> Obj;
+    @objc("userInterfaceStyle") fn look(o: Obj) -> i64;
+
+    // Views.
+    @objc("bounds") fn bounds(o: Obj) -> Four;
+    @objc("setBounds:") fn set_bounds(o: Obj, move r: Four);
+    @objc("setCenter:") fn set_center(o: Obj, move p: Pair);
+    @objc("setFrame:") fn set_frame(o: Obj, move r: Four);
+    @objc("setTransform:") fn set_transform(o: Obj, move m: Six);
+    @objc("convertRect:toView:") fn convert(o: Obj, move r: Four, to: Obj) -> Four;
+    @objc("addSubview:") fn add(o: Obj, child: Obj);
+    @objc("removeFromSuperview") fn leave(o: Obj);
+    @objc("setBackgroundColor:") fn set_back(o: Obj, c: Obj);
+    @objc("setAlpha:") fn set_alpha(o: Obj, a: f64);
+    @objc("setClipsToBounds:") fn set_clips(o: Obj, on: bool);
+    @objc("setTag:") fn set_tag(o: Obj, tag: i64);
+    @objc("tag") fn tag(o: Obj) -> i64;
+    @objc("sizeThatFits:") fn fits(o: Obj, move size: Pair) -> Pair;
+    @objc("colorWithRed:green:blue:alpha:") fn color(class: Obj, r: f64, g: f64, b: f64, a: f64) -> Obj;
+    @objc("CGColor") fn core(color: Obj) -> Obj;
+    @objc("setIsAccessibilityElement:") fn set_readable(o: Obj, on: bool);
+    @objc("setAccessibilityLabel:") fn set_label(o: Obj, s: Obj);
+    @objc("setAccessibilityTraits:") fn set_traits(o: Obj, traits: u64);
+
+    // Layers.
+    @objc("layer") fn layer(o: Obj) -> Obj;
+    @objc("setCornerRadius:") fn set_radius(o: Obj, r: f64);
+    @objc("setBorderWidth:") fn set_border(o: Obj, w: f64);
+    @objc("setBorderColor:") fn set_border_color(o: Obj, c: Obj);
+    @objc("setShadowColor:") fn set_shadow_color(o: Obj, c: Obj);
+    @objc("setShadowOpacity:") fn set_shadow_alpha(o: Obj, a: f32);
+    @objc("setShadowOffset:") fn set_shadow_offset(o: Obj, move p: Pair);
+    @objc("setShadowRadius:") fn set_shadow_blur(o: Obj, r: f64);
+    @objc("insertSublayer:atIndex:") fn insert_layer(o: Obj, layer: Obj, at: u32);
+    @objc("removeFromSuperlayer") fn leave_layer(o: Obj);
+    @objc("setColors:") fn set_colors(o: Obj, colors: Obj);
+    @objc("setStartPoint:") fn set_from(o: Obj, move p: Pair);
+    @objc("setEndPoint:") fn set_to(o: Obj, move p: Pair);
+    @objc("begin") fn begin(class: Obj);
+    @objc("commit") fn commit(class: Obj);
+    @objc("setDisableActions:") fn set_still(class: Obj, on: bool);
+
+    // Texts.
+    @objc("setText:") fn set_text(o: Obj, s: Obj);
+    @objc("setTextColor:") fn set_color(o: Obj, c: Obj);
+    @objc("setTextAlignment:") fn set_align(o: Obj, a: i64);
+    @objc("setNumberOfLines:") fn set_lines(o: Obj, n: i64);
+    @objc("setFont:") fn set_font(o: Obj, f: Obj);
+    @objc("systemFontOfSize:weight:") fn font(class: Obj, size: f64, weight: f64) -> Obj;
+    @objc("monospacedDigitSystemFontOfSize:weight:") fn digit_font(class: Obj, size: f64, weight: f64) -> Obj;
+    @objc("fontDescriptor") fn descriptor(o: Obj) -> Obj;
+    @objc("fontDescriptorWithDesign:") fn design(o: Obj, name: Obj) -> Obj;
+    @objc("fontWithDescriptor:size:") fn font_of(class: Obj, d: Obj, size: f64) -> Obj;
+
+    // Controls.
+    @objc("addTarget:action:forControlEvents:") fn on(o: Obj, target: Obj, sel: Sel, events: u64);
+    @objc("setValue:") fn set_value(o: Obj, v: f32);
+    @objc("value") fn value(o: Obj) -> f32;
+    @objc("setMinimumTrackTintColor:") fn set_track(o: Obj, c: Obj);
+    @objc("isOn") fn is_on(o: Obj) -> bool;
+    @objc("setOn:") fn set_on(o: Obj, on: bool);
+    @objc("setOn:animated:") fn slide_on(o: Obj, on: bool, animated: bool);
+    @objc("setOnTintColor:") fn set_on_color(o: Obj, c: Obj);
+    @objc("startAnimating") fn spin(o: Obj);
+
+    // Scrolling and touches.
+    @objc("setContentSize:") fn set_content(o: Obj, move size: Pair);
+    @objc("contentSize") fn content(o: Obj) -> Pair;
+    @objc("contentOffset") fn offset(o: Obj) -> Pair;
+    @objc("setContentOffset:animated:") fn scroll_to(o: Obj, move p: Pair, animated: bool);
+    @objc("setDelegate:") fn set_delegate(o: Obj, d: Obj);
+    @objc("setAlwaysBounceVertical:") fn set_bounce(o: Obj, on: bool);
+    @objc("setContentInsetAdjustmentBehavior:") fn set_adjust(o: Obj, how: i64);
+    @objc("view") fn touched(o: Obj) -> Obj;
+    @objc("locationInView:") fn place(o: Obj, view: Obj) -> Pair;
+    @objc("allTouches") fn touches(o: Obj) -> Obj;
+
+    // Time, feeling and memory.
+    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:")
+    fn later(class: Obj, seconds: f64, target: Obj, sel: Sel, info: Obj, again: bool) -> Obj;
+    @objc("userInfo") fn info(o: Obj) -> Obj;
+    @objc("displayLinkWithTarget:selector:") fn link(class: Obj, target: Obj, sel: Sel) -> Obj;
+    @objc("addToRunLoop:forMode:") fn join(o: Obj, loops: Obj, mode: Obj);
+    @objc("mainRunLoop") fn main_loop(class: Obj) -> Obj;
+    @objc("setPaused:") fn set_paused(o: Obj, on: bool);
+    @objc("impactOccurred") fn bump(o: Obj);
+    @objc("notificationOccurred:") fn notify(o: Obj, kind: i64);
+    @objc("selectionChanged") fn tick(o: Obj);
+    @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj;
+    @objc("setObject:forKey:") fn save(o: Obj, value: Obj, key: Obj);
+    @objc("stringForKey:") fn load(o: Obj, key: Obj) -> Obj;
+}
+
+/// A text for Objective-C. It lives until the end of the event.
+pub fn words(s: str) -> Obj needs { Kit } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => c"" }
+        Kit.string(Kit.class(c"NSString"), c)
+    }
+}
+
+priv fn part(c: Color, shift: u32) -> f64 { ((c.argb >> shift) & 255).to_f64() / 255.0 }
+
+pub fn paint(c: Color) -> Obj needs { Kit } {
+    Kit.color(Kit.class(c"UIColor"), part(c, 16), part(c, 8), part(c, 0), part(c, 24))
+}

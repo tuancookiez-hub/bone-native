@@ -1,0 +1,67 @@
+/// The diagram in the README: what stands between an app and the iPhone. Four seconds, without a jump.
+namespace how
+
+pub fn film() -> bf.Film { wide().film() }
+pub fn draw(f: bf.Frame) -> bf.Svg { wide().draw(f) }
+
+/// Where everything stands, so that the wide and the narrow diagram share the rest.
+pub struct Layout { pub width: u64, pub height: u64, pub text: f64, pub stops: Vec<Stop>, pub links: Vec<Link>, pub notes: Vec<Note> }
+pub struct Stop { pub name: str, pub x: f64, pub y: f64, pub width: f64, pub height: f64, pub ours: bool = true }
+/// A bone from one box to the next. A drop runs along it while `begins` to `ends` of the loop pass.
+pub struct Link { pub from: (f64, f64), pub to: (f64, f64), pub begins: f64, pub ends: f64 }
+pub struct Note { pub words: str, pub x: f64, pub y: f64, pub anchor: brand.Anchor = .Middle }
+
+const LOOP: f64 = 4.0
+
+fn wide() -> Layout {
+    Layout {
+        width: 1280, height: 360, text: 25.0
+        stops: [
+            Stop { name: "app.blood", x: 40.0, y: 70.0, width: 190.0, height: 84.0 }
+            Stop { name: "changes", x: 372.0, y: 70.0, width: 190.0, height: 84.0 }
+            Stop { name: "layout", x: 704.0, y: 70.0, width: 190.0, height: 84.0 }
+            Stop { name: "UIKit", x: 1036.0, y: 70.0, width: 204.0, height: 84.0, ours: false }
+        ]
+        links: [
+            Link { from: (246.0, 112.0), to: (356.0, 112.0), begins: 0.0, ends: 0.18 }
+            Link { from: (578.0, 112.0), to: (688.0, 112.0), begins: 0.2, ends: 0.38 }
+            Link { from: (910.0, 112.0), to: (1020.0, 112.0), begins: 0.4, ends: 0.58 }
+            Link { from: (1138.0, 262.0), to: (135.0, 262.0), begins: 0.64, ends: 0.98 }
+        ]
+        notes: [
+            Note { words: "you write this", x: 135.0, y: 48.0 }
+            Note { words: "only what is new", x: 467.0, y: 48.0 }
+            Note { words: "flexbox, in Blood", x: 799.0, y: 48.0 }
+            Note { words: "real iOS views", x: 1138.0, y: 48.0 }
+            Note { words: "a tap, a slide, a timer", x: 640.0, y: 322.0 }
+        ]
+    }
+}
+
+pub fn Layout.film(l: Layout) -> bf.Film { bf.Film { width: l.width, height: l.height, fps: 20, seconds: LOOP, background: brand.GROUND } }
+
+pub fn Layout.draw(l: Layout, f: bf.Frame) -> bf.Svg {
+    let beat = f.seconds / LOOP
+    let p = brand.pool(0.0, 0.0, l.width.to_f64(), l.height.to_f64(), 3.0)
+    let blood = brand.pool(0.0, 0.0, l.width.to_f64(), l.height.to_f64(), 3.0)
+    for k in l.links {
+        bones.bone(mut p, k.from.0, k.from.1, k.to.0, k.to.1, 10.0)
+        let way = (beat - k.begins) / (k.ends - k.begins)
+        if way > 0.0 && way < 1.0 {
+            let size = 13.0 * std.f64.min(1.0, std.f64.min(way, 1.0 - way) * 8.0)
+            blood.ball(k.from.0 + (k.to.0 - k.from.0) * way, k.from.1 + (k.to.1 - k.from.1) * way, size)
+        }
+    }
+    for s in l.stops { if s.ours { p.box(s.x, s.y, s.width, s.height, 14.0) } }
+    let (stops, notes): (Vec<bf.Svg>, Vec<bf.Svg>) = ([], [])
+    for s in l.stops {
+        let (x, y, long) = (s.x + s.width / 2.0, s.y + s.height / 2.0, s.name.len().to_f64())
+        if !s.ours {
+            stops.push(brand.hatched(s.x, s.y, s.width, s.height))
+            stops.push(bf.svg"<rect x='${x - long * l.text * 0.3 - 8.0}' y='${y - l.text * 0.72}' width='${long * l.text * 0.6 + 16.0}' height='${l.text * 1.4}' fill='${brand.GROUND}'/>")
+        }
+        stops.push(brand.mono(s.name, x, y + l.text * 0.34, size: l.text, fill: if s.ours { brand.GROUND } else { brand.TEXT }, anchor: .Middle))
+    }
+    for n in l.notes { notes.push(brand.mono(n.words, n.x, n.y, size: l.text * 0.8, fill: brand.QUIET, anchor: n.anchor)) }
+    bf.svg"${bones.dry(p, 10.0)}${blood.wet(soft: 9.0, dots: 4.0)}$stops$notes"
+}

@@ -1,0 +1,46 @@
+/// The size chart in the README, from the numbers in numbers.blood.
+namespace size
+
+pub struct Bar { pub name: str, pub size: f64, pub digits: u64 = 1, pub ours: bool = false }
+
+/// The same chart on a wide or a tall picture. `scale` is how long a megabyte is. A tall one has the names above the bars.
+pub struct Chart { pub width: u64, pub height: u64, pub left: f64, pub x: f64, pub scale: f64, pub text: f64, pub big: f64, pub bar: f64, pub step: f64, pub tall: bool, pub title: str, pub notes: Vec<str> }
+
+pub fn film() -> bf.Film { wide().film() }
+pub fn draw(f: bf.Frame) -> bf.Svg { wide().draw() }
+
+fn wide() -> Chart {
+    Chart {
+        width: 1280, height: 432, left: 48.0, x: 260.0, scale: 56.0, text: 25.0, big: 38.0, bar: 50.0, step: 72.0, tall: false
+        title: "MEGABYTES ON THE IPHONE, SMALLER IS BETTER", notes: ["the same screen in each, built for release. ours makes its own rain sound too."]
+    }
+}
+
+pub fn Chart.film(c: Chart) -> bf.Film { bf.Film { width: c.width, height: c.height, fps: 20, seconds: 1.0, background: brand.GROUND } }
+
+pub fn Chart.draw(c: Chart) -> bf.Svg {
+    let bars: Vec<Bar> = [
+        Bar { name: "Bone Native", size: numbers.BONE, digits: 2, ours: true }
+        Bar { name: "React Native", size: numbers.REACT }
+        Bar { name: "Flutter", size: numbers.FLUTTER }
+        Bar { name: "SwiftUI", size: numbers.SWIFTUI, digits: 2 }
+    ]
+    let p = brand.pool(0.0, 0.0, c.width.to_f64(), c.height.to_f64(), 2.5)
+    let out: Vec<bf.Svg> = []
+    let y = c.text * (if c.tall { 5.0 } else { 3.6 })
+    for b in bars {
+        let long = b.size * c.scale
+        let line = y + c.bar / 2.0 + c.text * 0.34
+        out.push(brand.mono(b.name, c.left, if c.tall { y - c.text * 0.6 } else { line }, size: c.text, fill: if b.ours { "#efe6cf" } else { brand.QUIET }))
+        if b.ours { p.box(c.x, y, long, c.bar, 8.0) } else { out.push(brand.hatched(c.x, y, long, c.bar, line: brand.LINE)) }
+        let words = "${std.text.fmt_f64_fixed(b.size, b.digits)} MB"
+        out.push(brand.headline(words, c.x + long + 16.0, y + (c.bar + c.big) / 2.0, c.big, fill: if b.ours { brand.TEXT } else { brand.QUIET }))
+        y += c.step
+    }
+    y += c.text * (if c.tall { 0.0 } else { 0.9 })
+    for n in c.notes {
+        out.push(brand.mono(n, c.left, y, size: c.text * 0.86, fill: brand.QUIET))
+        y += c.text * 1.3
+    }
+    bf.svg"${brand.label(c.title, c.left + 6.0, c.text * 2.0, size: c.text * 1.15, seed: 3.0, fill: "#d9ccac")}$out${bones.dry(p, 9.0)}"
+}

@@ -1,0 +1,37 @@
+namespace bone
+
+@derive(Copy, Eq)
+pub enum Weekday { Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday }
+
+@derive(Copy, Eq)
+pub struct Clock {
+    pub year: i64 = 1970
+    pub month: i64 = 1
+    pub day: i64 = 1
+    pub hour: i64 = 0
+    pub minute: i64 = 0
+    pub second: i64 = 0
+    pub weekday: Weekday = .Thursday
+}
+
+priv fn floor(a: i64, b: i64) -> i64 {
+    let q = a / b
+    if a % b < 0 { q - 1 } else { q }
+}
+
+pub fn Clock.at(ms: i64, offset: i64) -> Clock {
+    let time = floor(ms, 1000) + offset * 60
+    let days = floor(time, 86_400)
+    let left = time - days * 86_400
+    let z = days + 719_468
+    let era = floor(z, 146_097)
+    let doe = z - era * 146_097
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400 + (if month <= 2 { 1 } else { 0 })
+    let turn = days + 4 - floor(days + 4, 7) * 7
+    let weekday: Weekday = if turn == 0 { .Sunday } else if turn == 1 { .Monday } else if turn == 2 { .Tuesday } else if turn == 3 { .Wednesday } else if turn == 4 { .Thursday } else if turn == 5 { .Friday } else { .Saturday }
+    Clock { year, month, day: doy - (153 * mp + 2) / 5 + 1, hour: left / 3600, minute: left % 3600 / 60, second: left % 60, weekday }
+}

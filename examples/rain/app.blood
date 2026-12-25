@@ -1,0 +1,97 @@
+/// Rain to fall asleep to. The sound is not a recording: `rain.blood` calculates every drop while you listen.
+namespace app
+
+@derive(Copy, Eq)
+pub struct State { playing: bool = false, amount: f32 = 0.45, minutes: u32 = 0 }
+
+@derive(Copy, Eq)
+pub enum Msg { Toggle, Amount(f32), Sleep(u32), TimeUp }
+
+const NIGHT: bone.Color = bone.rgb(0x0B1020)
+const DEEP: bone.Color = bone.rgb(0x1B2B55)
+const MIST: bone.Color = bone.rgb(0x9DB0D8)
+const SKY: bone.Color = bone.rgb(0x6C9BFF)
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Toggle => {
+            s.playing = !s.playing
+            cmds.haptic(.Medium)
+            cmds.knob(0, s.amount)
+            if s.playing { cmds.play() } else { cmds.pause() }
+        }
+        .Amount(to) => {
+            s.amount = to
+            cmds.knob(0, to)
+        }
+        .Sleep(minutes) => {
+            s.minutes = minutes
+            cmds.haptic(.Select)
+        }
+        .TimeUp => {
+            s.playing = false
+            s.minutes = 0
+            cmds.pause()
+        }
+    }
+}
+
+fn weather(amount: f32) -> str {
+    if amount < 0.2 { "a drizzle" } else if amount < 0.45 { "light rain" } else if amount < 0.7 { "steady rain" } else if amount < 0.9 { "heavy rain" } else { "a storm" }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.status_bar(.Light)
+    let page = bone.Style {
+        flex: 1.0, background: NIGHT, gradient_to: DEEP, padding_x: 32.0, padding_top: v.env.top + 72.0, padding_bottom: v.env.bottom + 32.0
+        justify: .Between, align: .Stretch
+    }
+    v.col("page", page) { mut v =>
+        v.col("words", bone.Style { gap: 8.0, align: .Center }) { mut v =>
+            v.text("title", "Rain", bone.Style { font_size: 54.0, weight: .Bold, font: .Rounded, color: bone.WHITE })
+            v.text("weather", weather(s.amount), bone.Style { font_size: 19.0, color: MIST })
+        }
+        play_button(s, mut v)
+        v.col("controls", bone.Style { gap: 28.0 }) { mut v =>
+            v.slider("amount", s.amount, SKY, bone.Style {}, |to| { .Amount(to) })
+            v.row("sleep", bone.Style { gap: 10.0, justify: .Center }) { mut v =>
+                for minutes in [0u32, 15u32, 30u32, 60u32] { choice(s, mut v, minutes) }
+            }
+        }
+        if s.playing && s.minutes > 0 { v.after("sleep-${s.minutes}", s.minutes.to_f32() * 60_000.0, .TimeUp) }
+    }
+}
+
+/// A round button inside a ring that grows with the rain.
+fn play_button(s: State, mut v: bone.View<Msg>) {
+    let ring = v.spring("ring", if s.playing { 200.0 + 70.0 * s.amount } else { 168.0 }, bone.BOUNCY)
+    let glow = v.spring("glow", if s.playing { 0.35 } else { 0.0 }, bone.SMOOTH)
+    v.col("play", bone.Style { height: 280.0, align: .Center, justify: .Center }) { mut v =>
+        v.col("ring", bone.Style { width: ring, height: ring, radius: ring / 2.0, background: SKY.fade(glow), align: .Center, justify: .Center }) { mut v =>
+            let round = bone.Style {
+                width: 160.0, height: 160.0, radius: 80.0, background: SKY, align: .Center, justify: .Center, press_scale: 0.94
+                shadow_color: bone.BLACK.fade(0.35), shadow_y: 10.0, shadow_blur: 30.0
+            }
+            v.col("button", round) { mut v =>
+                v.on_press(.Toggle)
+                v.text("label", if s.playing { "Pause" } else { "Play" }, bone.Style { font_size: 30.0, weight: .Semibold, font: .Rounded, color: NIGHT })
+            }
+        }
+    }
+}
+
+fn choice(s: State, mut v: bone.View<Msg>, minutes: u32) {
+    let mine = s.minutes == minutes
+    let look = bone.Style {
+        padding_x: 16.0, padding_y: 10.0, radius: 18.0, font_size: 15.0, weight: .Medium, press_opacity: 0.6
+        background: if mine { bone.WHITE } else { bone.WHITE.fade(0.12) }, color: if mine { NIGHT } else { MIST }
+    }
+    v.button("m$minutes", if minutes == 0 { "No timer" } else { "$minutes min" }, .Sleep(minutes), look)
+}
+
+pub struct Sound { rain: Rain }
+
+pub fn Sound.new() -> Sound { Sound { rain: Rain.new(20261225) } }
+
+/// One moment of sound, left and right. Knob 0 is how hard it rains.
+pub fn Sound.step(mut s: Sound, knobs: [f32; 16]) -> (f32, f32) { s.rain.step(knobs[0]) }

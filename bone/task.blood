@@ -1,0 +1,97 @@
+namespace bone
+
+priv fn View.task<Msg>(mut v: View<Msg>, key: str, kind: u32, sig: u64) -> u64 {
+    let id = v.id(key)
+    let parent = v.parent()
+    v.tasks.push(Task { id, parent, sig, kind })
+    v.tasks.len() - 1
+}
+
+pub fn View.after<Msg>(mut v: View<Msg>, key: str, ms: f32, move msg: Msg) {
+    let i = v.task(key, TASK_AFTER, ms.to_bits().to_u64())
+    v.tasks[i].ms = ms
+    v.tasks[i].msg = v.keep(move msg)
+}
+
+pub fn View.every<Msg>(mut v: View<Msg>, key: str, ms: f32, move msg: Msg) {
+    let i = v.task(key, TASK_EVERY, ms.to_bits().to_u64())
+    v.tasks[i].ms = ms
+    v.tasks[i].msg = v.keep(move msg)
+}
+
+pub fn View.on_open<Msg>(mut v: View<Msg>, move msg: Msg) { v.after("on_open", 0.0, move msg) }
+
+pub fn View.call<Msg>(mut v: View<Msg>, key: str, module: str, method: str, args: str, send: |move Reply| -> Msg) {
+    let sig = std.hash.fnv1a_from(std.hash.fnv1a_from(std.hash.fnv1a(module), method), args)
+    let i = v.task(key, TASK_CALL, sig)
+    let id = v.tasks[i].id
+    if v.probe.kind == P_NONE {
+        v.tasks[i].module = module.clone()
+        v.tasks[i].method = method.clone()
+        v.tasks[i].args = args.clone()
+        return
+    }
+    if v.probing(id, P_REPLY) {
+        let reply = Reply { ok: v.probe.flag, status: v.probe.status, body: v.probe.text.clone() }
+        v.reply = .Some(send(move reply))
+    }
+}
+
+pub struct Request {
+    pub url: str
+    pub method: str = "GET"
+    pub body: str = ""
+    pub headers: Vec<(str, str)> = []
+}
+
+pub fn View.fetch<Msg>(mut v: View<Msg>, key: str, req: Request, send: |move Reply| -> Msg) {
+    let args = req.to_json()
+    v.call(key, "http", "fetch", args, send)
+}
+
+priv fn Request.to_json(r: Request) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    quote(mut out, r.url)
+    out.push_str(",{\"method\":")
+    quote(mut out, r.method)
+    if r.body.len() > 0 {
+        out.push_str(",\"body\":")
+        quote(mut out, r.body)
+    }
+    out.push_str(",\"headers\":{")
+    for i in 0..r.headers.len() {
+        if i > 0 { out.push_str(",") }
+        quote(mut out, r.headers[i].0)
+        out.push_str(":")
+        quote(mut out, r.headers[i].1)
+    }
+    out.push_str("}}]")
+    out.into_str_lossy()
+}
+
+pub fn quote(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte('"')
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '"' || c == '\\' {
+            out.push_byte('\\')
+            out.push_byte(c)
+        } else if c < 32 {
+            out.push_str("\\u00")
+            out.push_byte(hex(c >> 4))
+            out.push_byte(hex(c & 15))
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.push_byte('"')
+}
+
+priv fn hex(n: u8) -> u8 { if n < 10 { '0' + n } else { 'a' + (n - 10) } }
+
+pub fn quoted(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    quote(mut out, s)
+    out.into_str_lossy()
+}

@@ -1,0 +1,298 @@
+/// Flexbox, in Blood. A tree of styles goes in, a frame for every node comes out. The rules are React Native's, so what you
+/// know from there works: columns by default, children stretch across, nothing shrinks unless it says so.
+namespace bone
+
+/// Tells how large a text or a control wants to be. The phone answers it, and tests bring their own.
+pub service Ruler {
+    fn size(piece: u64, room: f32) -> (f32, f32);
+}
+
+/// No limit.
+pub const FREE: f32 = 1.0e9
+
+/// Where a node is inside its parent, in points.
+@derive(Copy, Eq, Show)
+pub struct Frame { pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
+/// One question that a node was asked, and its answer.
+@derive(Copy)
+priv struct Sizing { w: f32 = -1.0, h: f32 = -1.0, exact_w: bool = false, exact_h: bool = false, out_w: f32 = 0.0, out_h: f32 = 0.0 }
+
+priv fn Sizing.answers(s: Sizing, w: f32, h: f32, exact_w: bool, exact_h: bool) -> bool {
+    s.w == w && s.h == h && s.exact_w == exact_w && s.exact_h == exact_h
+}
+
+pub struct Layout {
+    pub frames: Vec<Frame> = []
+    /// What `Ruler` knows each node by.
+    pub pieces: Vec<u64> = []
+    placed: Vec<Sizing> = []
+    asked: Vec<Sizing> = []
+}
+
+@derive(Copy)
+priv struct Kid {
+    node: u64
+    main: f32
+    cross: f32
+    grow: f32
+    shrink: f32
+    before: f32
+    after: f32
+    side: f32
+    other: f32
+    /// The size across is set by the style or by stretching.
+    known: bool
+    stretch: bool
+    align: Align
+}
+
+/// Lays the whole tree out in a room of `w` by `h`. Fill `pieces` first, one for each node.
+pub fn Layout.run(mut l: Layout, t: Tree, w: f32, h: f32) needs { Ruler } {
+    let n = t.nodes.len()
+    l.frames.clear()
+    l.placed.clear()
+    l.asked.clear()
+    for _ in 0..n {
+        l.frames.push(Frame {})
+        l.placed.push(Sizing {})
+        l.asked.push(Sizing {})
+    }
+    if n == 0 { return }
+    let _ = l.fit(t, 0, w, h, true, true, true)
+    l.frames[0] = Frame { w, h }
+}
+
+priv fn pick(one: f32, axis: f32, all: f32) -> f32 {
+    let v = if one != UNSET { one } else if axis != UNSET { axis } else { all }
+    if v == UNSET || v == AUTO { 0.0 } else { v }
+}
+
+priv fn wanted(v: f32, pct: f32, room: f32) -> f32 {
+    if v != UNSET && v != AUTO { v } else if pct != UNSET && room < FREE { pct / 100.0 * room } else { UNSET }
+}
+
+priv fn hold_in(v: f32, low: f32, high: f32) -> f32 {
+    let x = if high != UNSET && v > high { high } else { v }
+    if low != UNSET && x < low { low } else if x < 0.0 { 0.0 } else { x }
+}
+
+priv fn less(room: f32, by: f32) -> f32 {
+    if room >= FREE { FREE } else if room > by { room - by } else { 0.0 }
+}
+
+priv fn is_row(d: Dir) -> bool { d is .Row || d is .RowReverse }
+
+/// Things that only the phone can measure.
+pub fn is_measured(view: u32) -> bool {
+    view == V_TEXT || view == V_SWITCH || view == V_SLIDER || view == V_SPINNER || view == V_INPUT
+}
+
+/// The size of node `i`. An exact side is as large as its room, the other sides are at most that. With `place` set, it also
+/// puts everything inside where it belongs.
+priv fn Layout.fit(mut l: Layout, t: Tree, i: u64, w: f32, h: f32, exact_w: bool, exact_h: bool, place: bool) -> (f32, f32) needs { Ruler } {
+    if exact_w && exact_h && !place { return (w, h) }
+    if l.placed[i].answers(w, h, exact_w, exact_h) { return (l.placed[i].out_w, l.placed[i].out_h) }
+    if !place && l.asked[i].answers(w, h, exact_w, exact_h) { return (l.asked[i].out_w, l.asked[i].out_h) }
+    let s = t.nodes[i].style
+    let left = pick(s.padding_left, s.padding_x, s.padding) + pick(s.border_left, UNSET, s.border_width)
+    let right = pick(s.padding_right, s.padding_x, s.padding) + pick(s.border_right, UNSET, s.border_width)
+    let top = pick(s.padding_top, s.padding_y, s.padding) + pick(s.border_top, UNSET, s.border_width)
+    let bottom = pick(s.padding_bottom, s.padding_y, s.padding) + pick(s.border_bottom, UNSET, s.border_width)
+    let room_w = less(w, left + right)
+    let room_h = less(h, top + bottom)
+    let (inner_w, inner_h) = if is_measured(t.nodes[i].view) {
+        Ruler.size(l.pieces[i], room_w)
+    } else {
+        l.flow(t, i, s, Frame { x: left, y: top, w: room_w, h: room_h }, exact_w, exact_h, place)
+    }
+    let out_w = if exact_w { w } else { std.num.min(inner_w + left + right, w) }
+    let out_h = if exact_h { h } else { std.num.min(inner_h + top + bottom, h) }
+    let answer = Sizing { w, h, exact_w, exact_h, out_w, out_h }
+    if place {
+        l.placed[i] = answer
+        l.float(t, i, s, out_w, out_h)
+    } else {
+        l.asked[i] = answer
+    }
+    (out_w, out_h)
+}
+
+/// The children that stand in line. `room` is the space inside the padding.
+priv fn Layout.flow(mut l: Layout, t: Tree, i: u64, s: Style, room: Frame, exact_w: bool, exact_h: bool, place: bool) -> (f32, f32) needs { Ruler } {
+    let row = is_row(s.dir)
+    let scrolls = t.nodes[i].view == V_SCROLL
+    let main = if scrolls { FREE } else if row { room.w } else { room.h }
+    let across = if row { room.h } else { room.w }
+    let exact = !scrolls && (if row { exact_w } else { exact_h })
+    let exact_across = if row { exact_h } else { exact_w }
+    let gap = pick(if row { s.column_gap } else { s.row_gap }, UNSET, s.gap)
+    let line_gap = pick(if row { s.row_gap } else { s.column_gap }, UNSET, s.gap)
+    let kids: Vec<Kid> = []
+    let c = i + 1
+    let end = t.nodes[i].end.to_u64()
+    while c < end {
+        let k = t.nodes[c].style
+        if !k.hidden && !(k.position is .Absolute) { kids.push(l.kid(t, c, k, s, row, room, main, across, exact, exact_across)) }
+        c = t.nodes[c].end.to_u64()
+    }
+    let used_main: f32 = 0.0
+    let used_across: f32 = 0.0
+    let from: u64 = 0
+    while from < kids.len() {
+        // One line, or as many as fit.
+        let to = from
+        let sum: f32 = 0.0
+        while to < kids.len() {
+            let more = kids[to].before + kids[to].main + kids[to].after + (if to > from { gap } else { 0.0 })
+            if s.wrap && main < FREE && to > from && sum + more > main + 0.01 { break }
+            sum += more
+            to += 1
+        }
+        let spare = main - sum
+        if main < FREE && (exact && spare > 0.0 || spare < 0.0) { sum += share(mut kids, from, to, spare) }
+        let deep: f32 = 0.0
+        for k in from..to {
+            if !kids[k].known {
+                let (kw, kh) = if row {
+                    l.fit(t, kids[k].node, kids[k].main, less(across, kids[k].side + kids[k].other), true, false, false)
+                } else {
+                    l.fit(t, kids[k].node, less(across, kids[k].side + kids[k].other), kids[k].main, false, true, false)
+                }
+                let ks = t.nodes[kids[k].node].style
+                kids[k].cross = if row { hold_in(kh, ks.min_height, ks.max_height) } else { hold_in(kw, ks.min_width, ks.max_width) }
+            }
+            deep = std.num.max(deep, kids[k].side + kids[k].cross + kids[k].other)
+        }
+        if exact_across && !s.wrap { deep = across }
+        if place {
+            let left_over = if exact { main - sum } else { 0.0 }
+            l.line(t, s, room, kids, from, to, row, used_across, deep, left_over, gap, if exact { main } else { sum })
+        }
+        used_main = std.num.max(used_main, sum)
+        used_across += deep + (if to < kids.len() { line_gap } else { 0.0 })
+        from = to
+    }
+    if row { (used_main, used_across) } else { (used_across, used_main) }
+}
+
+/// What a child brings along, before anything grows or shrinks.
+priv fn Layout.kid(
+    mut l: Layout, t: Tree, c: u64, k: Style, s: Style, row: bool, room: Frame, main: f32, across: f32, exact: bool, exact_across: bool,
+) -> Kid needs { Ruler } {
+    let left = pick(k.margin_left, k.margin_x, k.margin)
+    let right = pick(k.margin_right, k.margin_x, k.margin)
+    let top = pick(k.margin_top, k.margin_y, k.margin)
+    let bottom = pick(k.margin_bottom, k.margin_y, k.margin)
+    let (before, after, side, other) = if row { (left, right, top, bottom) } else { (top, bottom, left, right) }
+    let want_w = wanted(k.width, k.width_pct, room.w)
+    let want_h = wanted(k.height, k.height_pct, room.h)
+    if k.aspect != UNSET && k.aspect > 0.0 {
+        if want_w != UNSET && want_h == UNSET { want_h = want_w / k.aspect } else if want_h != UNSET && want_w == UNSET { want_w = want_h * k.aspect }
+    }
+    let align: Align = if !(k.align_self is .Auto) { k.align_self } else if s.align is .Auto { .Stretch } else { s.align }
+    let want_main = if row { want_w } else { want_h }
+    let want_across = if row { want_h } else { want_w }
+    let stretch = align is .Stretch && want_across == UNSET
+    let known = want_across != UNSET || stretch && exact_across && !s.wrap
+    let (low, high) = if row { (k.min_height, k.max_height) } else { (k.min_width, k.max_width) }
+    let cross = if want_across != UNSET { hold_in(want_across, low, high) } else { hold_in(less(across, side + other), low, high) }
+    if k.aspect != UNSET && k.aspect > 0.0 && known && want_main == UNSET { want_main = if row { cross * k.aspect } else { cross / k.aspect } }
+    let flex = if k.flex != UNSET && k.flex > 0.0 { k.flex } else { 0.0 }
+    let base = if k.basis != UNSET && k.basis != AUTO {
+        k.basis
+    } else if flex > 0.0 && exact {
+        0.0
+    } else if want_main != UNSET {
+        want_main
+    } else {
+        let long = less(main, before + after)
+        let (kw, kh) = if row { l.fit(t, c, long, cross, false, known && cross < FREE, false) } else { l.fit(t, c, cross, long, known && cross < FREE, false, false) }
+        if row { kw } else { kh }
+    }
+    let size = if row { hold_in(base, k.min_width, k.max_width) } else { hold_in(base, k.min_height, k.max_height) }
+    let grow = if k.grow != UNSET { k.grow } else { flex }
+    let shrink = if k.shrink != UNSET { k.shrink } else if flex > 0.0 { 1.0 } else { 0.0 }
+    Kid { node: c, main: size, cross, grow, shrink, before, after, side, other, known, stretch, align }
+}
+
+/// Gives spare room to those who grow, or takes missing room from those who shrink. Returns how much changed.
+priv fn share(mut kids: Vec<Kid>, from: u64, to: u64, spare: f32) -> f32 {
+    let parts: f32 = 0.0
+    for k in from..to { parts += if spare > 0.0 { kids[k].grow } else { kids[k].shrink * kids[k].main } }
+    if parts <= 0.0 { return 0.0 }
+    let changed: f32 = 0.0
+    // Less than one part in all gives away only that much, as in CSS.
+    let whole = if spare > 0.0 && parts < 1.0 { 1.0 } else { parts }
+    for k in from..to {
+        let part = if spare > 0.0 { kids[k].grow } else { kids[k].shrink * kids[k].main }
+        let by = spare * part / whole
+        let next = std.num.max(0.0, kids[k].main + by)
+        changed += next - kids[k].main
+        kids[k].main = next
+    }
+    changed
+}
+
+/// Puts one line of children where it belongs.
+priv fn Layout.line(
+    mut l: Layout, t: Tree, s: Style, room: Frame, kids: Vec<Kid>, from: u64, to: u64, row: bool, start: f32, deep: f32, spare: f32, gap: f32, long: f32,
+) needs { Ruler } {
+    let n = (to - from).to_f32()
+    let room_left = std.num.max(0.0, spare)
+    let (at, between): (f32, f32) = match s.justify {
+        .Center => (spare / 2.0, 0.0)
+        .End => (spare, 0.0)
+        .Between => (0.0, if n > 1.0 { room_left / (n - 1.0) } else { 0.0 })
+        .Around => (room_left / n / 2.0, room_left / n)
+        .Evenly => (room_left / (n + 1.0), room_left / (n + 1.0))
+        _ => (0.0, 0.0)
+    }
+    let backwards = s.dir is .RowReverse || s.dir is .ColumnReverse
+    for k in from..to {
+        let kid = kids[k]
+        let ks = t.nodes[kid.node].style
+        let (low, high) = if row { (ks.min_height, ks.max_height) } else { (ks.min_width, ks.max_width) }
+        let cross = if kid.stretch { hold_in(deep - kid.side - kid.other, low, high) } else { kid.cross }
+        let free = deep - kid.side - kid.other - cross
+        let shift = match kid.align {
+            .Center => free / 2.0
+            .End => free
+            _ => 0.0
+        }
+        at += kid.before
+        let along = if backwards { long - at - kid.main } else { at }
+        let off = start + kid.side + shift
+        let f = if row { Frame { x: room.x + along, y: room.y + off, w: kid.main, h: cross } } else { Frame { x: room.x + off, y: room.y + along, w: cross, h: kid.main } }
+        l.frames[kid.node] = f
+        let _ = l.fit(t, kid.node, f.w, f.h, true, true, true)
+        at += kid.main + kid.after + gap + between
+    }
+}
+
+/// The children that stand outside the line, against the edges of their parent.
+priv fn Layout.float(mut l: Layout, t: Tree, i: u64, s: Style, w: f32, h: f32) needs { Ruler } {
+    if is_measured(t.nodes[i].view) { return }
+    let c = i + 1
+    let end = t.nodes[i].end.to_u64()
+    while c < end {
+        let k = t.nodes[c].style
+        if !k.hidden && k.position is .Absolute {
+            let want_w = wanted(k.width, k.width_pct, w)
+            let want_h = wanted(k.height, k.height_pct, h)
+            if want_w == UNSET && k.left != UNSET && k.right != UNSET { want_w = std.num.max(0.0, w - k.left - k.right) }
+            if want_h == UNSET && k.top != UNSET && k.bottom != UNSET { want_h = std.num.max(0.0, h - k.top - k.bottom) }
+            if k.aspect != UNSET && k.aspect > 0.0 {
+                if want_w != UNSET && want_h == UNSET { want_h = want_w / k.aspect } else if want_h != UNSET && want_w == UNSET { want_w = want_h * k.aspect }
+            }
+            let (kw, kh) = l.fit(t, c, if want_w != UNSET { want_w } else { w }, if want_h != UNSET { want_h } else { h }, want_w != UNSET, want_h != UNSET, false)
+            let fw = hold_in(kw, k.min_width, k.max_width)
+            let fh = hold_in(kh, k.min_height, k.max_height)
+            let x = if k.left != UNSET { k.left } else if k.right != UNSET { w - k.right - fw } else { 0.0 }
+            let y = if k.top != UNSET { k.top } else if k.bottom != UNSET { h - k.bottom - fh } else { 0.0 }
+            l.frames[c] = Frame { x: x + pick(k.margin_left, k.margin_x, k.margin), y: y + pick(k.margin_top, k.margin_y, k.margin), w: fw, h: fh }
+            let _ = l.fit(t, c, fw, fh, true, true, true)
+        }
+        c = t.nodes[c].end.to_u64()
+    }
+}

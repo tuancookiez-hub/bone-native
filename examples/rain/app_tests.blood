@@ -1,0 +1,29 @@
+namespace app
+
+fn open() -> bone.Test<State, Msg> { bone.Test.open<State, Msg>(State {}, draw, on) }
+
+test "the button starts and stops the rain" {
+    let t = open()
+    assert t.text("page/play/ring/button/label") == "Play"
+    t.tap("page/play/ring/button")
+    assert t.text("page/play/ring/button/label") == "Pause"
+    assert t.called("sound", "play") == "[]"
+    t.tap("page/play/ring/button")
+    assert t.text("page/play/ring/button/label") == "Play"
+    assert t.called("sound", "pause") == "[]"
+}
+
+test "the slider makes a storm" {
+    let t = open()
+    t.slide("page/controls/amount", 1.0)
+    assert t.text("page/words/weather") == "a storm"
+    assert t.called("sound", "knob") == "[0,1.0]"
+}
+
+test "the timer ends the rain" {
+    let t = open()
+    t.tap("page/play/ring/button")
+    t.tap("page/controls/sleep/m15")
+    t.wait(15.0 * 60_000.0)
+    assert t.text("page/play/ring/button/label") == "Play"
+}

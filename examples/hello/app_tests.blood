@@ -1,0 +1,8 @@
+namespace app
+
+test "a tap counts" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.tap("page/add")
+    t.tap("page/add")
+    assert t.text("page/count") == "2"
+}

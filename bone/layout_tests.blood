@@ -1,0 +1,111 @@
+namespace bone
+
+/// Texts in tests are 100 wide and 20 high, and break into two lines in less room.
+priv layer Paper: Ruler {
+    fn size(piece: u64, room: f32) -> (f32, f32) { if room >= 100.0 { (100.0, 20.0) } else { (room, 40.0) } }
+}
+
+/// Lays `draw` out on a page of 400 by 800 and returns the frames, the page itself first.
+priv fn laid(draw: |mut View<u8>| -> ()) -> Vec<Frame> {
+    let v = View.new<u8>()
+    v.start(Env {})
+    draw(mut v)
+    v.finish()
+    let l = Layout {}
+    for i in 0..v.tree.nodes.len() { l.pieces.push(i) }
+    provide { Paper } { l.run(v.tree, 400.0, 800.0) }
+    l.frames
+}
+
+priv fn at(x: f32, y: f32, w: f32, h: f32) -> Frame { Frame { x, y, w, h } }
+
+test "a column stretches its children and keeps gaps and padding" {
+    let f = laid() { mut v =>
+        v.col("a", Style { padding: 10.0, gap: 5.0 }) { mut v =>
+            v.space("one", Style { height: 30.0 })
+            v.space("two", Style { height: 40.0, margin_top: 2.0 })
+        }
+    }
+    assert f[1] == at(0.0, 0.0, 400.0, 97.0)
+    assert f[2] == at(10.0, 10.0, 380.0, 30.0)
+    assert f[3] == at(10.0, 47.0, 380.0, 40.0)
+}
+
+test "flex shares what is left" {
+    let f = laid() { mut v =>
+        v.col("page", Style { flex: 1.0 }) { mut v =>
+            v.space("bar", Style { height: 100.0 })
+            v.space("one", Style { flex: 1.0 })
+            v.space("two", Style { flex: 3.0 })
+        }
+    }
+    assert f[1] == at(0.0, 0.0, 400.0, 800.0)
+    assert f[3] == at(0.0, 100.0, 400.0, 175.0)
+    assert f[4] == at(0.0, 275.0, 400.0, 525.0)
+}
+
+test "a row centers across, and pushes its children apart" {
+    let f = laid() { mut v =>
+        v.row("r", Style { height: 60.0, justify: .Between }) { mut v =>
+            v.space("a", Style { width: 50.0, height: 20.0 })
+            v.space("b", Style { width: 70.0, height: 40.0 })
+        }
+    }
+    assert f[2] == at(0.0, 20.0, 50.0, 20.0)
+    assert f[3] == at(330.0, 10.0, 70.0, 40.0)
+}
+
+test "a text is as large as it wants, and wraps in a narrow place" {
+    let f = laid() { mut v =>
+        v.col("c", Style { align: .Center }) { mut v => v.text("wide", "hello", Style {}) }
+        v.col("narrow", Style { width: 60.0 }) { mut v => v.text("t", "hello", Style {}) }
+    }
+    assert f[1] == at(0.0, 0.0, 400.0, 20.0)
+    assert f[2] == at(150.0, 0.0, 100.0, 20.0)
+    assert f[4] == at(0.0, 20.0, 60.0, 40.0)
+}
+
+test "absolute children hang on the edges" {
+    let f = laid() { mut v =>
+        v.col("c", Style { height: 200.0 }) { mut v =>
+            v.space("fill", Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0 })
+            v.space("corner", Style { position: .Absolute, right: 10.0, bottom: 20.0, width: 30.0, height: 40.0 })
+        }
+    }
+    assert f[2] == at(0.0, 0.0, 400.0, 200.0)
+    assert f[3] == at(360.0, 140.0, 30.0, 40.0)
+}
+
+test "a row that wraps starts new lines" {
+    let f = laid() { mut v =>
+        v.row("r", Style { wrap: true, gap: 10.0, align: .Start }) { mut v =>
+            for i in 0u64..5u64 { v.space("$i", Style { width: 120.0, height: 30.0 }) }
+        }
+    }
+    assert f[4] == at(260.0, 0.0, 120.0, 30.0)
+    assert f[5] == at(0.0, 40.0, 120.0, 30.0)
+    assert f[1].h == 70.0
+}
+
+test "the inside of a scroll view is as long as it needs to be" {
+    let f = laid() { mut v =>
+        v.scroll("s", Style { flex: 1.0 }) { mut v =>
+            for i in 0u64..30u64 { v.space("$i", Style { height: 100.0 }) }
+        }
+    }
+    assert f[1] == at(0.0, 0.0, 400.0, 800.0)
+    assert f[2] == at(0.0, 0.0, 400.0, 3000.0)
+    assert f[32].y == 2900.0
+}
+
+test "shares, limits and shapes" {
+    let f = laid() { mut v =>
+        v.row("r", Style { height: 100.0 }) { mut v =>
+            v.space("half", Style { width_pct: 50.0, height_pct: 50.0 })
+            v.space("low", Style { flex: 1.0, height: 10.0, max_width: 80.0 })
+        }
+        v.space("wide", Style { width: 200.0, aspect: 2.0 })
+    }
+    assert f[2] == at(0.0, 25.0, 200.0, 50.0)
+    assert f[4] == at(0.0, 100.0, 200.0, 100.0)
+}

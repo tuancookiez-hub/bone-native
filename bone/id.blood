@@ -1,0 +1,24 @@
+namespace bone
+
+@derive(Copy, Eq)
+pub struct Id { pub bits: u64 = 0 }
+
+pub const ROOT: Id = Id { bits: 0x9E37_79B9_7F4A_7C15 }
+
+pub fn Id.child(parent: Id, key: [u8]) -> Id {
+    let h = std.hash.fnv1a_from(std.u64.rotate_left(parent.bits, 13), key)
+    Id { bits: if h == 0 { 1 } else { h } }
+}
+
+pub fn Id.of(path: str) -> Id {
+    if path.len() == 0 { return ROOT }
+    let at = ROOT
+    let from: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) == '/' {
+            at = at.child(path[from..i])
+            from = i + 1
+        }
+    }
+    at.child(path[from..path.len()])
+}

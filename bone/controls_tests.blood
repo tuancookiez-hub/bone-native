@@ -1,0 +1,364 @@
+namespace bone
+
+@derive(Eq)
+enum FormMsg { Typed(str), Save, Wifi(bool), Open(u64), Close, Loaded(u32, str) }
+
+struct Form {
+    name: str = ""
+    saved: str = ""
+    wifi: bool = false
+    stubborn: bool = false
+    open: u64 = 0
+    body: str = ""
+    load: bool = false
+}
+
+priv fn draw_form(s: Form, mut v: View<FormMsg>) {
+    v.stack("nav") { v =>
+        v.screen("form", Screen { title: "Form", right: "Save" }) { v =>
+            v.on_right(.Save)
+            v.field("name", s.name, Field { placeholder: "Name" }, Style { height: 44.0 }) { move t => .Typed(move t) }
+            v.on_submit(.Save)
+            v.switch("wifi", s.wifi, CLEAR) { on => .Wifi(on) }
+            v.text("saved", s.saved, Style {})
+            v.list("rows", 10_000, 50.0, Style {}) { v, i =>
+                v.on_press(.Open(i))
+                v.text("label", "Row $i", Style {})
+            }
+        }
+        if s.open > 0 {
+            v.screen("detail", Screen { title: "Row ${s.open}" }) { v =>
+                v.on_back(.Close)
+                v.text("title", "Row ${s.open}", Style {})
+            }
+        }
+    }
+    if s.load { v.fetch("get", Request { url: "https://example.com/a\"b" }) { move r => .Loaded(r.status, r.body.clone()) } }
+}
+
+priv fn on_form(mut s: Form, move msg: FormMsg, mut cmds: Cmds<FormMsg>) {
+    match move msg {
+        .Typed(t) => { s.name = if t.len() > 5 { t[0..5].clone() } else { move t } }
+        .Save => {
+            s.saved = s.name.clone()
+            cmds.log("saved \"${s.name}\"")
+            s.name = ""
+            cmds.haptic(.Success)
+        }
+        .Wifi(on) => { if !s.stubborn { s.wifi = on } }
+        .Open(i) => { s.open = i }
+        .Close => { s.open = 0 }
+        .Loaded(code, body) => {
+            s.load = false
+            s.body = "$code $body"
+        }
+    }
+}
+
+test "a field reports text and the state wins" {
+    let t = Test.open<Form, FormMsg>(Form {}, draw_form, on_form)
+    t.type_text("nav/form/name", "Ada")
+    assert t.app.state.name == "Ada"
+    assert t.screen.commands.len() == 0
+    t.type_text("nav/form/name", "Ada Lovelace")
+    assert t.app.state.name == "Ada L"
+    assert t.screen.commands[0].ends_with("setTextAndSelection [2,\"Ada L\",-1,-1]")
+    t.submit("nav/form/name")
+    assert t.text("nav/form/saved") == "Ada L"
+    assert t.screen.commands[1].ends_with("setTextAndSelection [2,\"\",-1,-1]")
+    assert t.called("haptics", "play") == "[\"success\"]"
+    assert t.called("console", "log") == "[\"saved \\\"Ada L\\\"\"]"
+}
+
+priv fn draw_look(s: Form, mut v: View<FormMsg>) {
+    let ink = if v.env.dark { WHITE } else { rgb(0x16090C) }
+    v.field("name", s.name, Field { placeholder: "Name" }, Style { color: ink }) { move t => .Typed(move t) }
+    v.field("own", s.name, Field { placeholder: "Name", placeholder_color: rgb(0x112233) }, Style { color: ink }) { move t => .Typed(move t) }
+    v.field("plain", s.name, Field { placeholder: "Name" }, Style {}) { move t => .Typed(move t) }
+    v.switch("wifi", s.wifi, rgb(0xC4122F)) { on => .Wifi(on) }
+}
+
+test "a placeholder follows the text color" {
+    let t = Test.open_in<Form, FormMsg>(Form {}, Env { dark: true }, draw_look, on_form)
+    assert t.prop("name", "placeholderTextColor") == "#${WHITE.fade(0.6).argb}"
+    assert t.prop("own", "placeholderTextColor") == "#${rgb(0x112233).argb}"
+    assert t.prop("plain", "placeholderTextColor") == "#${WHITE.fade(0.6).argb}"
+}
+
+const KEYBOARDS: [Keyboard; 7] = [.Default, .Email, .Number, .Decimal, .Phone, .Url, .Search]
+
+priv fn draw_keyboards(_: Form, mut v: View<FormMsg>) {
+    for i in 0..KEYBOARDS.len() { v.field("$i", "", Field { keyboard: KEYBOARDS[i] }, Style {}) { move t => .Typed(move t) } }
+}
+
+test "each keyboard has the name React Native knows" {
+    let names = ["default", "email-address", "number-pad", "decimal-pad", "phone-pad", "url", "web-search"]
+    let t = Test.open<Form, FormMsg>(Form {}, draw_keyboards, on_form)
+    for i in 0..names.len() { assert t.prop("$i", "keyboardType") == names[i] }
+}
+
+priv fn draw_bare(s: Form, mut v: View<FormMsg>) {
+    v.text("title", "Hello", Style {})
+    v.text("own", "Hello", Style { color: rgb(0x112233) })
+    v.rich("rich", Style {}) { v => v.span("bold", "Hello", Style { weight: .Bold }) }
+    v.field("name", s.name, Field {}, Style {}) { move t => .Typed(move t) }
+    v.button("save", "Save", .Save, Style {})
+}
+
+test "an app without colors can be read in both themes" {
+    for platform in [Platform.Ios, Platform.Android, Platform.Web] {
+        for dark in [false, true] {
+            let t = Test.open_in<Form, FormMsg>(Form {}, Env { platform, dark }, draw_bare, on_form)
+            let ink = if dark { WHITE } else { BLACK }
+            for path in ["title", "rich", "name", "save/label"] { assert t.prop(path, "color") == "#${ink.argb}" }
+            assert t.prop("own", "color") == "#${rgb(0x112233).argb}"
+            assert t.prop("rich/bold", "color") == ""
+            let paper = if !dark { WHITE } else if platform is .Android { rgb(0x111111) } else { BLACK }
+            assert t.prop("", "backgroundColor") == "#${paper.argb}"
+        }
+    }
+}
+
+priv fn draw_roles(s: Form, mut v: View<FormMsg>) {
+    v.row("plain", Style {}) { v =>
+        v.on_press(.Save)
+        v.on_long_press(.Close)
+    }
+    v.row("before", Style {}) { v =>
+        v.role(.Link)
+        v.on_press(.Save)
+    }
+    v.row("after", Style {}) { v =>
+        v.on_press(.Save)
+        v.role(.Link)
+    }
+    v.button("save", "Save", .Save, Style {})
+    v.text("title", s.name, Style { font: .Condensed })
+}
+
+test "a screen reader hears that a view can be pressed" {
+    let t = Test.open<Form, FormMsg>(Form {}, draw_roles, on_form)
+    assert t.prop("plain", "accessibilityRole") == "button"
+    assert t.prop("before", "accessibilityRole") == "link"
+    assert t.prop("after", "accessibilityRole") == "link"
+    assert t.prop("save", "accessibilityRole") == "button"
+    let told: u64 = 0
+    for _ in t.sketch().split("accessibilityRole=") { told += 1 }
+    assert told == 5
+}
+
+test "a screen reader can read text on an iPhone" {
+    let ios = Test.open<Form, FormMsg>(Form {}, draw_bare, on_form)
+    for path in ["title", "rich", "save/label"] { assert ios.prop(path, "accessible") == "true" }
+    let android = Test.open_in<Form, FormMsg>(Form {}, Env { platform: .Android }, draw_bare, on_form)
+    assert android.prop("title", "accessible") == ""
+}
+
+priv fn draw_labels(s: Form, mut v: View<FormMsg>) {
+    v.col("chart", Style {}) { v =>
+        v.label("Sales went up in May")
+        v.role(.Image)
+        v.text("may", "May", Style {})
+    }
+    v.col("card", Style {}) { v =>
+        v.label("Ada")
+        v.row("line", Style {}) { v => v.button("call", "Call", .Save, Style {}) }
+    }
+    v.col("form", Style {}) { v =>
+        v.label("Your name")
+        v.field("name", s.name, Field {}, Style {}) { move t => .Typed(move t) }
+    }
+    v.col("wifi", Style {}) { v =>
+        v.label("Wifi")
+        v.switch("on", s.wifi, CLEAR) { on => .Wifi(on) }
+    }
+    v.col("page", Style {}) { v =>
+        v.label("People")
+        v.scroll("rows", Style {}) { v => v.text("ada", "Ada", Style {}) }
+    }
+    v.scroll("story", Style {}) { v =>
+        v.label("Story")
+        v.text("start", "Once upon a time", Style {})
+    }
+    v.row("tile", Style {}) { v =>
+        v.on_press(.Save)
+        v.label("Save")
+    }
+    v.row("bare", Style {}) { v => v.text("t", "Hello", Style {}) }
+}
+
+test "a screen reader stops at a label, unless it would hide a button" {
+    for platform in [Platform.Ios, Platform.Android] {
+        let t = Test.open_in<Form, FormMsg>(Form {}, Env { platform }, draw_labels, on_form)
+        assert t.prop("chart", "accessible") == "true"
+        assert t.prop("chart", "accessibilityLabel") == "Sales went up in May"
+        for path in ["card", "form", "wifi", "page", "story", "story/~content", "bare"] { assert t.prop(path, "accessible") == "" }
+        assert t.prop("card/line/call", "accessible") == "true"
+        assert t.prop("tile", "accessible") == "true"
+        assert t.prop("tile", "accessibilityLabel") == "Save"
+    }
+}
+
+test "the condensed font has a name on both phones" {
+    let ios = Test.open<Form, FormMsg>(Form {}, draw_roles, on_form)
+    assert ios.prop("title", "fontFamily") == "SystemCondensed"
+    let android = Test.open_in<Form, FormMsg>(Form {}, Env { platform: .Android }, draw_roles, on_form)
+    assert android.prop("title", "fontFamily") == "sans-serif-condensed"
+}
+
+test "an off switch can be seen in the dark" {
+    let light = Test.open_in<Form, FormMsg>(Form {}, Env { platform: .Android }, draw_look, on_form)
+    let dark = Test.open_in<Form, FormMsg>(Form {}, Env { platform: .Android, dark: true }, draw_look, on_form)
+    assert light.prop("wifi", "trackTintColor") == "#${BLACK.fade(0.26).argb}"
+    assert dark.prop("wifi", "trackTintColor") == "#${WHITE.fade(0.3).argb}"
+    assert dark.prop("wifi", "trackColorForFalse") == dark.prop("wifi", "trackTintColor")
+    dark.flip("wifi", true)
+    assert dark.prop("wifi", "trackTintColor") == "#${rgb(0xC4122F).argb}"
+}
+
+test "a switch goes back when the state says no" {
+    let t = Test.open<Form, FormMsg>(Form {}, draw_form, on_form)
+    t.flip("nav/form/wifi", true)
+    assert t.app.state.wifi
+    assert t.screen.commands.len() == 0
+    t.app.state.stubborn = true
+    t.flip("nav/form/wifi", false)
+    assert t.app.state.wifi
+    assert t.screen.commands[0].ends_with("setValue [true]")
+}
+
+test "a long list only holds the rows you can see" {
+    let t = Test.open<Form, FormMsg>(Form {}, draw_form, on_form)
+    assert t.has("nav/form/rows/0")
+    assert !t.has("nav/form/rows/60")
+    let held = t.app.view.tree.nodes.len()
+    assert held < 120
+    t.scroll_to("nav/form/rows", 250_000.0)
+    assert !t.has("nav/form/rows/0")
+    assert t.text("nav/form/rows/5003") == "Row 5003"
+    t.tap("nav/form/rows/5003")
+    t.wait(500.0)
+    assert t.text("nav/detail/title") == "Row 5003"
+}
+
+priv fn draw_long(_: Form, mut v: View<FormMsg>) { v.list("rows", 1000, 50.0, Style {}) { v, i => v.text("t", "$i", Style {}) } }
+
+priv fn rows_drawn(t: Test<Form, FormMsg>) -> u64 {
+    let drawn: u64 = 0
+    for i in 0..1000 { if t.has("rows/$i") { drawn += 1 } }
+    drawn
+}
+
+test "a scroll keeps the size of the phone" {
+    let t = Test.open_in<Form, FormMsg>(Form {}, Env { width: 320.0, height: 480.0 }, draw_long, on_form)
+    assert rows_drawn(t) == 17
+    t.scroll_to("rows", 10_000.0)
+    assert t.has("rows/200")
+    assert rows_drawn(t) == 23
+}
+
+test "back works from a swipe, the header and the hardware button" {
+    let t = Test.open<Form, FormMsg>(Form { open: 7 }, draw_form, on_form)
+    assert t.screen.back
+    t.swipe_back("nav/detail")
+    assert !t.has("nav/detail")
+    assert !t.screen.back
+    t.tap("nav/form/rows/3")
+    t.wait(500.0)
+    assert t.has("nav/detail")
+    t.back()
+    assert !t.has("nav/detail")
+}
+
+test "a request declared in draw is answered once" {
+    let t = Test.open<Form, FormMsg>(Form { load: true }, draw_form, on_form)
+    assert t.called("http", "fetch") == "[\"https://example.com/a\\\"b\",{\"method\":\"GET\",\"headers\":{}}]"
+    t.reply("http", 200, "hello")
+    assert t.app.state.body == "200 hello"
+    assert !t.app.state.load
+}
+
+@derive(Eq)
+enum FeedMsg { Reload, Done(str), Tick }
+
+struct Feed {
+    busy: bool = false
+    lazy: bool = false
+    text: str = ""
+    seen: i64 = 0
+}
+
+priv fn draw_feed(s: Feed, mut v: View<FeedMsg>) {
+    v.status_bar(.Light)
+    v.refresh("pull", s.busy, WHITE, .Reload) { v =>
+        v.scroll("feed", Style {}) { v =>
+            let font = v.font("Archivo Narrow")
+            v.text("title", s.text, Style { font })
+            v.image("logo", "asset:logo.png", .Contain, Style { width: 20.0, height: 20.0 })
+            let now = v.clock()
+            v.text("clock", "${now.year}-${now.month}-${now.day} ${now.hour}:${now.minute}:${now.second}", Style {})
+        }
+    }
+    v.every("tick", 1000.0, .Tick)
+    if s.busy { v.fetch("load", Request { url: "https://example.com" }) { move r => .Done(r.body.clone()) } }
+}
+
+priv fn on_feed(mut s: Feed, move msg: FeedMsg, mut cmds: Cmds<FeedMsg>) {
+    match move msg {
+        .Reload => { s.busy = !s.lazy }
+        .Done(body) => {
+            s.busy = false
+            s.text = move body
+        }
+        .Tick => { s.seen = cmds.time() }
+    }
+}
+
+test "pull to refresh ends when the state says so" {
+    for platform in [Platform.Ios, Platform.Android] {
+        let t = Test.open_in<Feed, FeedMsg>(Feed {}, Env { platform }, draw_feed, on_feed)
+        t.pull("pull")
+        assert t.app.state.busy
+        assert t.screen.commands.len() == 0
+        t.reply("http", 200, "fresh")
+        assert t.text("pull/feed/title") == "fresh"
+        t.app.state.lazy = true
+        t.pull("pull")
+        assert t.screen.commands[0].ends_with("setNativeRefreshing [false]")
+    }
+}
+
+test "fonts, assets and the status bar reach the host" {
+    let t = Test.open<Feed, FeedMsg>(Feed {}, draw_feed, on_feed)
+    assert t.prop("pull/feed/title", "fontFamily") == "Archivo Narrow"
+    assert t.prop("pull/feed/logo", "source") == "logo.png"
+    assert t.called("statusbar", "style") == "[\"light\"]"
+}
+
+test "the clock follows the device" {
+    let t = Test.open<Feed, FeedMsg>(Feed {}, draw_feed, on_feed)
+    assert t.text("pull/feed/clock") == "2026-1-1 9:0:0"
+    t.wait(61_000.0)
+    assert t.text("pull/feed/clock") == "2026-1-1 9:1:1"
+    assert t.app.state.seen == t.now
+    let old = Clock.at(-1, 0)
+    assert old.year == 1969 && old.month == 12 && old.day == 31 && old.second == 59
+    let leap = Clock.at(1_709_208_000_000, 180)
+    assert leap.month == 2 && leap.day == 29 && leap.hour == 15 && leap.weekday is .Thursday
+}
+
+priv fn draw_sides(_: Form, mut v: View<FormMsg>) {
+    v.list("own", 3, 50.0, Style { padding: 1.0, padding_x: 2.0, padding_left: 20.0, padding_right: 30.0 }) { v, i => v.text("t", "$i", Style {}) }
+    v.list("one", 3, 50.0, Style { padding_x: 2.0, padding_right: 30.0 }) { v, i => v.text("t", "$i", Style {}) }
+    v.list("across", 3, 50.0, Style { padding: 1.0, padding_x: 2.0 }) { v, i => v.text("t", "$i", Style {}) }
+    v.list("all", 3, 50.0, Style { padding: 1.0 }) { v, i => v.text("t", "$i", Style {}) }
+    v.list("none", 3, 50.0, Style {}) { v, i => v.text("t", "$i", Style {}) }
+}
+
+test "the rows of a list follow the padding of each side" {
+    let t = Test.open<Form, FormMsg>(Form {}, draw_sides, on_form)
+    for (list, left, right) in [("own", "20.0", "30.0"), ("one", "2.0", "30.0"), ("across", "2.0", "2.0"), ("all", "1.0", "1.0"), ("none", "0.0", "0.0")] {
+        assert t.prop("$list/0", "left") == left
+        assert t.prop("$list/0", "right") == right
+    }
+}

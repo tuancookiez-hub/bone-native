@@ -1,0 +1,121 @@
+namespace bone
+
+pub const OP_NAMES: u32 = 1
+pub const OP_CREATE: u32 = 2
+pub const OP_PROPS: u32 = 3
+pub const OP_CHILDREN: u32 = 4
+pub const OP_BOTH: u32 = 5
+pub const OP_ROOT: u32 = 6
+pub const OP_DROP: u32 = 7
+pub const OP_LISTEN: u32 = 8
+pub const OP_COMMAND: u32 = 9
+pub const OP_TIMER: u32 = 10
+pub const OP_CLEAR_TIMER: u32 = 11
+pub const OP_FRAME: u32 = 12
+pub const OP_ANIMATE: u32 = 13
+pub const OP_CALL: u32 = 14
+pub const OP_CANCEL: u32 = 15
+pub const OP_MEASURE: u32 = 16
+pub const OP_BACK: u32 = 17
+
+pub const REORDER: u32 = 256
+
+pub const A_BOUNCY: u32 = 1
+pub const A_SCREEN_COMES: u32 = 2
+pub const A_SCREEN_GOES: u32 = 4
+
+pub const T_NULL: u32 = 0
+pub const T_NUM: u32 = 1
+pub const T_TRUE: u32 = 2
+pub const T_FALSE: u32 = 3
+pub const T_STR: u32 = 4
+pub const T_COLOR: u32 = 5
+pub const T_JSON: u32 = 6
+pub const T_NAME: u32 = 7
+pub const T_PCT: u32 = 8
+pub const T_AUTO: u32 = 9
+pub const T_TRANSFORM: u32 = 10
+pub const T_SHADOW: u32 = 11
+pub const T_GRADIENT: u32 = 12
+pub const T_NAME_LIST: u32 = 13
+pub const T_ASSET: u32 = 14
+pub const T_COLORS: u32 = 15
+pub const T_BRUSH_NONE: u32 = 16
+pub const T_BRUSH_CURRENT: u32 = 17
+pub const T_BRUSH: u32 = 18
+
+pub struct Wire { pub words: Vec<u32> = [] }
+
+pub fn Wire.word(mut w: Wire, v: u32) { w.words.push(v) }
+
+pub fn Wire.num(mut w: Wire, v: f32) { w.words.push(v.to_bits()) }
+
+pub fn Wire.bytes(mut w: Wire, b: [u8]) {
+    w.words.push(b.len.to_u32())
+    let i: u64 = 0
+    while i + 4 <= b.len {
+        w.words.push(std.bytes.load_u32_le(b, i))
+        i += 4
+    }
+    if i < b.len {
+        let last: u32 = 0
+        let shift: u32 = 0
+        while i < b.len {
+            last |= b[i].to_u32() << shift
+            shift += 8
+            i += 1
+        }
+        w.words.push(last)
+    }
+}
+
+pub fn Wire.str(mut w: Wire, s: str) { w.bytes(s) }
+
+pub fn Wire.reserve_count(mut w: Wire) -> u64 {
+    w.words.push(0)
+    w.words.len() - 1
+}
+
+pub fn Wire.prop_null(mut w: Wire, key: u32) { w.words.push(key | (T_NULL << 16)) }
+
+pub fn Wire.prop_num(mut w: Wire, key: u32, v: f32) {
+    if v == bone.AUTO {
+        w.words.push(key | (T_AUTO << 16))
+    } else {
+        w.words.push(key | (T_NUM << 16))
+        w.words.push(v.to_bits())
+    }
+}
+
+pub fn Wire.prop_bool(mut w: Wire, key: u32, v: bool) {
+    w.words.push(key | ((if v { T_TRUE } else { T_FALSE }) << 16))
+}
+
+pub fn Wire.prop_name(mut w: Wire, key: u32, name: u32) {
+    w.words.push(key | (T_NAME << 16))
+    w.words.push(name)
+}
+
+pub fn Wire.prop_color(mut w: Wire, key: u32, c: Color) {
+    w.words.push(key | (T_COLOR << 16))
+    w.words.push(c.argb)
+}
+
+pub struct Reader { pub at: u64 = 0 }
+
+pub fn Reader.word(mut r: Reader, src: [u8]) -> u32 {
+    if r.at + 4 > src.len { return 0 }
+    let v = std.bytes.load_u32_le(src, r.at)
+    r.at += 4
+    v
+}
+
+pub fn Reader.num(mut r: Reader, src: [u8]) -> f32 { std.f32.from_bits(r.word(src)) }
+
+pub fn Reader.str(mut r: Reader, src: [u8]) -> str {
+    let len = r.word(src).to_u64()
+    if r.at + len > src.len { return "" }
+    let s = std.bytes.to_str(src[r.at..r.at + len]) catch { _ => "" }
+    r.at += (len + 3) / 4 * 4
+    s
+}

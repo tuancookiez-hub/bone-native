@@ -1,0 +1,117 @@
+/// The front door of every bone app: the functions that iOS calls. It is the same for all of them. The app itself is the package
+/// `app`, with `State`, `Msg`, `draw`, `on` and `Sound`.
+namespace entry
+
+extern service Calls {
+    @c_symbol("bone_scene") fn scene() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_layout") fn layout() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_look") fn look() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_touch") fn touch() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_move") fn moved() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_lift") fn lift() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_cancel") fn cancel() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_slide") fn slide() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_flip") fn flip() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_timer") fn timer() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame") fn frame() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_scroll") fn scroll() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_drag") fn drag() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
+}
+
+struct App { host: bone.Host<app.State, app.Msg> }
+
+struct Maker { sound: app.Sound }
+
+/// UIKit may call back while the app is still busy with the last call. Those are dropped: nothing is lost, because every one of
+/// them only says that something can be read.
+fn tell(this: u64, what: u32, a: u64, b: u64) needs { bone.Kit, std.Unsafe } {
+    let box = bone.owner(this)
+    let .Some(it) = std.hot.try_box_take<App>(box) else { return }
+    it.host.event(what, a, b, app.draw, app.on)
+    std.hot.box_put<App>(box, move it)
+}
+
+@c_fn("bone_scene")
+pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
+    provide { bone.Kit, Calls, std.Unsafe } {
+        let root = bone.new_root()
+        let shared = bone.Kit.memory(1, bone.SHARED_BYTES)
+        bone.share_sound(shared, std.hot.box_new<Maker>(Maker { sound: app.Sound.new() }))
+        let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw())
+        bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
+        bone.open_window(scene, root)
+    }
+}
+
+@c_fn("bone_layout")
+pub fn on_layout(this: u64, cmd: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_LAYOUT, 0, 0) } }
+
+@c_fn("bone_look")
+pub fn on_look(this: u64, cmd: u64, old: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_LAYOUT, 0, 0) } }
+
+@c_fn("bone_touch")
+pub fn on_touch(this: u64, cmd: u64, touches: u64, event: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_TOUCH, touches, event) } }
+
+@c_fn("bone_move")
+pub fn on_move(this: u64, cmd: u64, touches: u64, event: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_MOVE, touches, event) } }
+
+@c_fn("bone_lift")
+pub fn on_lift(this: u64, cmd: u64, touches: u64, event: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_LIFT, touches, event) } }
+
+@c_fn("bone_cancel")
+pub fn on_cancel(this: u64, cmd: u64, touches: u64, event: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_CANCEL, touches, event) } }
+
+@c_fn("bone_slide")
+pub fn on_slide(this: u64, cmd: u64, sender: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_SLIDE, sender, 0) } }
+
+@c_fn("bone_flip")
+pub fn on_flip(this: u64, cmd: u64, sender: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_FLIP, sender, 0) } }
+
+@c_fn("bone_timer")
+pub fn on_timer(this: u64, cmd: u64, timer: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_TIMER, timer, 0) } }
+
+@c_fn("bone_frame")
+pub fn on_frame(this: u64, cmd: u64, link: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_FRAME, link, 0) } }
+
+@c_fn("bone_scroll")
+pub fn on_scroll(this: u64, cmd: u64, view: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_SCROLL, view, 0) } }
+
+@c_fn("bone_drag")
+pub fn on_drag(this: u64, cmd: u64, view: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_DRAG, view, 0) } }
+
+/// The audio thread. It never waits: it takes no lock that the screen could hold and asks for no memory.
+@c_fn("bone_sound")
+pub fn on_sound(shared: u64, flags: u64, time: u64, bus: u32, frames: u32, buffers: u64) -> i32 {
+    provide { std.Unsafe } {
+        let box = bone.shared_box(shared)
+        let .Some(m) = std.hot.try_box_take<Maker>(box) else { return -1 }
+        let knobs = bone.shared_knobs(shared)
+        for i in 0..frames.to_u64() {
+            let (l, r) = m.sound.step(knobs)
+            bone.put_frame(shared, buffers, i, l, r)
+        }
+        std.hot.box_put<Maker>(box, move m)
+        0
+    }
+}
+
+@export("bone_main")
+pub fn run(argc: i32, argv: u64) -> i32 {
+    provide { bone.Kit, Calls } {
+        bone.begin(argc, argv, bone.Method { name: c"scene:willConnectToSession:options:", call: Calls.scene().raw(), types: c"v@:@@@" }, [
+            bone.Method { name: c"layoutSubviews", call: Calls.layout().raw(), types: c"v@:" }
+            bone.Method { name: c"traitCollectionDidChange:", call: Calls.look().raw(), types: c"v@:@" }
+            bone.Method { name: c"touchesBegan:withEvent:", call: Calls.touch().raw(), types: c"v@:@@" }
+            bone.Method { name: c"touchesMoved:withEvent:", call: Calls.moved().raw(), types: c"v@:@@" }
+            bone.Method { name: c"touchesEnded:withEvent:", call: Calls.lift().raw(), types: c"v@:@@" }
+            bone.Method { name: c"touchesCancelled:withEvent:", call: Calls.cancel().raw(), types: c"v@:@@" }
+            bone.Method { name: c"boneSlide:", call: Calls.slide().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneFlip:", call: Calls.flip().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneTimer:", call: Calls.timer().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneFrame:", call: Calls.frame().raw(), types: c"v@:@" }
+            bone.Method { name: c"scrollViewDidScroll:", call: Calls.scroll().raw(), types: c"v@:@" }
+            bone.Method { name: c"scrollViewWillBeginDragging:", call: Calls.drag().raw(), types: c"v@:@" }
+        ])
+    }
+}

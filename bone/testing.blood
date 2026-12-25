@@ -1,0 +1,525 @@
+namespace bone
+
+pub struct Shot {
+    slot: u32
+    view: str
+    props: Vec<(str, str)>
+    kids: Vec<u64>
+}
+
+pub struct Call {
+    pub token: u32
+    pub module: str
+    pub method: str
+    pub args: str
+}
+
+pub struct Alarm { token: u32, ms: f32 }
+
+pub struct Mirror {
+    names: Vec<str> = []
+    shots: Vec<Shot> = []
+    table: Vec<u64> = []
+    root: u64 = 0
+    alarms: Vec<Alarm> = []
+    calls: Vec<Call> = []
+    commands: Vec<str> = []
+    frames: u32 = 0
+    commits: u32 = 0
+    animations: u32 = 0
+    ops: u32 = 0
+    measures: Vec<u32> = []
+    back: bool = false
+}
+
+priv struct Ops { at: u64 = 0 }
+
+priv fn Ops.next(mut o: Ops, w: Vec<u32>) -> u32 {
+    o.at += 1
+    w[o.at - 1]
+}
+
+priv fn Ops.str(mut o: Ops, w: Vec<u32>) -> str {
+    let len = o.next(w).to_u64()
+    let out = std.bytes.Bytes.new()
+    for i in 0..len { out.push_byte(((w[o.at + i / 4] >> ((i % 4) * 8).to_u32()) & 255).to_u8()) }
+    o.at += (len + 3) / 4
+    out.into_str_lossy()
+}
+
+priv fn Mirror.value(m: Mirror, mut o: Ops, w: Vec<u32>, kind: u32) -> str {
+    if kind == T_NUM { return "${std.f32.from_bits(o.next(w))}" }
+    if kind == T_PCT { return "${std.f32.from_bits(o.next(w))}%" }
+    if kind == T_TRUE { return "true" }
+    if kind == T_FALSE { return "false" }
+    if kind == T_AUTO { return "auto" }
+    if kind == T_STR || kind == T_JSON || kind == T_ASSET { return o.str(w) }
+    if kind == T_NAME { return m.names[o.next(w).to_u64()].clone() }
+    if kind == T_COLOR || kind == T_COLORS || kind == T_BRUSH { return "#${o.next(w)}" }
+    if kind == T_BRUSH_NONE { return "none" }
+    if kind == T_BRUSH_CURRENT { return "currentColor" }
+    let count = if kind == T_TRANSFORM { 4 } else if kind == T_NAME_LIST { o.next(w) } else { 3 }
+    let out = ""
+    for _ in 0..count { out.push("${o.next(w)} ") }
+    out
+}
+
+priv fn drop_prop(mut props: Vec<(str, str)>, key: str) { props.retain { p => p.0 != key } }
+
+priv fn Mirror.set(mut m: Mirror, mut o: Ops, w: Vec<u32>, shot: u64) {
+    let count = o.next(w)
+    for _ in 0..count {
+        let head = o.next(w)
+        let key = m.names[(head & 0xFFFF).to_u64()].clone()
+        let kind = head >> 16
+        let value = if kind == T_NULL { "" } else { m.value(mut o, w, kind) }
+        drop_prop(mut m.shots[shot].props, key)
+        if kind != T_NULL { m.shots[shot].props.push((move key, move value)) }
+    }
+}
+
+priv fn Mirror.adopt(mut m: Mirror, mut o: Ops, w: Vec<u32>, shot: u64) {
+    m.shots[shot].kids.clear()
+    let count = o.next(w)
+    for _ in 0..count { m.shots[shot].kids.push(m.table[o.next(w).to_u64()]) }
+}
+
+priv fn Mirror.point(mut m: Mirror, slot: u32, shot: u64) {
+    while m.table.len() <= slot.to_u64() { m.table.push(0xFFFF_FFFF) }
+    m.table[slot.to_u64()] = shot
+}
+
+priv fn Mirror.again(mut m: Mirror, slot: u32) -> u64 {
+    let from = m.table[slot.to_u64()]
+    let twin = m.shots[from].clone()
+    m.shots.push(move twin)
+    let shot = m.shots.len() - 1
+    m.point(slot, shot)
+    shot
+}
+
+pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
+    let o = Ops {}
+    while o.at < w.len() {
+        let op = o.next(w) & 255
+        m.ops += 1
+        if op == OP_NAMES {
+            let _ = o.next(w)
+            let all = o.str(w)
+            for part in all.split("\n") { m.names.push(part.clone()) }
+        } else if op == OP_CREATE {
+            let slot = o.next(w)
+            let view = m.names[o.next(w).to_u64()].clone()
+            m.shots.push(Shot { slot, view, props: [], kids: [] })
+            let shot = m.shots.len() - 1
+            m.set(mut o, w, shot)
+            m.adopt(mut o, w, shot)
+            m.point(slot, shot)
+        } else if op == OP_PROPS {
+            let shot = m.again(o.next(w))
+            m.set(mut o, w, shot)
+        } else if op == OP_CHILDREN {
+            let shot = m.again(o.next(w))
+            m.adopt(mut o, w, shot)
+        } else if op == OP_BOTH {
+            let shot = m.again(o.next(w))
+            m.set(mut o, w, shot)
+            m.adopt(mut o, w, shot)
+        } else if op == OP_ROOT {
+            m.root = m.table[o.next(w).to_u64()]
+            m.commits += 1
+        } else if op == OP_DROP {
+            m.table[o.next(w).to_u64()] = 0xFFFF_FFFF
+        } else if op == OP_LISTEN {
+            let _ = o.next(w)
+            let _ = o.str(w)
+        } else if op == OP_COMMAND {
+            let slot = o.next(w)
+            let name = m.names[o.next(w).to_u64()].clone()
+            let args = o.str(w)
+            m.commands.push("$slot $name $args")
+        } else if op == OP_TIMER {
+            let token = o.next(w)
+            m.alarms.push(Alarm { token, ms: std.f32.from_bits(o.next(w)) })
+        } else if op == OP_CLEAR_TIMER {
+            let token = o.next(w)
+            m.alarms.retain { a => a.token != token }
+        } else if op == OP_FRAME {
+            m.frames += 1
+        } else if op == OP_ANIMATE {
+            o.at += 2
+            m.animations += 1
+        } else if op == OP_CALL {
+            let token = o.next(w)
+            let module = o.str(w)
+            let method = o.str(w)
+            let args = o.str(w)
+            m.calls.push(Call { token, module, method, args })
+        } else if op == OP_CANCEL {
+            let token = o.next(w)
+            m.calls.retain { c => c.token != token }
+        } else if op == OP_MEASURE {
+            m.measures.push(o.next(w))
+        } else if op == OP_BACK {
+            m.back = o.next(w) != 0
+        } else {
+            break
+        }
+    }
+}
+
+pub struct Test<S, Msg> {
+    pub app: Runtime<S, Msg>
+    draw: fn(S, mut View<Msg>) -> ()
+    on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()
+    screen: Mirror
+    typed: u32 = 0
+    fingers: Vec<u32> = []
+    pub now: i64 = 1_767_258_000_000
+}
+
+pub fn Test.open<S: std.Storable, Msg: std.Clone + std.Storable>(
+    move state: S,
+    draw: fn(S, mut View<Msg>) -> (),
+    on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> Test<S, Msg> { Test.open_in(move state, Env {}, draw, on) }
+
+pub fn Test.open_in<S: std.Storable, Msg: std.Clone + std.Storable>(
+    move state: S,
+    env: Env,
+    draw: fn(S, mut View<Msg>) -> (),
+    on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> Test<S, Msg> {
+    let t = Test<S, Msg> { app: Runtime.new<S, Msg>(move state), draw, on, screen: Mirror {} }
+    let w = Wire {}
+    w.word(EV_START)
+    env.write(mut w)
+    t.feed(w)
+    t
+}
+
+pub fn Env.write(e: Env, mut w: Wire) {
+    w.word(if e.platform is .Android { 1 } else if e.platform is .Web { 2 } else { 0 })
+    w.num(e.width)
+    w.num(e.height)
+    w.num(e.scale)
+    w.num(e.font_scale)
+    w.word(if e.dark { 1 } else { 0 })
+    w.num(e.top)
+    w.num(e.right)
+    w.num(e.bottom)
+    w.num(e.left)
+    w.num(e.keyboard)
+    w.word(if e.reduce_motion { 1 } else { 0 })
+    w.word(e.os)
+}
+
+pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
+    t.step(input)
+    let same = t.same_key()
+    if same.len() > 0 { let _ = dbg(same.clone()) }
+    assert same == ""
+}
+
+pub fn Test.step<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
+    let bytes: Vec<u8> = []
+    let header: Vec<u32> = [(t.now & 0xFFFF_FFFF).to_u32(), (t.now >> 32).to_u32(), 0]
+    for word in header { push_word(mut bytes, word) }
+    for word in input.words { push_word(mut bytes, word) }
+    t.app.step(bytes.view_of(), t.draw, t.on)
+    t.screen.run(t.app.out.words)
+}
+
+pub fn Test.same_key<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>) -> str {
+    let views = Set.new<u64>()
+    for i in 0..t.app.view.tree.nodes.len() {
+        let id = t.app.view.tree.nodes[i].id
+        if !views.insert(id.bits) { return "${t.about(t.app.view.tree.find(id).to_u64())} and ${t.about(i)} have the same key" }
+    }
+    for i in 0..t.app.view.tasks.len() {
+        for j in 0..i {
+            if t.app.view.tasks[i].id == t.app.view.tasks[j].id && t.app.view.tasks[i].kind == t.app.view.tasks[j].kind {
+                return "${t.app.view.tasks[j].about()} and ${t.app.view.tasks[i].about()} have the same key"
+            }
+        }
+    }
+    ""
+}
+
+priv fn Test.about<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, node: u64) -> str {
+    let shot = t.screen.table[t.app.view.tree.nodes[node].slot.to_u64()]
+    let text = ""
+    t.screen.read(shot, mut text)
+    for name in ["accessibilityLabel", "placeholder"] {
+        for p in t.screen.shots[shot].props { if text.len() == 0 && p.0 == name { text = p.1.clone() } }
+    }
+    let view = t.screen.shots[shot].view.clone()
+    if text.len() == 0 { view } else { "$view '$text'" }
+}
+
+priv fn Task.about(t: Task) -> str {
+    if t.kind == TASK_CALL { "${t.module}.${t.method} ${t.args}" } else if t.kind == TASK_EVERY { "every ${t.ms} ms" } else { "after ${t.ms} ms" }
+}
+
+priv fn push_word(mut bytes: Vec<u8>, word: u32) {
+    bytes.push((word & 255).to_u8())
+    bytes.push((word >> 8 & 255).to_u8())
+    bytes.push((word >> 16 & 255).to_u8())
+    bytes.push((word >> 24).to_u8())
+}
+
+priv fn Test.touch<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: u32, slot: u32, finger: u32) {
+    t.fingers.retain { f => f != finger }
+    if name == E_TOUCH_START { t.fingers.push(finger) }
+    t.numbers(slot, name, [t.fingers.len().to_f32(), finger.to_f32(), 1.0, 1.0])
+}
+
+priv fn Test.slot<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> u32 {
+    let at = t.app.view.tree.find(Id.of(path))
+    if at == NONE { NONE } else { t.app.view.tree.nodes[at.to_u64()].slot }
+}
+
+pub fn Test.has<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> bool { t.slot(path) != NONE }
+
+pub fn Test.press<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.press_with(path, 0) }
+
+pub fn Test.press_with<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, finger: u32) {
+    let slot = t.slot(path)
+    assert slot != NONE
+    t.touch(E_TOUCH_START, slot, finger)
+}
+
+pub fn Test.release<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.release_with(path, 0) }
+
+pub fn Test.release_with<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, finger: u32) { t.touch(E_TOUCH_END, t.slot(path), finger) }
+
+pub fn Test.tap<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) {
+    t.press(path)
+    t.release(path)
+}
+
+pub fn Test.type_text<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, text: str) {
+    let slot = t.slot(path)
+    assert slot != NONE
+    t.typed += 1
+    let w = Wire {}
+    w.word(EV_NATIVE)
+    w.word(E_CHANGE)
+    w.word(slot)
+    w.word(3)
+    w.word(1)
+    w.num(t.typed.to_f32())
+    w.word(0)
+    w.word(2)
+    w.str(text)
+    t.feed(w)
+}
+
+pub fn Test.flip<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, on: bool) {
+    let slot = t.slot(path)
+    assert slot != NONE
+    let w = Wire {}
+    w.word(EV_NATIVE)
+    w.word(E_CHANGE)
+    w.word(slot)
+    w.word(2)
+    w.word(0)
+    w.word(1)
+    w.num(if on { 1.0 } else { 0.0 })
+    t.feed(w)
+}
+
+pub fn Test.slide<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, to: f32) {
+    let slot = t.slot(path)
+    assert slot != NONE
+    let w = Wire {}
+    w.word(EV_NATIVE)
+    w.word(E_CHANGE)
+    w.word(slot)
+    w.word(2)
+    w.word(0)
+    w.word(1)
+    w.num(to)
+    t.feed(w)
+}
+
+priv fn Test.event<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, name: u32) {
+    let slot = t.slot(path)
+    assert slot != NONE
+    t.signal(slot, name)
+}
+
+priv fn Test.signal<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, slot: u32, name: u32) {
+    let w = Wire {}
+    w.word(EV_NATIVE)
+    w.word(name)
+    w.word(slot)
+    w.word(0)
+    t.feed(w)
+}
+
+pub fn Test.submit<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_SUBMIT_EDITING) }
+
+pub fn Test.focus<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_FOCUS) }
+
+pub fn Test.blur<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_BLUR) }
+
+pub fn Test.swipe_back<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_DISMISSED) }
+
+pub fn Test.pull<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) {
+    let from = Id.of(path)
+    if t.slot(path) != NONE && t.app.view.tree.nodes[t.app.view.tree.find(from).to_u64()].signal != NONE {
+        t.event(path, E_REFRESH)
+        return
+    }
+    for i in 0..t.app.view.tree.nodes.len() {
+        if t.app.view.tree.nodes[i].view == V_REFRESH && t.app.view.tree.inside(i.to_u32(), from) {
+            let slot = t.app.view.tree.nodes[i].slot
+            t.signal(slot, E_REFRESH)
+            return
+        }
+    }
+    assert false
+}
+
+pub fn Test.back<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    let w = Wire {}
+    w.word(EV_BACK)
+    t.feed(w)
+}
+
+pub fn Test.scroll_to<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, y: f32) { t.scroll_in(path, y, 2000.0) }
+
+pub fn Test.scroll_in<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, y: f32, long: f32) {
+    let slot = t.slot(path)
+    assert slot != NONE
+    let env = t.app.env
+    t.numbers(slot, E_SCROLL, [0.0, y, env.width, env.height, long])
+}
+
+pub fn Test.bar_height<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, height: f32) {
+    let slot = t.slot(path)
+    assert slot != NONE
+    t.numbers(slot, E_HEADER_HEIGHT_CHANGE, [height])
+}
+
+priv fn Test.numbers<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, slot: u32, name: u32, values: Vec<f32>) {
+    let w = Wire {}
+    w.word(EV_NATIVE)
+    w.word(name)
+    w.word(slot)
+    w.word(values.len().to_u32())
+    for n in values {
+        w.word(1)
+        w.num(n)
+    }
+    t.feed(w)
+}
+
+pub fn Test.called<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, module: str, method: str) -> str {
+    let out = ""
+    for c in t.screen.calls {
+        if c.module == module && c.method == method { out = c.args.clone() }
+    }
+    out
+}
+
+pub fn Test.wait<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, ms: f32) {
+    let left = ms
+    let turns: u32 = 0
+    while turns < 1000 {
+        turns += 1
+        let best: f32 = left
+        let token: u32 = 0
+        for a in t.screen.alarms {
+            if a.ms <= best && (token == 0 || a.ms < best) {
+                best = a.ms
+                token = a.token
+            }
+        }
+        for i in 0..t.screen.alarms.len() { t.screen.alarms[i].ms -= best }
+        t.now += best.to_i64()
+        if token == 0 { break }
+        left -= best
+        t.screen.alarms.retain { a => a.token != token }
+        let w = Wire {}
+        w.word(EV_TIMER)
+        w.word(token)
+        t.feed(w)
+    }
+}
+
+pub fn Test.settle<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    let turns: u32 = 0
+    while t.screen.frames > 0 && turns < 2000 {
+        turns += 1
+        t.screen.frames = 0
+        let w = Wire {}
+        w.word(EV_FRAME)
+        w.num(16.0)
+        t.feed(w)
+    }
+}
+
+pub fn Test.reply<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, module: str, status: u32, body: str) {
+    let token: u32 = 0
+    for c in t.screen.calls {
+        if c.module == module && c.token != 0 && token == 0 { token = c.token }
+    }
+    assert token != 0
+    t.screen.calls.retain { c => c.token != token }
+    let w = Wire {}
+    w.word(EV_REPLY)
+    w.word(token)
+    w.word(if status < 400 { 1 } else { 0 })
+    w.word(status)
+    w.str(body)
+    t.feed(w)
+}
+
+priv fn Mirror.read(m: Mirror, shot: u64, mut out: str) {
+    for p in m.shots[shot].props {
+        if p.0 == "text" { out.push(p.1) }
+    }
+    for k in m.shots[shot].kids { m.read(k, mut out) }
+}
+
+pub fn Test.text<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> str {
+    let slot = t.slot(path)
+    if slot == NONE { return "" }
+    let out = ""
+    t.screen.read(t.screen.table[slot.to_u64()], mut out)
+    out
+}
+
+pub fn Test.prop<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str, name: str) -> str {
+    let slot = t.slot(path)
+    if slot == NONE { return "" }
+    for p in t.screen.shots[t.screen.table[slot.to_u64()]].props {
+        if p.0 == name { return p.1.clone() }
+    }
+    ""
+}
+
+priv fn Mirror.sketch(m: Mirror, shot: u64, mut out: str) {
+    out.push(m.shots[shot].view)
+    for p in m.shots[shot].props {
+        out.push(" ")
+        out.push(p.0)
+        out.push("=")
+        out.push(p.1)
+    }
+    if m.shots[shot].kids.is_empty() { return }
+    out.push(" [")
+    for i in 0..m.shots[shot].kids.len() {
+        if i > 0 { out.push(", ") }
+        m.sketch(m.shots[shot].kids[i], mut out)
+    }
+    out.push("]")
+}
+
+pub fn Test.sketch<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>) -> str {
+    let out = ""
+    t.screen.sketch(t.screen.root, mut out)
+    out
+}

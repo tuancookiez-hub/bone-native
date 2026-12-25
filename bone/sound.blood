@@ -1,0 +1,87 @@
+/// Sound that the app makes itself, a few milliseconds at a time, on the phone's audio thread.
+///
+/// The screen and that thread share a small piece of memory: 16 knobs that the app turns, whether it should play, and how loud
+/// the fade is right now. Each word has one writer.
+namespace bone
+
+pub const SHARED_BYTES: u64 = 128
+priv const AT_BOX: u64 = 64
+priv const AT_WANT: u64 = 72
+priv const AT_FADE: u64 = 76
+/// The timer that turns the audio unit off after a fade.
+pub const QUIET: u32 = 0xFFFF_FFF0
+/// About a third of a second from silence to full.
+priv const FADE_STEP: f32 = 1.0 / 16000.0
+
+@derive(Copy)
+pub struct Sounder { shared: u64 = 0, call: u64 = 0, unit: u64 = 0, playing: bool = false }
+
+priv fn Sounder.want(s: Sounder, level: f32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f32>(s.shared + AT_WANT).write(level) }
+
+pub fn Sounder.call(mut s: Sounder, method: str, n: Vec<f64>) -> bool needs { Kit, std.Unsafe } {
+    if s.shared == 0 { return false }
+    if method == "knob" {
+        if n.len() != 2 || n[0] < 0.0 || n[0] >= 16.0 { return false }
+        std.ffi.MutPtr.from_raw<f32>(s.shared + n[0].to_u64() * 4).write(n[1].to_f32())
+        return true
+    }
+    if method == "pause" {
+        s.playing = false
+        s.want(0.0)
+        return true
+    }
+    if s.unit == 0 && !s.open() { return false }
+    s.playing = true
+    s.want(1.0)
+    Kit.start(s.unit) == 0
+}
+
+pub fn Sounder.rest(s: Sounder) needs { Kit } {
+    if !s.playing && s.unit != 0 { let _ = Kit.stop(s.unit) }
+}
+
+priv fn Sounder.open(mut s: Sounder) -> bool needs { Kit } {
+    // Cloud Macs have no speaker, and iOS waits for one forever. `BONE_MUTE=1` keeps the rest of the app testable there.
+    if Kit.setting(c"BONE_MUTE") != 0 { return false }
+    // "Playback" goes on when the phone is locked or set to silent.
+    let session = Kit.shared_instance(Kit.class(c"AVAudioSession"))
+    let _ = Kit.set_category(session, words("AVAudioSessionCategoryPlayback"), 0)
+    let _ = Kit.set_active(session, true, 0)
+    // "auou", "rioc", "appl": the phone's own output.
+    let part = Kit.find_part(0, AudioPart { kind: 0x6175_6F75, sub: 0x7269_6F63, maker: 0x6170_706C, flags: 0, mask: 0 })
+    let unit: u64 = 0
+    if part == 0 || Kit.open_part(part, mut unit) != 0 { return false }
+    // 48,000 times a second, left and right as 32-bit floats.
+    let format = AudioFormat {
+        rate: 48000.0, id: 0x6C70_636D, flags: 9, packet_bytes: 8, packet_frames: 1
+        frame_bytes: 8, channels: 2, bits: 32, reserved: 0
+    }
+    if Kit.set_format(unit, 8, 1, 0, format, 40) != 0 { return false }
+    if Kit.set_call(unit, 23, 1, 0, AudioCall { call: s.call, context: s.shared }, 16) != 0 { return false }
+    if Kit.ready(unit) != 0 { return false }
+    s.unit = unit
+    true
+}
+
+/// Puts the app's sound into the shared memory. Its box belongs to the audio thread from then on.
+pub fn share_sound(shared: u64, box: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(shared + AT_BOX).write(box) }
+
+pub fn shared_box(shared: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(shared + AT_BOX).read() }
+
+pub fn shared_knobs(shared: u64) -> [f32; 16] needs { std.Unsafe } {
+    let out: [f32; 16] = [0.0; 16]
+    for i in 0u64..16u64 { out[i] = std.ffi.MutPtr.from_raw<f32>(shared + i * 4).read() }
+    out
+}
+
+/// Writes one frame, faded in or out. `buffers` is Apple's `AudioBufferList`.
+pub fn put_frame(shared: u64, buffers: u64, at: u64, left: f32, right: f32) needs { std.Unsafe } {
+    let fade = std.ffi.MutPtr.from_raw<f32>(shared + AT_FADE)
+    let want = std.ffi.MutPtr.from_raw<f32>(shared + AT_WANT).read()
+    let now = fade.read()
+    let next = if now < want { std.num.min(want, now + FADE_STEP) } else { std.num.max(want, now - FADE_STEP) }
+    fade.write(next)
+    let out = std.ffi.MutPtr.from_raw<u64>(buffers + 16).read() + at * 8
+    std.ffi.MutPtr.from_raw<f32>(out).write(left * next)
+    std.ffi.MutPtr.from_raw<f32>(out + 4).write(right * next)
+}

@@ -1,0 +1,41 @@
+namespace app
+
+@derive(Copy)
+pub struct State { count: u32 = 0 }
+
+@derive(Copy, Eq)
+pub enum Msg { Add }
+
+/// What a message changes.
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Add => {
+            s.count += 1
+            cmds.haptic(.Light)
+        }
+    }
+}
+
+/// What the screen looks like now.
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    let ink = if v.env.dark { bone.WHITE } else { bone.BLACK }
+    let paper = if v.env.dark { bone.BLACK } else { bone.WHITE }
+    let page = bone.Style {
+        flex: 1.0, gap: 24.0, background: paper
+        align: .Center, justify: .Center
+    }
+    let big = bone.Style { font_size: 72.0, weight: .Bold, color: ink }
+    let red = bone.Style {
+        padding: 16.0, radius: 14.0
+        background: bone.rgb(0xDC1F3A), color: bone.WHITE
+    }
+    v.col("page", page) { mut v =>
+        v.text("count", "${s.count}", big)
+        v.button("add", "One more", .Add, red)
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 16]) -> (f32, f32) { (0.0, 0.0) }

@@ -1,0 +1,310 @@
+namespace bone
+
+pub const NONE: u32 = 0xFFFF_FFFF
+
+pub const F_PRESS: u32 = 1
+pub const F_SCROLL: u32 = 2
+pub const F_FIELD: u32 = 4
+pub const F_LIST: u32 = 8
+pub const F_SWITCH: u32 = 16
+pub const F_SCREEN: u32 = 32
+pub const F_LABEL: u32 = 64
+pub const F_SLIDER: u32 = 128
+
+pub const F_TOUCHED: u32 = F_PRESS | F_SCROLL | F_FIELD | F_SWITCH | F_SLIDER
+
+pub struct Attr {
+    key: u32
+    kind: u32
+    bits: u32 = 0
+    from: u32 = 0
+    len: u32 = 0
+    next: u32 = NONE
+}
+
+pub struct Node {
+    id: Id
+    scope: Id
+    view: u32
+    parent: u32
+    end: u32 = 0
+    slot: u32 = NONE
+    style: Style = Style {}
+    attrs: u32 = NONE
+    last_attr: u32 = NONE
+    press: u32 = NONE
+    long_press: u32 = NONE
+    signal: u32 = NONE
+    flags: u32 = 0
+}
+
+pub struct Tree {
+    nodes: Vec<Node> = []
+    attrs: Vec<Attr> = []
+    text: std.bytes.Bytes
+}
+
+pub fn Tree.clear(mut t: Tree) {
+    t.nodes.clear()
+    t.attrs.clear()
+    t.text.clear()
+}
+
+pub fn Tree.find(t: Tree, id: Id) -> u32 {
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].id == id { return i.to_u32() }
+    }
+    NONE
+}
+
+pub fn Tree.lacks_screen(t: Tree, other: Tree) -> bool {
+    for i in 0..other.nodes.len() {
+        if other.nodes[i].flags & F_SCREEN != 0 && t.find(other.nodes[i].id) == NONE { return true }
+    }
+    false
+}
+
+pub fn Tree.find_slot(t: Tree, slot: u32) -> u32 {
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].slot == slot { return i.to_u32() }
+    }
+    NONE
+}
+
+pub fn Tree.inside(t: Tree, node: u32, id: Id) -> bool {
+    let at = node
+    while at != NONE {
+        if t.nodes[at.to_u64()].id == id { return true }
+        at = t.nodes[at.to_u64()].parent
+    }
+    false
+}
+
+pub fn Tree.attr(t: Tree, node: u32, key: u32) -> u32 {
+    let at = t.nodes[node.to_u64()].attrs
+    while at != NONE {
+        if t.attrs[at.to_u64()].key == key { return at }
+        at = t.attrs[at.to_u64()].next
+    }
+    NONE
+}
+
+pub fn Tree.attr_str(t: Tree, node: u32, key: u32) -> str {
+    let at = t.attr(node, key)
+    if at == NONE { return "" }
+    let from = t.attrs[at.to_u64()].from.to_u64()
+    let len = t.attrs[at.to_u64()].len.to_u64()
+    std.bytes.to_str(t.text.view_range(from, from + len)) catch { _ => "" }
+}
+
+pub struct Slots {
+    next: u32 = 0
+    free: Vec<u32> = []
+}
+
+priv fn Slots.take(mut s: Slots) -> u32 {
+    let reused = try { s.free.pop()? } catch { _ => NONE }
+    if reused != NONE { return reused }
+    s.next += 1
+    s.next - 1
+}
+
+pub struct Scratch {
+    matched: Vec<u32> = []
+    moved: Vec<bool> = []
+    dirty: Vec<bool> = []
+    taken: Vec<bool> = []
+}
+
+priv fn write_attr(mut w: Wire, t: Tree, at: u32) {
+    let i = at.to_u64()
+    let kind = t.attrs[i].kind
+    w.word(t.attrs[i].key | (kind << 16))
+    if kind == T_NUM || kind == T_NAME || kind == T_COLOR || kind == T_COLORS || kind == T_PCT || kind == T_BRUSH {
+        w.word(t.attrs[i].bits)
+    } else if kind == T_STR || kind == T_JSON || kind == T_ASSET {
+        let from = t.attrs[i].from.to_u64()
+        w.bytes(t.text.view_range(from, from + t.attrs[i].len.to_u64()))
+    }
+}
+
+priv fn same_attr(a: Tree, i: u32, b: Tree, j: u32) -> bool {
+    let x = i.to_u64()
+    let y = j.to_u64()
+    if a.attrs[x].kind != b.attrs[y].kind || a.attrs[x].bits != b.attrs[y].bits || a.attrs[x].len != b.attrs[y].len { return false }
+    let n = a.attrs[x].len.to_u64()
+    if n == 0 { return true }
+    let from_a = a.attrs[x].from.to_u64()
+    let from_b = b.attrs[y].from.to_u64()
+    std.bytes.eq(a.text.view_range(from_a, from_a + n), b.text.view_range(from_b, from_b + n))
+}
+
+priv fn diff_attrs(mut w: Wire, old: Tree, from: u32, new: Tree, to: u32) -> u32 {
+    let n: u32 = 0
+    let at = new.nodes[to.to_u64()].attrs
+    while at != NONE {
+        let prev = if from == NONE { NONE } else { old.attr(from, new.attrs[at.to_u64()].key) }
+        let once = prev != NONE && new.nodes[to.to_u64()].flags & F_FIELD != 0 && new.attrs[at.to_u64()].key == K_TEXT
+        if !once && (prev == NONE || !same_attr(old, prev, new, at)) {
+            n += 1
+            write_attr(mut w, new, at)
+        }
+        at = new.attrs[at.to_u64()].next
+    }
+    if from == NONE { return n }
+    let gone = old.nodes[from.to_u64()].attrs
+    while gone != NONE {
+        let key = old.attrs[gone.to_u64()].key
+        if new.attr(to, key) == NONE {
+            n += 1
+            w.prop_null(key)
+        }
+        gone = old.attrs[gone.to_u64()].next
+    }
+    n
+}
+
+priv fn write_children(mut w: Wire, t: Tree, node: u64) {
+    let count_at = w.reserve_count()
+    let n: u32 = 0
+    let c = node + 1
+    let end = t.nodes[node].end.to_u64()
+    while c < end {
+        w.word(t.nodes[c].slot)
+        n += 1
+        c = t.nodes[c].end.to_u64()
+    }
+    w.words[count_at] = n
+}
+
+priv fn can_reuse(old: Tree, from: u64, new: Tree, to: u64) -> bool {
+    let view = new.nodes[to].view
+    if view < V_SVG_GROUP || view > V_SVG_LINE { return true }
+    let f = from.to_u32()
+    let t = to.to_u32()
+    if old.attr(f, K_PROP_LIST) != NONE && new.attr(t, K_PROP_LIST) == NONE { return false }
+    if old.attr(f, K_STROKE_WIDTH) != NONE && new.attr(t, K_STROKE_WIDTH) == NONE { return false }
+    true
+}
+
+priv fn seek(old: Tree, taken: Vec<bool>, new: Tree, c: u64, from: u64, to: u64) -> u64 {
+    let id = new.nodes[c].id
+    let view = new.nodes[c].view
+    let at = from
+    while at < to {
+        if old.nodes[at].id == id && old.nodes[at].view == view && !taken[at] && can_reuse(old, at, new, c) { return at }
+        at = old.nodes[at].end.to_u64()
+    }
+    to
+}
+
+priv fn match_children(old: Tree, mut new: Tree, mut s: Scratch, p: u64) {
+    let was = s.matched[p].to_u64()
+    let first = was + 1
+    let last = old.nodes[was].end.to_u64()
+    let hint = first
+    let moved = false
+    let c = p + 1
+    let end = new.nodes[p].end.to_u64()
+    while c < end {
+        let id = new.nodes[c].id
+        let view = new.nodes[c].view
+        let found = seek(old, s.taken, new, c, hint, last)
+        if found != hint { moved = true }
+        if found == last { found = seek(old, s.taken, new, c, first, hint) }
+        let hit = found < last && old.nodes[found].id == id && old.nodes[found].view == view && !s.taken[found] && can_reuse(old, found, new, c)
+        if hit {
+            s.matched[c] = found.to_u32()
+            s.taken[found] = true
+            new.nodes[c].slot = old.nodes[found].slot
+            hint = old.nodes[found].end.to_u64()
+        } else {
+            moved = true
+        }
+        c = new.nodes[c].end.to_u64()
+    }
+    if hint != last { moved = true }
+    s.moved[p] = moved
+}
+
+pub fn reconcile(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch, mut w: Wire, p: Platform) -> bool {
+    let n = new.nodes.len()
+    s.matched.clear()
+    s.moved.clear()
+    s.dirty.clear()
+    s.taken.clear()
+    for _ in 0..n {
+        s.matched.push(NONE)
+        s.moved.push(false)
+        s.dirty.push(false)
+    }
+    for _ in 0..old.nodes.len() { s.taken.push(false) }
+    if n == 0 { return false }
+    if !old.nodes.is_empty() && old.nodes[0].id == new.nodes[0].id {
+        s.matched[0] = 0
+        s.taken[0] = true
+        new.nodes[0].slot = old.nodes[0].slot
+    }
+    for i in 0..n {
+        if s.matched[i] != NONE {
+            match_children(old, mut new, mut s, i)
+        } else {
+            new.nodes[i].slot = slots.take()
+        }
+    }
+    let i = n
+    let changed = false
+    while i > 0 {
+        i -= 1
+        let from = s.matched[i]
+        let start = w.words.len()
+        let slot = new.nodes[i].slot
+        if from == NONE {
+            w.word(OP_CREATE)
+            w.word(slot)
+            w.word(new.nodes[i].view)
+            let at = w.reserve_count()
+            let count = diff_style(mut w, Style {}, new.nodes[i].style, p) + diff_attrs(mut w, old, NONE, new, i.to_u32())
+            w.words[at] = count
+            write_children(mut w, new, i)
+        } else {
+            w.word(OP_PROPS)
+            w.word(slot)
+            let at = w.reserve_count()
+            let count = diff_style(mut w, old.nodes[from.to_u64()].style, new.nodes[i].style, p) + diff_attrs(mut w, old, from, new, i.to_u32())
+            let view = new.nodes[i].view
+            let inner = s.moved[i] || s.dirty[i] || (count > 0 && (view == V_TEXT || view == V_SPAN))
+            if count == 0 && !inner {
+                w.words.truncate(start)
+                continue
+            }
+            let order = if s.moved[i] { REORDER } else { 0 }
+            if count == 0 {
+                w.words.truncate(at)
+                w.words[start] = OP_CHILDREN | order
+                write_children(mut w, new, i)
+            } else {
+                w.words[at] = count
+                if inner {
+                    w.words[start] = OP_BOTH | order
+                    write_children(mut w, new, i)
+                }
+            }
+        }
+        changed = true
+        let parent = new.nodes[i].parent
+        if parent != NONE { s.dirty[parent.to_u64()] = true }
+    }
+    if changed {
+        w.word(OP_ROOT)
+        w.word(new.nodes[0].slot)
+    }
+    for j in 0..old.nodes.len() {
+        if !s.taken[j] {
+            w.word(OP_DROP)
+            w.word(old.nodes[j].slot)
+            slots.free.push(old.nodes[j].slot)
+        }
+    }
+    changed
+}

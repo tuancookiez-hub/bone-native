@@ -1,0 +1,82 @@
+namespace bone
+
+@derive(Copy, Eq)
+pub struct Motion {
+    pub stiffness: f32 = 170.0
+    pub damping: f32 = 26.0
+}
+
+pub const SMOOTH: Motion = Motion { stiffness: 170.0, damping: 26.0 }
+pub const SNAPPY: Motion = Motion { stiffness: 420.0, damping: 32.0 }
+pub const BOUNCY: Motion = Motion { stiffness: 260.0, damping: 14.0 }
+
+pub struct Spring {
+    id: Id
+    x: f32
+    v: f32 = 0.0
+    to: f32
+    motion: Motion
+    turn: u32
+}
+
+priv const STEP: f32 = 0.004
+
+priv fn Spring.advance(mut s: Spring, dt: f32) {
+    let left = if dt > 0.064 { 0.064 } else { dt }
+    while left > 0.0 {
+        let h = if left < STEP { left } else { STEP }
+        let pull = (s.to - s.x) * s.motion.stiffness - s.v * s.motion.damping
+        s.v += pull * h
+        s.x += s.v * h
+        left -= h
+    }
+    if s.rests() {
+        s.x = s.to
+        s.v = 0.0
+    }
+}
+
+priv fn Spring.rests(s: Spring) -> bool {
+    let d = s.to - s.x
+    d < 0.002 && d > -0.002 && s.v < 0.02 && s.v > -0.02
+}
+
+pub fn View.spring_at<Msg>(mut v: View<Msg>, id: Id, to: f32, motion: Motion) -> f32 {
+    for i in 0..v.springs.len() {
+        if v.springs[i].id == id {
+            if v.probe.kind != P_NONE { return v.springs[i].x }
+            v.springs[i].to = to
+            v.springs[i].motion = motion
+            v.springs[i].turn = v.turn
+            if v.env.reduce_motion { v.springs[i].x = to }
+            if !v.springs[i].rests() { v.moving = true }
+            return v.springs[i].x
+        }
+    }
+    if v.probe.kind == P_NONE { v.springs.push(Spring { id, x: to, to, motion, turn: v.turn }) }
+    to
+}
+
+pub fn View.spring<Msg>(mut v: View<Msg>, key: str, to: f32, motion: Motion) -> f32 {
+    let id = v.id(key)
+    v.spring_at(id, to, motion)
+}
+
+pub fn View.spring_from<Msg>(mut v: View<Msg>, key: str, from: f32, to: f32, motion: Motion) -> f32 {
+    let id = v.id(key)
+    let known = false
+    for s in v.springs {
+        if s.id == id { known = true }
+    }
+    if !known && v.probe.kind == P_NONE { v.springs.push(Spring { id, x: from, to, motion, turn: v.turn }) }
+    v.spring_at(id, to, motion)
+}
+
+pub fn View.advance_springs<Msg>(mut v: View<Msg>, dt: f32) {
+    for i in 0..v.springs.len() { v.springs[i].advance(dt) }
+}
+
+pub fn View.drop_springs<Msg>(mut v: View<Msg>) {
+    let turn = v.turn
+    v.springs.retain { s => s.turn == turn }
+}

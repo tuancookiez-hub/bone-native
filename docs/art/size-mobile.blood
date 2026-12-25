@@ -1,0 +1,12 @@
+/// The size chart for narrow screens.
+namespace size_mobile
+
+pub fn film() -> bf.Film { tall().film() }
+pub fn draw(f: bf.Frame) -> bf.Svg { tall().draw() }
+
+fn tall() -> size.Chart {
+    size.Chart {
+        width: 720, height: 726, left: 28.0, x: 28.0, scale: 36.0, text: 28.0, big: 42.0, bar: 54.0, step: 130.0, tall: true
+        title: "MEGABYTES, SMALLER IS BETTER", notes: ["the same screen in each, built for", "release. ours makes its own rain sound."]
+    }
+}

@@ -1,0 +1,594 @@
+/// The iPhone side: takes the changes that `Runtime` found, keeps one real iOS view for each node, and tells the app what the
+/// person does. All functions run on the main thread.
+namespace bone
+
+/// The iOS view of one slot.
+@derive(Copy)
+priv struct Piece {
+    obj: u64 = 0
+    view: u32 = 0
+    gradient: u64 = 0
+    frame: Frame = Frame {}
+    content: Frame = Frame {}
+    changed: bool = false
+}
+
+pub struct Host<S, Msg> {
+    app: Runtime<S, Msg>
+    pieces: Vec<Piece> = []
+    /// The node of each slot in the tree on screen.
+    nodes: Vec<u32> = []
+    layout: Layout = Layout {}
+    root: u64
+    link: u64 = 0
+    /// What the phone answers while the changes are made. The app hears it right after.
+    replies: Wire = Wire {}
+    env: Env = Env {}
+    started: bool = false
+    last: f64 = 0.0
+    sound: Sounder = Sounder {}
+}
+
+pub const AT_LAYOUT: u32 = 1
+pub const AT_TOUCH: u32 = 2
+pub const AT_MOVE: u32 = 3
+pub const AT_LIFT: u32 = 4
+pub const AT_CANCEL: u32 = 5
+pub const AT_SLIDE: u32 = 6
+pub const AT_FLIP: u32 = 7
+pub const AT_TIMER: u32 = 8
+pub const AT_FRAME: u32 = 9
+pub const AT_SCROLL: u32 = 10
+pub const AT_DRAG: u32 = 11
+
+/// Up to the next third of a point, so that no letter is cut off.
+priv fn round_up(v: f64) -> f32 { ((v * 3.0 - 0.001).ceil() / 3.0).to_f32() }
+
+/// Lets the phone measure texts and controls.
+pub layer PhoneRuler: Ruler needs { Kit } {
+    fn size(piece: u64, room: f32) -> (f32, f32) {
+        if piece == 0 { return (0.0, 0.0) }
+        let r = Kit.fits(Obj { raw: piece }, Pair { x: room.to_f64(), y: FREE.to_f64() })
+        (std.num.min(round_up(r.x), room), round_up(r.y))
+    }
+}
+
+/// `sound` is the shared memory of the sound and the function that fills it, or zeros.
+pub fn Host.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, root: u64, shared: u64, call: u64) -> Host<S, Msg> {
+    Host<S, Msg> { app: Runtime.new<S, Msg>(move state), root, sound: Sounder { shared, call } }
+}
+
+/// Something happened. `a` and `b` are what UIKit sent along.
+pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, what: u32, a: u64, b: u64, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Kit, std.Unsafe } {
+    let w = Wire {}
+    if what == AT_LAYOUT {
+        let env = h.read_env()
+        if env.width <= 0.0 || h.started && env == h.env { return }
+        h.env = env
+        w.word(if h.started { EV_ENV } else { EV_START })
+        env.write(mut w)
+        h.started = true
+    } else if !h.started {
+        return
+    } else if what >= AT_TOUCH && what <= AT_CANCEL {
+        h.touch(mut w, what, a, b)
+    } else if what == AT_SLIDE {
+        h.changed(mut w, a, Kit.value(Obj { raw: a }))
+    } else if what == AT_FLIP {
+        h.changed(mut w, a, if Kit.is_on(Obj { raw: a }) { 1.0 } else { 0.0 })
+    } else if what == AT_TIMER {
+        let token = Kit.number_of(Kit.info(Obj { raw: a }))
+        if token == QUIET {
+            h.sound.rest()
+            return
+        }
+        w.word(EV_TIMER)
+        w.word(token)
+    } else if what == AT_FRAME {
+        let now = Kit.seconds()
+        let ms = if h.last > 0.0 { (now - h.last) * 1000.0 } else { 16.0 }
+        h.last = now
+        w.word(EV_FRAME)
+        w.num(ms.to_f32())
+    } else if what == AT_SCROLL || what == AT_DRAG {
+        let o = Obj { raw: a }
+        let p = Kit.offset(o)
+        let r = Kit.bounds(o)
+        let long = Kit.content(o)
+        w.word(EV_NATIVE)
+        w.word(if what == AT_SCROLL { E_SCROLL } else { E_SCROLL_BEGIN_DRAG })
+        w.word(slot_of(o))
+        numbers(mut w, [p.x, p.y, r.c, r.d, long.y])
+    }
+    h.send(move w, draw, on)
+}
+
+/// Gives the app its news, then makes the changes. What the phone answers to those goes back in, a few times at most.
+priv fn Host.send<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, move news: Wire, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Kit, std.Unsafe } {
+    let w = move news
+    let turns: u32 = 0
+    while !w.words.is_empty() && turns < 8 {
+        turns += 1
+        let now = ((Kit.unix() + 978_307_200.0) * 1000.0).to_i64()
+        let bytes = std.bytes.Bytes.with_capacity(w.words.len() * 4 + 12)
+        bytes.push_u32_le((now & 0xFFFF_FFFF).to_u32())
+        bytes.push_u32_le((now >> 32).to_u32())
+        bytes.push_u32_le(0u32)
+        for word in w.words { bytes.push_u32_le(word) }
+        h.app.step(bytes.view_of(), draw, on)
+        h.replies.words.clear()
+        h.apply()
+        w = std.mem.replace(mut h.replies, Wire {})
+    }
+}
+
+priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
+    let root = Obj { raw: h.root }
+    let r = Kit.bounds(root)
+    let safe = Kit.insets(root)
+    let window = Kit.window(root)
+    let scale: f64 = if window.raw == 0 { 3.0 } else { Kit.scale(Kit.screen(window)) }
+    Env {
+        width: r.c.to_f32()
+        height: r.d.to_f32()
+        scale: scale.to_f32()
+        dark: Kit.look(Kit.traits(root)) == 2
+        top: safe.a.to_f32()
+        left: safe.b.to_f32()
+        bottom: safe.c.to_f32()
+        right: safe.d.to_f32()
+        reduce_motion: Kit.less_motion()
+    }
+}
+
+/// bone gives each view the number of its slot, plus one.
+priv fn slot_of(o: Obj) -> u32 needs { Kit } {
+    if o.raw == 0 { return NONE }
+    let tag = Kit.tag(o)
+    if tag <= 0 { NONE } else { (tag - 1).to_u32() }
+}
+
+priv fn numbers(mut w: Wire, list: [f64]) {
+    w.word(list.len.to_u32())
+    for i in 0..list.len {
+        w.word(1)
+        w.num(list[i].to_f32())
+    }
+}
+
+priv fn Host.touch<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, touches: u64, event: u64) needs { Kit } {
+    let t = Kit.any(Obj { raw: touches })
+    let p = Kit.place(t, Obj { raw: h.root })
+    let all = Kit.count(Kit.touches(Obj { raw: event }))
+    let down = if what == AT_LIFT || what == AT_CANCEL { all - std.num.min(all, Kit.count(Obj { raw: touches })) } else { all }
+    w.word(EV_NATIVE)
+    w.word(if what == AT_TOUCH { E_TOUCH_START } else if what == AT_MOVE { E_TOUCH_MOVE } else if what == AT_LIFT { E_TOUCH_END } else { E_TOUCH_CANCEL })
+    w.word(slot_of(Kit.touched(t)))
+    // A touch keeps its address for as long as the finger is down. A few bits of it are enough to tell fingers apart.
+    numbers(mut w, [down.to_f64(), (t.raw >> 4 & 0xFFFF).to_f64(), p.x, p.y])
+}
+
+priv fn Host.changed<S, Msg>(h: Host<S, Msg>, mut w: Wire, control: u64, value: f32) needs { Kit } {
+    w.word(EV_NATIVE)
+    w.word(E_CHANGE)
+    w.word(slot_of(Obj { raw: control }))
+    w.word(2)
+    w.word(0)
+    w.word(1)
+    w.num(value)
+}
+
+priv struct Cut { at: u64 = 0 }
+
+priv fn Cut.next(mut c: Cut, w: Vec<u32>) -> u32 {
+    c.at += 1
+    w[c.at - 1]
+}
+
+priv fn Cut.str(mut c: Cut, w: Vec<u32>) -> str {
+    let len = c.next(w).to_u64()
+    let out = std.bytes.Bytes.new()
+    for i in 0..len { out.push_byte(((w[c.at + i / 4] >> ((i % 4) * 8).to_u32()) & 255).to_u8()) }
+    c.at += (len + 3) / 4
+    out.into_str_lossy()
+}
+
+/// The values themselves are read from the tree, so here they are only stepped over.
+priv fn Cut.skip_props(mut c: Cut, w: Vec<u32>) {
+    let count = c.next(w)
+    for _ in 0..count {
+        let kind = c.next(w) >> 16
+        if kind == T_STR || kind == T_JSON || kind == T_ASSET {
+            c.at += (w[c.at].to_u64() + 3) / 4 + 1
+        } else if kind == T_TRANSFORM {
+            c.at += 4
+        } else if kind == T_SHADOW || kind == T_GRADIENT {
+            c.at += 3
+        } else if kind == T_NAME_LIST {
+            c.at += w[c.at].to_u64() + 1
+        } else if kind == T_NUM || kind == T_PCT || kind == T_NAME || kind == T_COLOR || kind == T_COLORS || kind == T_BRUSH {
+            c.at += 1
+        }
+    }
+}
+
+priv fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    let w = std.mem.take(mut h.app.out.words)
+    if w.is_empty() { return }
+    h.nodes.clear()
+    for i in 0..h.app.view.tree.nodes.len() {
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        while h.nodes.len() <= slot { h.nodes.push(NONE) }
+        h.nodes[slot] = i.to_u32()
+    }
+    while h.pieces.len() < h.nodes.len() { h.pieces.push(Piece {}) }
+    let c = Cut {}
+    let drawn = false
+    let frames = false
+    while c.at < w.len() {
+        let op = c.next(w) & 255
+        if op == OP_CREATE {
+            let slot = c.next(w).to_u64()
+            h.make(slot, c.next(w))
+            c.skip_props(w)
+            h.adopt(mut c, w, slot)
+        } else if op == OP_PROPS || op == OP_CHILDREN || op == OP_BOTH {
+            let slot = c.next(w).to_u64()
+            h.pieces[slot].changed = true
+            if op != OP_CHILDREN { c.skip_props(w) }
+            if op != OP_PROPS { h.adopt(mut c, w, slot) }
+        } else if op == OP_ROOT {
+            let slot = c.next(w).to_u64()
+            if !drawn { h.dress_all() }
+            drawn = true
+            if h.pieces[slot].obj != 0 { Kit.add(Obj { raw: h.root }, Obj { raw: h.pieces[slot].obj }) }
+        } else if op == OP_DROP {
+            h.drop(c.next(w).to_u64())
+        } else if op == OP_COMMAND {
+            let slot = c.next(w).to_u64()
+            let name = c.next(w)
+            let args = c.str(w)
+            h.command(slot, name, args)
+        } else if op == OP_TIMER {
+            let token = c.next(w)
+            h.later(token, std.f32.from_bits(c.next(w)))
+        } else if op == OP_FRAME {
+            frames = true
+        } else if op == OP_CALL {
+            let token = c.next(w)
+            let module = c.str(w)
+            let method = c.str(w)
+            let args = c.str(w)
+            h.call(token, module, method, args)
+        } else if op == OP_NAMES || op == OP_LISTEN {
+            let _ = c.next(w)
+            let _ = c.str(w)
+        } else if op == OP_ANIMATE {
+            c.at += 2
+        } else if op == OP_CLEAR_TIMER || op == OP_CANCEL || op == OP_BACK {
+            c.at += 1
+        } else if op == OP_MEASURE {
+            h.measure(c.next(w))
+        } else {
+            break
+        }
+    }
+    h.run_frames(frames)
+}
+
+/// The app wants a call for every frame while something moves, and none after.
+priv fn Host.run_frames<S, Msg>(mut h: Host<S, Msg>, on: bool) needs { Kit } {
+    if h.link == 0 {
+        if !on { return }
+        let link = Kit.link(Kit.class(c"CADisplayLink"), Obj { raw: h.root }, Kit.sel(c"boneFrame:"))
+        Kit.join(link, Kit.main_loop(Kit.class(c"NSRunLoop")), words("kCFRunLoopCommonModes"))
+        h.link = link.raw
+    }
+    if !on { h.last = 0.0 }
+    Kit.set_paused(Obj { raw: h.link }, !on)
+}
+
+priv fn Host.later<S, Msg>(h: Host<S, Msg>, token: u32, ms: f32) needs { Kit } {
+    let info = Kit.number(Kit.class(c"NSNumber"), token)
+    let _ = Kit.later(Kit.class(c"NSTimer"), ms.to_f64() / 1000.0, Obj { raw: h.root }, Kit.sel(c"boneTimer:"), info, false)
+}
+
+priv fn Host.measure<S, Msg>(mut h: Host<S, Msg>, slot: u32) needs { Kit } {
+    let o = Obj { raw: h.pieces[slot.to_u64()].obj }
+    if o.raw == 0 { return }
+    let r = Kit.convert(o, Kit.bounds(o), Obj { raw: h.root })
+    h.replies.word(EV_RECT)
+    h.replies.word(slot)
+    h.replies.num(r.a.to_f32())
+    h.replies.num(r.b.to_f32())
+    h.replies.num(r.c.to_f32())
+    h.replies.num(r.d.to_f32())
+}
+
+priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit } {
+    let class = if view == V_TEXT {
+        Kit.class(c"UILabel")
+    } else if view == V_SCROLL {
+        Kit.class(c"UIScrollView")
+    } else if view == V_SLIDER {
+        Kit.class(c"UISlider")
+    } else if view == V_SWITCH {
+        Kit.class(c"UISwitch")
+    } else if view == V_SPINNER {
+        Kit.class(c"UIActivityIndicatorView")
+    } else if view == V_RAW_TEXT || view == V_SPAN {
+        h.pieces[slot] = Piece { view }
+        return
+    } else {
+        Kit.class(c"UIView")
+    }
+    let o = Kit.make(class)
+    let root = Obj { raw: h.root }
+    Kit.set_tag(o, slot.to_i64() + 1)
+    if view == V_SLIDER { Kit.on(o, root, Kit.sel(c"boneSlide:"), 4096) }
+    if view == V_SWITCH { Kit.on(o, root, Kit.sel(c"boneFlip:"), 4096) }
+    if view == V_SPINNER { Kit.spin(o) }
+    if view == V_SCROLL {
+        Kit.set_delegate(o, root)
+        Kit.set_adjust(o, 2)
+    }
+    h.pieces[slot] = Piece { obj: o.raw, view, changed: true }
+}
+
+priv fn Host.adopt<S, Msg>(mut h: Host<S, Msg>, mut c: Cut, w: Vec<u32>, slot: u64) needs { Kit } {
+    let count = c.next(w)
+    let o = h.pieces[slot].obj
+    for _ in 0..count {
+        let child = h.pieces[c.next(w).to_u64()].obj
+        if o != 0 && child != 0 { Kit.add(Obj { raw: o }, Obj { raw: child }) }
+    }
+}
+
+priv fn Host.drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit } {
+    let o = Obj { raw: h.pieces[slot].obj }
+    h.pieces[slot] = Piece {}
+    if o.raw == 0 { return }
+    Kit.leave(o)
+    Kit.release(o)
+}
+
+/// Styles what changed, lays everything out, and moves what has a new place.
+priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    let still = Kit.class(c"CATransaction")
+    Kit.begin(still)
+    Kit.set_still(still, true)
+    let n = h.app.view.tree.nodes.len()
+    h.layout.pieces.clear()
+    for i in 0..n {
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        h.layout.pieces.push(h.pieces[slot].obj)
+        if h.pieces[slot].changed {
+            h.pieces[slot].changed = false
+            if h.pieces[slot].obj != 0 { h.dress(i, slot) }
+        }
+    }
+    provide { PhoneRuler } { h.layout.run(h.app.view.tree, h.env.width, h.env.height) }
+    for i in 0..n {
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        let o = Obj { raw: h.pieces[slot].obj }
+        let f = h.layout.frames[i]
+        if o.raw != 0 && f != h.pieces[slot].frame {
+            h.pieces[slot].frame = f
+            // The middle and the size, because a frame means nothing while a view is turned or scaled.
+            let r = Kit.bounds(o)
+            Kit.set_bounds(o, Four { a: r.a, b: r.b, c: f.w.to_f64(), d: f.h.to_f64() })
+            Kit.set_center(o, Pair { x: (f.x + f.w / 2.0).to_f64(), y: (f.y + f.h / 2.0).to_f64() })
+            if h.pieces[slot].gradient != 0 { Kit.set_frame(Obj { raw: h.pieces[slot].gradient }, Four { a: 0.0, b: 0.0, c: f.w.to_f64(), d: f.h.to_f64() }) }
+        }
+        if h.pieces[slot].view == V_SCROLL && i + 1 < n {
+            let inside = h.layout.frames[i + 1]
+            if inside != h.pieces[slot].content {
+                h.pieces[slot].content = inside
+                Kit.set_content(o, Pair { x: (inside.x + inside.w).to_f64(), y: (inside.y + inside.h).to_f64() })
+            }
+        }
+    }
+    Kit.commit(still)
+}
+
+priv fn known(v: f32, other: f32) -> f64 { (if v == UNSET { other } else { v }).to_f64() }
+
+priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit } {
+    let o = Obj { raw: h.pieces[slot].obj }
+    let s = h.app.view.tree.nodes[i].style
+    let view = h.pieces[slot].view
+    let layer = Kit.layer(o)
+    if view != V_SLIDER && view != V_SWITCH && view != V_SPINNER {
+        Kit.set_back(o, paint(if s.gradient_to.argb != 0 { CLEAR } else { s.background }))
+        Kit.set_radius(layer, known(s.radius, 0.0))
+        Kit.set_border(layer, known(s.border_width, 0.0))
+        Kit.set_border_color(layer, Kit.core(paint(s.border_color)))
+        Kit.set_clips(o, view == V_SCROLL || view == V_TEXT && s.radius != UNSET || s.overflow is .Hidden)
+        h.gradient(o, layer, slot, s)
+    }
+    Kit.set_alpha(o, known(s.opacity, 1.0))
+    if s.shadow_color.argb != 0 {
+        Kit.set_shadow_color(layer, Kit.core(paint(s.shadow_color.fade(1.0))))
+        Kit.set_shadow_alpha(layer, (s.shadow_color.argb >> 24).to_f32() / 255.0)
+        Kit.set_shadow_offset(layer, Pair { x: 0.0, y: s.shadow_y.to_f64() })
+        Kit.set_shadow_blur(layer, s.shadow_blur.to_f64() / 2.0)
+    } else {
+        Kit.set_shadow_alpha(layer, 0.0)
+    }
+    let turn = s.rotate.to_f64() * std.f64.PI / 180.0
+    let size = s.scale.to_f64()
+    Kit.set_transform(o, Six {
+        a: turn.cos() * size, b: turn.sin() * size, c: 0.0 - turn.sin() * size, d: turn.cos() * size
+        tx: s.move_x.to_f64(), ty: s.move_y.to_f64()
+    })
+    let node = i.to_u32()
+    let name = h.app.view.tree.attr_str(node, K_ACCESSIBILITY_LABEL)
+    if name.len() > 0 { Kit.set_label(o, words(name)) }
+    if h.app.view.tree.nodes[i].flags & F_PRESS != 0 {
+        Kit.set_readable(o, true)
+        Kit.set_traits(o, 1)
+        if name.len() == 0 { Kit.set_label(o, words(h.app.view.tree.words_in(i))) }
+    }
+    if view == V_TEXT { h.dress_text(o, i, s) }
+    if view == V_SLIDER {
+        let v = h.app.view.tree.attr_num(node, K_VALUE)
+        if (Kit.value(o) - v).abs() > 0.0005 { Kit.set_value(o, v) }
+        let tint = h.app.view.tree.attr_bits(node, K_TINT_COLOR)
+        if tint != 0 { Kit.set_track(o, paint(Color { argb: tint })) }
+    }
+    if view == V_SWITCH {
+        let on = h.app.view.tree.attr_true(node, K_VALUE)
+        if Kit.is_on(o) != on { Kit.set_on(o, on) }
+        let tint = h.app.view.tree.attr_bits(node, K_ON_TINT_COLOR)
+        if tint != 0 { Kit.set_on_color(o, paint(Color { argb: tint })) }
+    }
+    if view == V_SCROLL { Kit.set_bounce(o, h.app.view.tree.attr_true(node, K_ALWAYS_BOUNCE_VERTICAL)) }
+}
+
+priv fn Host.gradient<S, Msg>(mut h: Host<S, Msg>, o: Obj, layer: Obj, slot: u64, s: Style) needs { Kit } {
+    if s.gradient_to.argb == 0 {
+        if h.pieces[slot].gradient != 0 { Kit.leave_layer(Obj { raw: h.pieces[slot].gradient }) }
+        h.pieces[slot].gradient = 0
+        return
+    }
+    if h.pieces[slot].gradient == 0 {
+        let g = Kit.make(Kit.class(c"CAGradientLayer"))
+        Kit.insert_layer(layer, g, 0)
+        // The layer above holds it now.
+        Kit.release(g)
+        h.pieces[slot].gradient = g.raw
+        let f = h.pieces[slot].frame
+        Kit.set_frame(g, Four { a: 0.0, b: 0.0, c: f.w.to_f64(), d: f.h.to_f64() })
+    }
+    let g = Obj { raw: h.pieces[slot].gradient }
+    let turn = s.gradient_angle.to_f64() * std.f64.PI / 180.0
+    let colors: [Obj; 2] = [Kit.core(paint(s.background)), Kit.core(paint(s.gradient_to))]
+    Kit.set_colors(g, Kit.array(Kit.class(c"NSArray"), colors, 2))
+    Kit.set_from(g, Pair { x: 0.5 - turn.sin() / 2.0, y: 0.5 + turn.cos() / 2.0 })
+    Kit.set_to(g, Pair { x: 0.5 + turn.sin() / 2.0, y: 0.5 - turn.cos() / 2.0 })
+    Kit.set_radius(g, known(s.radius, 0.0))
+}
+
+priv fn Host.dress_text<S, Msg>(h: Host<S, Msg>, o: Obj, i: u64, s: Style) needs { Kit } {
+    let weight: f64 = match s.weight {
+        .Light => -0.4
+        .Medium => 0.23
+        .Semibold => 0.3
+        .Bold => 0.4
+        .Heavy => 0.56
+        .Black => 0.62
+        _ => 0.0
+    }
+    let size = known(s.font_size, 14.0)
+    let class = Kit.class(c"UIFont")
+    let font = if s.tabular { Kit.digit_font(class, size, weight) } else { Kit.font(class, size, weight) }
+    let design = match s.font {
+        .Rounded => "NSCTFontUIFontDesignRounded"
+        .Serif => "NSCTFontUIFontDesignSerif"
+        .Mono => "NSCTFontUIFontDesignMonospaced"
+        _ => ""
+    }
+    if design.len() > 0 {
+        let d = Kit.design(Kit.descriptor(font), words(design))
+        if d.raw != 0 { font = Kit.font_of(class, d, size) }
+    }
+    Kit.set_font(o, font)
+    Kit.set_color(o, paint(s.color))
+    Kit.set_align(o, match s.text_align {
+        .Center => 1
+        .Right => 2
+        .Left => 0
+        .Auto => 4
+    })
+    Kit.set_lines(o, h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i64())
+    Kit.set_text(o, words(h.app.view.tree.words_in(i)))
+}
+
+/// All words below a node, in order.
+pub fn Tree.words_in(t: Tree, i: u64) -> str {
+    let out = ""
+    for at in i..t.nodes[i].end.to_u64() {
+        if t.nodes[at].view == V_RAW_TEXT { out.push(t.attr_str(at.to_u32(), K_TEXT)) }
+    }
+    out
+}
+
+pub fn Tree.attr_bits(t: Tree, node: u32, key: u32) -> u32 {
+    let at = t.attr(node, key)
+    if at == NONE { 0 } else { t.attrs[at.to_u64()].bits }
+}
+
+pub fn Tree.attr_num(t: Tree, node: u32, key: u32) -> f32 { std.f32.from_bits(t.attr_bits(node, key)) }
+
+pub fn Tree.attr_true(t: Tree, node: u32, key: u32) -> bool {
+    let at = t.attr(node, key)
+    at != NONE && t.attrs[at.to_u64()].kind == T_TRUE
+}
+
+/// The numbers of a small JSON list, `[1,0.5,true]`. A truth counts as one.
+pub fn list_numbers(args: str) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for part in args.replace("[", "").replace("]", "").split(",") {
+        let p = part.trim()
+        out.push(if p == "true" { 1.0 } else { std.num.parse_f64(p) catch { _ => 0.0 } })
+    }
+    out
+}
+
+/// The texts of a small JSON list.
+pub fn list_words(args: str) -> Vec<str> { std.json.decode<Vec<str>>(args) catch { _ => [] } }
+
+priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) needs { Kit } {
+    let o = Obj { raw: h.pieces[slot].obj }
+    let n = list_numbers(args)
+    if o.raw == 0 { return }
+    if name == C_SCROLL_TO && n.len() == 3 { Kit.scroll_to(o, Pair { x: n[0], y: n[1] }, n[2] == 1.0) }
+    if name == C_SET_VALUE && n.len() == 1 { Kit.slide_on(o, n[0] == 1.0, true) }
+}
+
+/// What an app asks for by name. A call that expects an answer has a token.
+priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) needs { Kit, std.Unsafe } {
+    let answer = ""
+    let ok = true
+    if module == "haptics" {
+        feel(args)
+    } else if module == "sound" {
+        ok = h.sound.call(method, list_numbers(args))
+        if method == "pause" { h.later(QUIET, 500.0) }
+    } else if module == "storage" {
+        let texts = list_words(args)
+        let store = Kit.defaults(Kit.class(c"NSUserDefaults"))
+        if method == "set" && texts.len() == 2 {
+            Kit.save(store, words(texts[1]), words(texts[0]))
+        } else if texts.len() == 1 {
+            let saved = Kit.load(store, words(texts[0]))
+            ok = saved.raw != 0
+            if ok { answer = Kit.utf8(saved) ?? "" }
+        }
+    } else {
+        ok = module == "statusbar"
+    }
+    if token == 0 { return }
+    h.replies.word(EV_REPLY)
+    h.replies.word(token)
+    h.replies.word(if ok { 1 } else { 0 })
+    h.replies.word(if ok { 200 } else { 0 })
+    h.replies.str(answer)
+}
+
+priv fn feel(args: str) needs { Kit } {
+    let kind: i64 = if args.contains("success") { 0 } else if args.contains("warning") { 1 } else if args.contains("error") { 2 } else { -1 }
+    let o = if kind >= 0 {
+        Kit.make(Kit.class(c"UINotificationFeedbackGenerator"))
+    } else if args.contains("select") {
+        Kit.make(Kit.class(c"UISelectionFeedbackGenerator"))
+    } else {
+        Kit.make(Kit.class(c"UIImpactFeedbackGenerator"))
+    }
+    if kind >= 0 { Kit.notify(o, kind) } else if args.contains("select") { Kit.tick(o) } else { Kit.bump(o) }
+    Kit.release(o)
+}

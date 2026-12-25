@@ -1,0 +1,250 @@
+namespace bone
+
+@derive(Copy, Eq)
+pub enum Platform { Ios, Android, Web }
+
+priv fn put(mut w: Wire, mut n: u32, key: u32, old: f32, new: f32) {
+    if old == new { return }
+    n += 1
+    if new == UNSET { w.prop_null(key) } else { w.prop_num(key, new) }
+}
+
+priv fn put_size(mut w: Wire, mut n: u32, key: u32, old: f32, old_pct: f32, new: f32, new_pct: f32) {
+    if old == new && old_pct == new_pct { return }
+    n += 1
+    if new_pct != UNSET {
+        w.word(key | (T_PCT << 16))
+        w.num(new_pct)
+    } else if new == UNSET {
+        w.prop_null(key)
+    } else {
+        w.prop_num(key, new)
+    }
+}
+
+priv fn put_color(mut w: Wire, mut n: u32, key: u32, old: Color, new: Color) {
+    if old == new { return }
+    n += 1
+    if new.argb == 0 { w.prop_null(key) } else { w.prop_color(key, new) }
+}
+
+priv fn put_name(mut w: Wire, mut n: u32, key: u32, old: u32, new: u32) {
+    if old == new { return }
+    n += 1
+    if new == NO_NAME { w.prop_null(key) } else { w.prop_name(key, new) }
+}
+
+priv const NO_NAME: u32 = 0xFFFF
+
+priv fn dir_name(d: Dir) -> u32 {
+    match d {
+        .Auto => NO_NAME
+        .Row => S_ROW
+        .Column => S_COLUMN
+        .RowReverse => S_ROW_REVERSE
+        .ColumnReverse => S_COLUMN_REVERSE
+    }
+}
+
+priv fn align_name(a: Align) -> u32 {
+    match a {
+        .Auto => NO_NAME
+        .Start => S_FLEX_START
+        .Center => S_CENTER
+        .End => S_FLEX_END
+        .Stretch => S_STRETCH
+        .Baseline => S_BASELINE
+    }
+}
+
+priv fn justify_name(j: Justify) -> u32 {
+    match j {
+        .Auto => NO_NAME
+        .Start => S_FLEX_START
+        .Center => S_CENTER
+        .End => S_FLEX_END
+        .Between => S_SPACE_BETWEEN
+        .Around => S_SPACE_AROUND
+        .Evenly => S_SPACE_EVENLY
+    }
+}
+
+priv fn weight_name(w: Weight) -> u32 {
+    match w {
+        .Auto => NO_NAME
+        .Light => S_W300
+        .Regular => S_W400
+        .Medium => S_W500
+        .Semibold => S_W600
+        .Bold => S_W700
+        .Heavy => S_W800
+        .Black => S_W900
+    }
+}
+
+priv fn text_align_name(a: TextAlign) -> u32 {
+    match a {
+        .Auto => NO_NAME
+        .Left => S_LEFT
+        .Center => S_CENTER
+        .Right => S_RIGHT
+    }
+}
+
+priv fn line_name(l: Line) -> u32 {
+    match l {
+        .None => NO_NAME
+        .Under => S_UNDERLINE
+        .Through => S_LINE_THROUGH
+    }
+}
+
+priv fn overflow_name(o: Overflow) -> u32 {
+    match o {
+        .Visible => NO_NAME
+        .Hidden => S_HIDDEN
+        .Scroll => S_SCROLL
+    }
+}
+
+priv fn font_name(f: Font, p: Platform) -> u32 {
+    let android = p is .Android
+    match f {
+        .System => NO_NAME
+        .Mono => if android { S_MONOSPACE } else { S_UI_MONOSPACE }
+        .Serif => if android { S_SERIF } else { S_UI_SERIF }
+        .Rounded => if android { NO_NAME } else { S_UI_ROUNDED }
+        .Condensed => if android { S_SANS_SERIF_CONDENSED } else { S_SYSTEM_CONDENSED }
+        .Named(id) => NAME_COUNT + id
+    }
+}
+
+pub fn diff_style(mut w: Wire, old: Style, new: Style, p: Platform) -> u32 {
+    if old == new { return 0 }
+    let n: u32 = 0
+    diff_layout(mut w, mut n, old, new)
+    diff_paint(mut w, mut n, old, new, p)
+    diff_type(mut w, mut n, old, new, p)
+    n
+}
+
+priv fn diff_layout(mut w: Wire, mut n: u32, a: Style, b: Style) {
+    put(mut w, mut n, K_FLEX, a.flex, b.flex)
+    put(mut w, mut n, K_FLEX_GROW, a.grow, b.grow)
+    put(mut w, mut n, K_FLEX_SHRINK, a.shrink, b.shrink)
+    put(mut w, mut n, K_FLEX_BASIS, a.basis, b.basis)
+    put_size(mut w, mut n, K_WIDTH, a.width, a.width_pct, b.width, b.width_pct)
+    put_size(mut w, mut n, K_HEIGHT, a.height, a.height_pct, b.height, b.height_pct)
+    put(mut w, mut n, K_MIN_WIDTH, a.min_width, b.min_width)
+    put(mut w, mut n, K_MIN_HEIGHT, a.min_height, b.min_height)
+    put(mut w, mut n, K_MAX_WIDTH, a.max_width, b.max_width)
+    put(mut w, mut n, K_MAX_HEIGHT, a.max_height, b.max_height)
+    put(mut w, mut n, K_ASPECT_RATIO, a.aspect, b.aspect)
+    put(mut w, mut n, K_GAP, a.gap, b.gap)
+    put(mut w, mut n, K_ROW_GAP, a.row_gap, b.row_gap)
+    put(mut w, mut n, K_COLUMN_GAP, a.column_gap, b.column_gap)
+    put(mut w, mut n, K_PADDING, a.padding, b.padding)
+    put(mut w, mut n, K_PADDING_HORIZONTAL, a.padding_x, b.padding_x)
+    put(mut w, mut n, K_PADDING_VERTICAL, a.padding_y, b.padding_y)
+    put(mut w, mut n, K_PADDING_TOP, a.padding_top, b.padding_top)
+    put(mut w, mut n, K_PADDING_RIGHT, a.padding_right, b.padding_right)
+    put(mut w, mut n, K_PADDING_BOTTOM, a.padding_bottom, b.padding_bottom)
+    put(mut w, mut n, K_PADDING_LEFT, a.padding_left, b.padding_left)
+    put(mut w, mut n, K_MARGIN, a.margin, b.margin)
+    put(mut w, mut n, K_MARGIN_HORIZONTAL, a.margin_x, b.margin_x)
+    put(mut w, mut n, K_MARGIN_VERTICAL, a.margin_y, b.margin_y)
+    put(mut w, mut n, K_MARGIN_TOP, a.margin_top, b.margin_top)
+    put(mut w, mut n, K_MARGIN_RIGHT, a.margin_right, b.margin_right)
+    put(mut w, mut n, K_MARGIN_BOTTOM, a.margin_bottom, b.margin_bottom)
+    put(mut w, mut n, K_MARGIN_LEFT, a.margin_left, b.margin_left)
+    put(mut w, mut n, K_TOP, a.top, b.top)
+    put(mut w, mut n, K_RIGHT, a.right, b.right)
+    put(mut w, mut n, K_BOTTOM, a.bottom, b.bottom)
+    put(mut w, mut n, K_LEFT, a.left, b.left)
+    put(mut w, mut n, K_Z_INDEX, a.z, b.z)
+    put_name(mut w, mut n, K_FLEX_DIRECTION, dir_name(a.dir), dir_name(b.dir))
+    put_name(mut w, mut n, K_ALIGN_ITEMS, align_name(a.align), align_name(b.align))
+    put_name(mut w, mut n, K_ALIGN_SELF, align_name(a.align_self), align_name(b.align_self))
+    put_name(mut w, mut n, K_JUSTIFY_CONTENT, justify_name(a.justify), justify_name(b.justify))
+    let absent = NO_NAME
+    put_name(mut w, mut n, K_FLEX_WRAP, if a.wrap { S_WRAP } else { absent }, if b.wrap { S_WRAP } else { absent })
+    put_name(mut w, mut n, K_POSITION, if a.position is .Absolute { S_ABSOLUTE } else { absent }, if b.position is .Absolute { S_ABSOLUTE } else { absent })
+    put_name(mut w, mut n, K_OVERFLOW, overflow_name(a.overflow), overflow_name(b.overflow))
+    put_name(mut w, mut n, K_DISPLAY, if a.hidden { S_NONE } else { absent }, if b.hidden { S_NONE } else { absent })
+}
+
+priv fn diff_paint(mut w: Wire, mut n: u32, a: Style, b: Style, p: Platform) {
+    put(mut w, mut n, K_OPACITY, a.opacity, b.opacity)
+    put(mut w, mut n, K_BORDER_RADIUS, a.radius, b.radius)
+    put(mut w, mut n, K_BORDER_TOP_LEFT_RADIUS, a.radius_top_left, b.radius_top_left)
+    put(mut w, mut n, K_BORDER_TOP_RIGHT_RADIUS, a.radius_top_right, b.radius_top_right)
+    put(mut w, mut n, K_BORDER_BOTTOM_RIGHT_RADIUS, a.radius_bottom_right, b.radius_bottom_right)
+    put(mut w, mut n, K_BORDER_BOTTOM_LEFT_RADIUS, a.radius_bottom_left, b.radius_bottom_left)
+    put(mut w, mut n, K_BORDER_WIDTH, a.border_width, b.border_width)
+    put(mut w, mut n, K_BORDER_TOP_WIDTH, a.border_top, b.border_top)
+    put(mut w, mut n, K_BORDER_RIGHT_WIDTH, a.border_right, b.border_right)
+    put(mut w, mut n, K_BORDER_BOTTOM_WIDTH, a.border_bottom, b.border_bottom)
+    put(mut w, mut n, K_BORDER_LEFT_WIDTH, a.border_left, b.border_left)
+    put_color(mut w, mut n, K_BACKGROUND_COLOR, a.background, b.background)
+    let edges = a.border_width != b.border_width || a.border_top != b.border_top || a.border_right != b.border_right || a.border_bottom != b.border_bottom || a.border_left != b.border_left
+    let again = p is .Android && edges && b.border_color.argb != 0
+    put_color(mut w, mut n, K_BORDER_COLOR, if again { CLEAR } else { a.border_color }, b.border_color)
+    if a.move_x != b.move_x || a.move_y != b.move_y || a.scale != b.scale || a.rotate != b.rotate {
+        n += 1
+        if b.move_x == 0.0 && b.move_y == 0.0 && b.scale == 1.0 && b.rotate == 0.0 {
+            w.prop_null(K_TRANSFORM)
+        } else {
+            w.word(K_TRANSFORM | (T_TRANSFORM << 16))
+            w.num(b.move_x)
+            w.num(b.move_y)
+            w.num(b.scale)
+            w.num(b.rotate)
+        }
+    }
+    if a.shadow_color != b.shadow_color || a.shadow_y != b.shadow_y || a.shadow_blur != b.shadow_blur {
+        n += 1
+        if b.shadow_color.argb == 0 {
+            w.prop_null(K_BOX_SHADOW)
+        } else {
+            w.word(K_BOX_SHADOW | (T_SHADOW << 16))
+            w.num(b.shadow_y)
+            w.num(b.shadow_blur)
+            w.word(b.shadow_color.argb)
+        }
+    }
+    let had = a.gradient_to.argb != 0
+    let has = b.gradient_to.argb != 0
+    if had != has || (has && (a.gradient_to != b.gradient_to || a.background != b.background || a.gradient_angle != b.gradient_angle)) {
+        n += 1
+        if !has {
+            w.prop_null(K_EXPERIMENTAL_BACKGROUND_IMAGE)
+        } else {
+            w.word(K_EXPERIMENTAL_BACKGROUND_IMAGE | (T_GRADIENT << 16))
+            w.word(b.background.argb)
+            w.word(b.gradient_to.argb)
+            w.num(b.gradient_angle)
+        }
+    }
+}
+
+priv fn diff_type(mut w: Wire, mut n: u32, a: Style, b: Style, p: Platform) {
+    put_color(mut w, mut n, K_COLOR, a.color, b.color)
+    put(mut w, mut n, K_FONT_SIZE, a.font_size, b.font_size)
+    put(mut w, mut n, K_LINE_HEIGHT, a.line_height, b.line_height)
+    put(mut w, mut n, K_LETTER_SPACING, a.letter_spacing, b.letter_spacing)
+    put_name(mut w, mut n, K_FONT_WEIGHT, weight_name(a.weight), weight_name(b.weight))
+    put_name(mut w, mut n, K_FONT_FAMILY, font_name(a.font, p), font_name(b.font, p))
+    put_name(mut w, mut n, K_TEXT_ALIGN, text_align_name(a.text_align), text_align_name(b.text_align))
+    put_name(mut w, mut n, K_TEXT_DECORATION_LINE, line_name(a.line), line_name(b.line))
+    put_name(mut w, mut n, K_FONT_STYLE, if a.italic { S_ITALIC } else { NO_NAME }, if b.italic { S_ITALIC } else { NO_NAME })
+    if a.tabular != b.tabular {
+        n += 1
+        if b.tabular {
+            w.word(K_FONT_VARIANT | (T_NAME_LIST << 16))
+            w.word(1)
+            w.word(S_TABULAR_NUMS)
+        } else {
+            w.prop_null(K_FONT_VARIANT)
+        }
+    }
+}

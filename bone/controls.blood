@@ -1,0 +1,393 @@
+namespace bone
+
+@derive(Copy, Eq)
+pub enum Keyboard { Default, Email, Number, Decimal, Phone, Url, Search }
+
+@derive(Copy, Eq)
+pub enum ReturnKey { Default, Done, Go, Next, Search, Send }
+
+@derive(Copy, Eq)
+pub enum Capitalize { Sentences, Words, Characters, None }
+
+pub struct Field {
+    pub placeholder: str = ""
+    pub placeholder_color: Color = Color { argb: 0 }
+    pub keyboard: Keyboard = .Default
+    pub return_key: ReturnKey = .Default
+    pub capitalize: Capitalize = .Sentences
+    pub autocorrect: bool = true
+    pub secure: bool = false
+    pub multiline: bool = false
+    pub autofocus: bool = false
+    pub editable: bool = true
+    pub keep_focus: bool = false
+    pub max_length: u32 = 0
+    pub tint: Color = Color { argb: 0 }
+}
+
+pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Style, send: |move str| -> Msg) {
+    let id = v.id(key)
+    let android = v.env.platform is .Android
+    let look = v.inked(s)
+    let i = v.leaf(key, if android { V_INPUT_ANDROID } else { V_INPUT }, look)
+    v.needs |= N_FIELD
+    v.tree.nodes[i.to_u64()].flags |= F_FIELD
+    v.set_str(i, K_TEXT, value)
+    if f.placeholder.len() > 0 { v.set_str(i, K_PLACEHOLDER, f.placeholder) }
+    v.set_color(i, K_PLACEHOLDER_TEXT_COLOR, if f.placeholder_color.argb != 0 { f.placeholder_color } else { look.color.fade(0.6) })
+    v.set_name(i, K_KEYBOARD_TYPE, match f.keyboard {
+        .Default => S_DEFAULT
+        .Email => S_EMAIL_ADDRESS
+        .Number => S_NUMBER_PAD
+        .Decimal => S_DECIMAL_PAD
+        .Phone => S_PHONE_PAD
+        .Url => S_URL
+        .Search => if android { S_DEFAULT } else { S_WEB_SEARCH }
+    })
+    v.set_name(i, K_RETURN_KEY_TYPE, match f.return_key {
+        .Default => S_DEFAULT
+        .Done => S_DONE
+        .Go => S_GO
+        .Next => S_NEXT
+        .Search => S_SEARCH
+        .Send => S_SEND
+    })
+    v.set_name(i, K_AUTO_CAPITALIZE, match f.capitalize {
+        .Sentences => S_SENTENCES
+        .Words => S_WORDS
+        .Characters => S_CHARACTERS
+        .None => S_NONE
+    })
+    v.set_bool(i, K_AUTO_CORRECT, f.autocorrect)
+    v.set_bool(i, K_SECURE_TEXT_ENTRY, f.secure)
+    v.set_bool(i, K_MULTILINE, f.multiline)
+    v.set_bool(i, K_EDITABLE, f.editable)
+    if f.autofocus { v.set_bool(i, K_AUTO_FOCUS, true) }
+    if f.max_length > 0 { v.set_num(i, K_MAX_LENGTH, f.max_length.to_f32()) }
+    if f.tint.argb != 0 {
+        v.set_color(i, K_SELECTION_COLOR, f.tint)
+        if android {
+            v.set_color(i, K_CURSOR_COLOR, f.tint)
+            v.set_color(i, K_SELECTION_HANDLE_COLOR, f.tint)
+        }
+    }
+    v.set_name(i, K_SUBMIT_BEHAVIOR, if f.multiline { S_NEWLINE } else if f.keep_focus { S_SUBMIT } else { S_BLUR_AND_SUBMIT })
+    if android {
+        v.set_num(i, K_MOST_RECENT_EVENT_COUNT, v.count_of(id).to_f32())
+        v.set_color(i, K_UNDERLINE_COLOR_ANDROID, CLEAR)
+        if f.multiline { v.set_name(i, K_TEXT_ALIGN_VERTICAL, K_TOP) }
+    } else {
+        v.set_num(i, K_MOST_RECENT_EVENT_COUNT, 0.0)
+    }
+    if v.probing(id, P_TEXT) { v.reply = .Some(send(v.probe.text.clone())) }
+}
+
+priv fn View.count_of<Msg>(v: View<Msg>, id: Id) -> u32 {
+    for i in v.inputs {
+        if i.id == id { return i.count }
+    }
+    0
+}
+
+pub fn View.on_submit<Msg>(mut v: View<Msg>, move msg: Msg) {
+    let i = v.tree.nodes.len() - 1
+    v.tree.nodes[i].signal = v.keep(move msg)
+}
+
+pub fn View.focused<Msg>(v: View<Msg>, key: str) -> bool { v.id(key) == v.focus }
+
+pub fn View.switch<Msg>(mut v: View<Msg>, key: str, on: bool, tint: Color, send: |bool| -> Msg) {
+    let id = v.id(key)
+    let android = v.env.platform is .Android
+    let i = v.leaf(key, if android { V_SWITCH_ANDROID } else { V_SWITCH }, Style {})
+    v.needs |= N_SWITCH
+    v.tree.nodes[i.to_u64()].flags |= F_SWITCH
+    if android {
+        v.set_bool(i, K_ON, on)
+        v.set_bool(i, K_ENABLED, true)
+        let off = if v.env.dark { WHITE.fade(0.3) } else { BLACK.fade(0.26) }
+        v.set_color(i, K_TRACK_COLOR_FOR_FALSE, off)
+        if !on { v.set_color(i, K_TRACK_TINT_COLOR, off) }
+        if tint.argb != 0 {
+            v.set_color(i, K_TRACK_COLOR_FOR_TRUE, tint)
+            if on { v.set_color(i, K_TRACK_TINT_COLOR, tint) }
+            v.set_color(i, K_THUMB_TINT_COLOR, WHITE)
+        }
+    } else {
+        v.set_bool(i, K_VALUE, on)
+        if tint.argb != 0 { v.set_color(i, K_ON_TINT_COLOR, tint) }
+    }
+    v.set_bool(i, K_ACCESSIBLE, true)
+    v.set_name(i, K_ACCESSIBILITY_ROLE, S_SWITCH)
+    if v.probing(id, P_FLAG) { v.reply = .Some(send(v.probe.flag)) }
+}
+
+/// The phone's own slider, from 0 to 1.
+pub fn View.slider<Msg>(mut v: View<Msg>, key: str, value: f32, tint: Color, s: Style, send: |f32| -> Msg) {
+    let id = v.id(key)
+    let i = v.leaf(key, V_SLIDER, s)
+    v.tree.nodes[i.to_u64()].flags |= F_SLIDER
+    v.set_num(i, K_VALUE, value)
+    if tint.argb != 0 { v.set_color(i, K_TINT_COLOR, tint) }
+    v.set_bool(i, K_ACCESSIBLE, true)
+    if v.probing(id, P_NUM) { v.reply = .Some(send(v.probe.x)) }
+}
+
+pub fn View.spinner<Msg>(mut v: View<Msg>, key: str, color: Color) {
+    let android = v.env.platform is .Android
+    let i = v.leaf(key, if android { V_SPINNER_ANDROID } else { V_SPINNER }, Style { width: 20.0, height: 20.0 })
+    v.set_bool(i, K_ANIMATING, true)
+    if color.argb != 0 { v.set_color(i, K_COLOR, color) }
+    if android {
+        v.set_name(i, K_STYLE_ATTR, S_NORMAL_ATTR)
+        v.set_bool(i, K_INDETERMINATE, true)
+    } else {
+        v.set_name(i, K_SIZE, S_SMALL)
+        v.set_bool(i, K_HIDES_WHEN_STOPPED, true)
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Fit { Cover, Contain, Stretch, Center }
+
+pub fn View.image<Msg>(mut v: View<Msg>, key: str, url: str, fit: Fit, s: Style) {
+    let overflow: Overflow = .Hidden
+    let i = v.leaf(key, V_IMAGE, Style { overflow, ..s })
+    let link = quoted(url)
+    if url.starts_with("asset:") {
+        v.set_asset(i, K_SOURCE, url[6..url.len()])
+    } else {
+        v.set_json(i, K_SOURCE, "[{\"uri\":$link}]")
+    }
+    v.set_name(i, K_RESIZE_MODE, match fit {
+        .Cover => S_COVER
+        .Contain => S_CONTAIN
+        .Stretch => S_STRETCH
+        .Center => S_CENTER
+    })
+}
+
+priv fn Style.scroll_part(s: Style, dir: Dir) -> Style {
+    let free = s.flex == UNSET && s.height == UNSET && s.height_pct == UNSET && s.grow == UNSET
+    Style {
+        padding: UNSET
+        padding_x: UNSET
+        padding_y: UNSET
+        padding_top: UNSET
+        padding_right: UNSET
+        padding_bottom: UNSET
+        padding_left: UNSET
+        gap: UNSET
+        row_gap: UNSET
+        column_gap: UNSET
+        align: .Auto
+        justify: .Auto
+        wrap: false
+        dir
+        overflow: .Scroll
+        grow: if free { 1.0 } else { s.grow }
+        shrink: if s.shrink == UNSET { 1.0 } else { s.shrink }
+        ..s
+    }
+}
+
+priv fn Style.content_part(s: Style, dir: Dir) -> Style {
+    Style {
+        padding: s.padding
+        padding_x: s.padding_x
+        padding_y: s.padding_y
+        padding_top: s.padding_top
+        padding_right: s.padding_right
+        padding_bottom: s.padding_bottom
+        padding_left: s.padding_left
+        gap: s.gap
+        row_gap: s.row_gap
+        column_gap: s.column_gap
+        align: s.align
+        justify: s.justify
+        wrap: s.wrap
+        dir
+    }
+}
+
+@derive(Copy, Eq)
+pub struct ScrollOptions {
+    pub bars: bool = true
+    pub bounce: bool = true
+    pub paging: bool = false
+    pub fast: bool = false
+    pub snap: f32 = 0.0
+    pub dismiss_keyboard: bool = true
+    pub adjust_insets: bool = false
+}
+
+priv fn View.starts_page<Msg>(v: View<Msg>) -> bool { v.under_bar != NONE && v.parent() == v.under_bar && v.tree.nodes.len() == v.under_bar.to_u64() + 1 }
+
+priv fn View.above_home<Msg>(v: View<Msg>, s: Style) -> Style {
+    if !v.starts_page() || s.padding_bottom == UNSET { return s }
+    let rest = s.padding_bottom - v.env.bottom
+    Style { padding_bottom: if rest > 0.0 { rest } else { 0.0 }, ..s }
+}
+
+priv fn View.open_scroll<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, across: bool) -> u32 {
+    let android = v.env.platform is .Android
+    let dir: Dir = if across { .Row } else { .Column }
+    let under = !across && v.starts_page()
+    if under { v.slides = true }
+    let pull = std.mem.replace(mut v.pull, Pull {})
+    let i = v.begin(key, if across && android { V_HSCROLL_ANDROID } else { V_SCROLL }, s.scroll_part(dir))
+    v.needs |= N_SCROLL
+    v.tree.nodes[i.to_u64()].flags |= F_SCROLL
+    if across { v.set_bool(i, K_HORIZONTAL, true) }
+    v.set_bool(i, K_SEND_MOMENTUM_EVENTS, true)
+    v.set_bool(i, K_ALWAYS_BOUNCE_VERTICAL, !across && o.bounce)
+    v.set_bool(i, K_ALWAYS_BOUNCE_HORIZONTAL, across && o.bounce)
+    if !o.bounce { v.set_bool(i, K_BOUNCES, false) }
+    if !o.bars { v.set_bool(i, if across { K_SHOWS_HORIZONTAL_SCROLL_INDICATOR } else { K_SHOWS_VERTICAL_SCROLL_INDICATOR }, false) }
+    if o.paging { v.set_bool(i, K_PAGING_ENABLED, true) }
+    if o.snap > 0.0 { v.set_num(i, K_SNAP_TO_INTERVAL, o.snap) }
+    v.set_num(i, K_DECELERATION_RATE, if o.fast { 0.99 } else { 0.998 })
+    v.set_num(i, K_SCROLL_EVENT_THROTTLE, 16.0)
+    if o.dismiss_keyboard { v.set_name(i, K_KEYBOARD_DISMISS_MODE, if android { S_ON_DRAG } else { S_INTERACTIVE }) }
+    if !android {
+        v.set_name(i, K_CONTENT_INSET_ADJUSTMENT_BEHAVIOR, if o.adjust_insets || under { S_AUTOMATIC } else { S_NEVER })
+        if o.adjust_insets || under {
+            let over = v.over_zero(i)
+            v.set_bool(i, K_SCROLL_TO_OVERFLOW_ENABLED, over)
+        }
+        v.set_bool(i, K_AUTOMATICALLY_ADJUST_KEYBOARD_INSETS, true)
+    }
+    if pull.msg != NONE {
+        if android {
+            v.set_bool(i, K_NESTED_SCROLL_ENABLED, true)
+        } else {
+            let r = v.leaf("refresh", V_REFRESH, Style {})
+            v.set_bool(r, K_REFRESHING, pull.busy)
+            if pull.tint.argb != 0 { v.set_color(r, K_TINT_COLOR, pull.tint) }
+            v.tree.nodes[r.to_u64()].signal = pull.msg
+        }
+    }
+    i
+}
+
+priv fn View.over_zero<Msg>(mut v: View<Msg>, i: u32) -> bool {
+    let id = v.tree.nodes[i.to_u64()].id
+    for at in 0..v.scrolls.len() {
+        if v.scrolls[at].id == id {
+            if v.probe.kind == P_NONE { v.scrolls[at].turn = v.turn }
+            return v.scrolls[at].over
+        }
+    }
+    if v.probe.kind == P_NONE { v.scrolls.push(Scroll { id, height: v.env.height, width: v.env.width, turn: v.turn, page: true }) }
+    true
+}
+
+@derive(Copy, Eq)
+pub struct Pull {
+    msg: u32 = NONE
+    busy: bool = false
+    tint: Color = Color { argb: 0 }
+}
+
+pub fn View.refresh<Msg>(mut v: View<Msg>, key: str, busy: bool, tint: Color, move msg: Msg, body: |mut View<Msg>| -> ()) {
+    let msg = v.keep(move msg)
+    v.needs |= N_REFRESH
+    if v.env.platform is .Android {
+        let overflow: Overflow = .Scroll
+        let dir: Dir = .Column
+        let i = v.begin(key, V_REFRESH_ANDROID, Style { grow: 1.0, shrink: 1.0, dir, overflow })
+        v.set_bool(i, K_REFRESHING, busy)
+        v.set_bool(i, K_ENABLED, true)
+        if tint.argb != 0 { v.set_colors(i, K_COLORS, tint) }
+        v.tree.nodes[i.to_u64()].signal = msg
+    } else {
+        let under = v.starts_page()
+        let i = v.begin(key, V_VIEW, Style { flex: 1.0 })
+        if under { v.under_bar = i }
+    }
+    v.pull = Pull { msg, busy, tint }
+    defer v.close()
+    if !v.skips() { body(mut v) }
+    v.pull = Pull {}
+}
+
+priv fn View.open_content<Msg>(mut v: View<Msg>, s: Style, across: bool) -> u32 {
+    let android = v.env.platform is .Android
+    let dir: Dir = if across { .Row } else { .Column }
+    let i = v.wrap("~content", if across && android { V_HSCROLL_CONTENT_ANDROID } else { V_VIEW }, s.content_part(dir))
+    v.set_bool(i, K_COLLAPSABLE, false)
+    i
+}
+
+pub fn View.scroll<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>| -> ()) {
+    v.scroll_with(key, s, ScrollOptions {}, body)
+}
+
+pub fn View.scroll_with<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, body: |mut View<Msg>| -> ()) {
+    let inside = v.above_home(s)
+    let _ = v.open_scroll(key, s, o, false)
+    defer v.close()
+    let _ = v.open_content(inside, false)
+    defer v.close()
+    if !v.skips() { body(mut v) }
+}
+
+pub fn View.strip<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, body: |mut View<Msg>| -> ()) {
+    let grow = if s.grow == UNSET { 0.0 } else { s.grow }
+    let base = Style { grow, ..s }
+    let _ = v.open_scroll(key, base, o, true)
+    defer v.close()
+    let _ = v.open_content(s, true)
+    defer v.close()
+    if !v.skips() { body(mut v) }
+}
+
+pub fn View.list<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, body: |mut View<Msg>, u64| -> ()) {
+    let id = v.id(key)
+    let s = v.above_home(s)
+    let i = v.open_scroll(key, s, ScrollOptions {}, false)
+    v.tree.nodes[i.to_u64()].flags |= F_LIST
+    defer v.close()
+    let top = if s.padding_top != UNSET { s.padding_top } else if s.padding_y != UNSET { s.padding_y } else if s.padding != UNSET { s.padding } else { 0.0 }
+    let bottom = if s.padding_bottom != UNSET { s.padding_bottom } else if s.padding_y != UNSET { s.padding_y } else if s.padding != UNSET { s.padding } else { 0.0 }
+    let left = if s.padding_left != UNSET { s.padding_left } else if s.padding_x != UNSET { s.padding_x } else if s.padding != UNSET { s.padding } else { 0.0 }
+    let right = if s.padding_right != UNSET { s.padding_right } else if s.padding_x != UNSET { s.padding_x } else if s.padding != UNSET { s.padding } else { 0.0 }
+    let _ = v.open_content(Style { height: count.to_f32() * row + top + bottom }, false)
+    let inside = v.tree.nodes.len() - 1
+    v.tree.nodes[inside].style.height = count.to_f32() * row + top + bottom
+    defer v.close()
+    let (first, last) = v.window(id, count, row)
+    for at in first..last {
+        let cell = v.begin("${at}", V_VIEW, Style { position: .Absolute, left, right, height: row, top: top + at.to_f32() * row })
+        if !v.skips() { body(mut v, at) }
+        v.close()
+        let _ = cell
+    }
+}
+
+priv fn View.window<Msg>(mut v: View<Msg>, id: Id, count: u64, row: f32) -> (u64, u64) {
+    let probing = v.probe.kind != P_NONE
+    for i in 0..v.scrolls.len() {
+        if v.scrolls[i].id == id {
+            if probing { return (v.scrolls[i].first, v.scrolls[i].last) }
+            v.scrolls[i].count = count
+            v.scrolls[i].row = row
+            v.scrolls[i].turn = v.turn
+            let (first, last) = v.scrolls[i].window()
+            v.scrolls[i].first = first
+            v.scrolls[i].last = last
+            return (first, last)
+        }
+    }
+    let s = Scroll { id, height: v.env.height, width: v.env.width, row, count, turn: v.turn }
+    let (first, last) = s.window()
+    s.first = first
+    s.last = last
+    if !probing { v.scrolls.push(move s) }
+    (first, last)
+}
+
+pub fn View.drop_scrolls<Msg>(mut v: View<Msg>) {
+    let turn = v.turn
+    v.scrolls.retain { s => s.turn == turn }
+}
