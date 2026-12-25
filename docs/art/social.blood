@@ -1,0 +1,16 @@
+/// The picture that shows up when someone shares the link. The banner again, with larger words and more room around it.
+namespace social
+
+pub fn film() -> bf.Film { card().film() }
+/// One moment of the banner's loop: the phone is full and it rains.
+pub fn draw(f: bf.Frame) -> bf.Svg { card().draw_at(5.0) }
+
+fn card() -> banner.Layout {
+    banner.Layout {
+        width: 1280, height: 640, size: 200.0
+        lines: [banner.Line { words: "BONE", x: 60.0, y: 258.0, wide: 150.0, gap: 47.0 }, banner.Line { words: "NATIVE", x: 60.0, y: 488.0, wide: 108.0, gap: 38.0 }]
+        text: 42.0, left: 62.0
+        tagline: [banner.Tagline { y: 578.0, parts: [banner.Words { text: "iPhone apps, " }, banner.Words { text: "BLOOD", key: true }, banner.Words { text: " to the bone." }] }]
+        x: 940.0, y: 40.0, high: 560.0
+    }
+}

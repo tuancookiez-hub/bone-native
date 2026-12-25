@@ -15,6 +15,7 @@ HERE, OUT = Path("docs/art"), Path("docs/assets")
 # scene: (frames, the frame of the still or None). Every scene runs at 20 frames per second.
 SCENES = {
     "banner": (160, 100), "banner-mobile": (160, 100), "how": (80, 60), "how-mobile": (80, 60), "size": (1, 0), "size-mobile": (1, 0),
+    "social": (1, 0),
 }
 
 

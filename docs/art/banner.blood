@@ -40,8 +40,9 @@ fn fall(t: f64, lands: f64, leaves: f64, high: f64) -> f64 {
     if s < 0.34 { -high * 0.05 * (s / 0.34 * std.f64.PI).sin() } else { 0.0 }
 }
 
-pub fn Layout.draw(l: Layout, f: bf.Frame) -> bf.Svg {
-    let t = f.seconds
+pub fn Layout.draw(l: Layout, f: bf.Frame) -> bf.Svg { l.draw_at(f.seconds) }
+
+pub fn Layout.draw_at(l: Layout, t: f64) -> bf.Svg {
     let turn = t / LOOP * std.f64.TAU
     let r = l.size * l.thick
     // The jaw of the big skull claps when the button in the phone is pressed.
