@@ -188,8 +188,11 @@ pub fn DroidHost.night_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about:
     if what == AT_NEWS {
         let action = d.str(d.obj(args, INTENT_WHAT, [0]))
         if action == NEWS_PLAY { return if h.night_play(0.0) { 1 } else { 0 } }
-        // Without the headphones it would wake the whole room, also after a call.
-        return h.night_stop()
+        // Without the headphones it would wake the whole room, also after a call. So it is silent at once.
+        let news = h.night_stop()
+        h.sound.close_droid()
+        h.sound.hush()
+        return news
     }
     let to = d.int(d.item(args, 0), NUMBER, [0])
     if what == AT_CALL {
@@ -466,6 +469,9 @@ pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
         h.put(h.parts[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].obj, o, places[up.to_u64()])
         places[up.to_u64()] += 1
     }
+    // The back gesture belongs to the page that is gone.
+    if d.get(D_SDK) >= 33 { d.let_go(d.get(D_BACK)) }
+    d.set(D_BACK, 0)
     d.hear_back(h.app.back)
 }
 

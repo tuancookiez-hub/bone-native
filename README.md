@@ -97,6 +97,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Haptics | yes, but not yet checked on a phone | add-on |
 | Sound that the app calculates live | yes, heard on a real iPhone | add-on |
 | Sound at night on iPhone: a timer that fades out, back after a call, a pause without headphones, buttons on the lock screen | yes, but only tried in the simulator with made-up calls | add-on |
+| Sound at night on Android: the same, with a notification, and it goes on when the app is closed | yes, but only tried in the emulator | add-on |
 | SVG drawings | yes | add-on |
 | Text with mixed styles, own fonts | yes | yes |
 | Pull to refresh, rotation, the phone's text size | yes | yes |
@@ -202,7 +203,7 @@ or let [`tools/testflight.sh`](tools/testflight.sh) sign it and send it to TestF
 We build on Linux. You need:
 
 - the Android SDK with build tools, platform tools and one platform, and `ANDROID_HOME` set to its folder
-- the NDK (we used 28.2), and `ANDROID_NDK_HOME` set to its folder
+- the NDK (we used 28.2), and `ANDROID_NDK_HOME` set to its folder. On Linux its clang also needs the system's own linker files, which come with `gcc`
 - a Java runtime with `keytool`. It only runs Google's signing tool; nothing in the app is Java
 - `zip`
 
@@ -252,14 +253,14 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 - **On the iPhone it sends Objective-C messages to UIKit.** [`kit.blood`](bone/kit.blood) lists every one that is used.
 - **On Android it calls the system through JNI,** the table of functions that Android gives to native apps. [`java.blood`](bone/java.blood) makes the
   calls and [`droidkit.blood`](bone/droidkit.blood) lists them.
-- **Android needs two small Java classes,** one to report taps and other news, one for the screen reader. Blood writes both byte by byte when the app starts,
-  in [`dex.blood`](bone/dex.blood). So there is no Java file and no Java compiler.
+- **Android needs five small Java classes,** for taps and other news, the screen reader, and sound that goes on in the background. The build writes them byte by
+  byte with a Blood program, [`classes.blood`](tools/classes.blood). So there is no Java file and no Java compiler.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
 - **Sound has a thread of its own.** The screen passes it 64 numbers and never makes it wait.
 
 | Folder | What is in it |
 |---|---|
-| `bone` | The framework. `kit`, `host`, `work` and `start` are the iPhone side; `java`, `dex` and the files that begin with `droid` are the Android side |
+| `bone` | The framework. `kit`, `host`, `work` and `start` are the iPhone side; `java` and the files that begin with `droid` are the Android side |
 | `entry`, `droid` | The functions that iOS and Android call, the same for every app |
 | `examples` | The four apps above |
 | `tools` | The scripts that build, and the one for TestFlight |
@@ -275,7 +276,7 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
 - **It has run on one real iPhone, with one app, and on no real Android phone.** Not checked there yet: sound with the screen locked, and the sleep timer.
 - **No app made with it has been through App Store review.** Apple has accepted one for TestFlight. Use Blood 0.0.23 or newer: programs from 0.0.22 contain two
   private Apple calls (`___ulock_wait`, `___ulock_wake`).
-- **Android builds are arm64 only.** When Android closes the app and opens it again, it starts fresh unless you saved your data.
+- **Android builds are arm64 only.** When Android ends the whole app, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
 - It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.
 
