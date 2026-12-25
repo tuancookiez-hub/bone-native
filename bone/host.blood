@@ -117,7 +117,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.touch(mut w, what, a, b)
     } else if what == AT_SLIDE {
         let slot = slot_of(Obj { raw: a })
-        let wheel = slot != NONE && slot.to_u64() < h.pieces.len() && h.pieces[slot.to_u64()].view == V_WHEEL
+        let wheel = slot != NONE && slot.to_u64() < h.pieces.len() && is_wheel(h.pieces[slot.to_u64()].view)
         h.changed(mut w, a, if wheel { wheel_time(Obj { raw: a }).to_f32() } else { Kit.value(Obj { raw: a }) })
     } else if what == AT_FLIP {
         h.changed(mut w, a, if Kit.is_on(Obj { raw: a }) { 1.0 } else { 0.0 })
@@ -395,7 +395,7 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         Kit.class(c"BoneScroll")
     } else if view == V_SLIDER {
         Kit.class(c"UISlider")
-    } else if view == V_WHEEL {
+    } else if is_wheel(view) {
         Kit.class(c"UIDatePicker")
     } else if view == V_SWITCH {
         Kit.class(c"UISwitch")
@@ -417,10 +417,12 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
     let o = Kit.make(class)
     let root = Obj { raw: h.root }
     Kit.set_tag(o, slot.to_i64() + 1)
-    if view == V_SLIDER || view == V_WHEEL { Kit.on(o, root, Kit.sel(c"boneSlide:"), 4096) }
-    if view == V_WHEEL {
+    if view == V_SLIDER || is_wheel(view) { Kit.on(o, root, Kit.sel(c"boneSlide:"), 4096) }
+    if is_wheel(view) {
         Kit.set_picks(o, 0)
         Kit.set_wheels(o, 1)
+        // A length has no AM and PM. The phone's own wheel for lengths does not tell its first turn, so this is a clock of 24 hours.
+        if view == V_LENGTH { Kit.set_locale(o, Kit.locale_named(Kit.class(c"NSLocale"), words("en_GB"))) }
     }
     if view == V_SWITCH { Kit.on(o, root, Kit.sel(c"boneFlip:"), 4096) }
     if view == V_SPINNER { Kit.spin(o) }
@@ -518,7 +520,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     }
     let layer = Kit.layer(o)
     h.pieces[slot].stale = true
-    if view != V_SLIDER && view != V_WHEEL && view != V_SWITCH && view != V_SPINNER {
+    if view != V_SLIDER && !is_wheel(view) && view != V_SWITCH && view != V_SPINNER {
         Kit.set_back(o, paint(if s.gradient_to.argb != 0 { CLEAR } else { s.background }))
         s.round(layer)
         Kit.set_border(layer, if s.has_edges() { 0.0 } else { known(s.border_width, 0.0) })
@@ -550,7 +552,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
         let tint = h.app.view.tree.attr_bits(node, K_TINT_COLOR)
         if tint != 0 { Kit.set_track(o, paint(Color { argb: tint })) }
     }
-    if view == V_WHEEL {
+    if is_wheel(view) {
         let at = h.app.view.tree.attr_num(node, K_VALUE).round().to_i64()
         if wheel_time(o) != at {
             let date = Kit.at_time(Kit.calendar(Kit.class(c"NSCalendar")), at / 60, at % 60, 0, Kit.date(Kit.class(c"NSDate")), 0)

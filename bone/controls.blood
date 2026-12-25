@@ -136,8 +136,20 @@ pub fn View.slider<Msg>(mut v: View<Msg>, key: str, value: f32, tint: Color, s: 
 /// The phone's own wheel for a time of day, in minutes since midnight: 0 to 1439. It shows AM and PM to those whose phone does.
 /// Give it a height, about 180.
 pub fn View.time_wheel<Msg>(mut v: View<Msg>, key: str, at: i64, s: Style, send: |i64| -> Msg) {
+    v.wheel(key, V_WHEEL, at, s, send)
+}
+
+/// The same wheel for how long something takes: hours and minutes, up to 23:59, without AM and PM.
+pub fn View.length_wheel<Msg>(mut v: View<Msg>, key: str, minutes: i64, s: Style, send: |i64| -> Msg) {
+    v.wheel(key, V_LENGTH, minutes, s, send)
+}
+
+/// Whether it is one of the two wheels.
+pub fn is_wheel(view: u32) -> bool { view == V_WHEEL || view == V_LENGTH }
+
+priv fn View.wheel<Msg>(mut v: View<Msg>, key: str, view: u32, at: i64, s: Style, send: |i64| -> Msg) {
     let id = v.id(key)
-    let i = v.leaf(key, V_WHEEL, s)
+    let i = v.leaf(key, view, s)
     v.tree.nodes[i.to_u64()].flags |= F_SLIDER
     v.set_num(i, K_VALUE, at.to_f32())
     if v.probing(id, P_NUM) { v.reply = .Some(send(v.probe.x.round().to_i64())) }

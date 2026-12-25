@@ -429,6 +429,7 @@ pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) ne
         V_HSCROLL_ANDROID => NEW_STRIP
         V_SLIDER => NEW_SEEK
         V_WHEEL => NEW_ROW
+        V_LENGTH => NEW_ROW
         V_SWITCH_ANDROID => NEW_SWITCH
         V_SPINNER_ANDROID => NEW_SPINNER
         V_INPUT_ANDROID => NEW_FIELD
@@ -440,7 +441,7 @@ pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) ne
         d.run(o, SEEK_MAX, [ji(10000)])
         d.run(o, ON_SEEK, [d.listener(c"android/widget/SeekBar$$OnSeekBarChangeListener", AT_SLIDE, slot)])
     }
-    if view == V_WHEEL { d.fill_wheel(o, slot) }
+    if is_wheel(view) { d.fill_wheel(o, slot, view == V_LENGTH || d.full_day()) }
     if view == V_SWITCH_ANDROID { d.run(o, ON_CLICK, [d.listener(c"android/view/View$$OnClickListener", AT_FLIP, slot)]) }
     if view == V_SCROLL || view == V_HSCROLL_ANDROID { d.run(o, ON_SCROLL, [d.listener(c"android/view/View$$OnScrollChangeListener", AT_SCROLL, slot)]) }
     if view == V_INPUT_ANDROID {
@@ -539,7 +540,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     let view = h.parts[slot].view
     let node = i.to_u32()
     h.parts[slot].stale = true
-    if view != V_SLIDER && view != V_WHEEL && view != V_SWITCH_ANDROID && view != V_SPINNER_ANDROID {
+    if view != V_SLIDER && !is_wheel(view) && view != V_SWITCH_ANDROID && view != V_SPINNER_ANDROID {
         let border = if s.has_edges() { 0.0 } else { or(s.border_width, 0.0) }
         if s.background.argb != 0 || s.gradient_to.argb != 0 || border > 0.0 || s.is_round() {
             let shape = d.make(NEW_SHAPE, [0])
@@ -593,7 +594,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
             d.run(o, SEEK_THUMB, [color])
         }
     }
-    if view == V_WHEEL {
+    if is_wheel(view) {
         let at = h.app.view.tree.attr_num(node, K_VALUE).round().to_i32()
         if d.wheel_time(o) != at { d.turn_wheel(o, at) }
     }
@@ -624,9 +625,8 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
 priv fn Droid.full_day(d: Droid) -> bool needs { Vm, std.Unsafe } { d.still_yes(FULL_DAY, [d.get(D_ACTIVITY)]) }
 
 /// Hours, minutes, and the half of the day for those who use it.
-priv fn Droid.fill_wheel(d: Droid, o: u64, slot: u64) needs { Vm, std.Unsafe } {
+priv fn Droid.fill_wheel(d: Droid, o: u64, slot: u64, full: bool) needs { Vm, std.Unsafe } {
     let me = d.get(D_ACTIVITY)
-    let full = d.full_day()
     d.run(o, ROW_GRAVITY, [ji(17)])
     // Without this a tap on a number opens the keyboard.
     d.run(o, NO_TYPING, [ji(0x60000)])

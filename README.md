@@ -87,6 +87,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Text, buttons, flexbox, light and dark | yes | yes |
 | Switch, spinner, text fields with the keyboard | yes | yes |
 | Slider | yes | add-on |
+| The phone's own wheel for a time of day or a length | yes, tried in the simulator and the emulator | add-on |
 | Pictures from the internet, `fetch` | yes | yes |
 | Scrolling pages, sideways strips | yes | yes |
 | Lists of 1,000 rows | yes, rows of one height | yes |
@@ -126,15 +127,15 @@ If you need any of this today, take React Native.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/size-mobile.png">
-  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes on the iPhone, smaller is better. Bone Native 0.37 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
+  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes on the iPhone, smaller is better. Bone Native 0.39 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
 </picture>
 
 <!-- The numbers are here and in docs/art/numbers.blood. Change both, then draw the charts again. -->
 
 | The same screen | Bone Native | React Native | Flutter | SwiftUI |
 |---|---|---|---|---|
-| App on the iPhone | 0.37 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
-| The same, zipped | 0.18 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
+| App on the iPhone | 0.39 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
+| The same, zipped | 0.19 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
 | Memory | **12 MB** | 16 MB | - | 16 MB |
 
 - **It is much smaller than React Native and Flutter.** Both put their own engine into every app, and React Native a JavaScript engine too.
@@ -145,13 +146,13 @@ If you need any of this today, take React Native.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/size-android-mobile.png">
-  <img src="docs/assets/size-android.png" width="100%" alt="Bar chart of app sizes on Android, smaller is better. Bone Native 0.35 megabytes, React Native 15.0, Flutter 14.5, plain Kotlin 0.03.">
+  <img src="docs/assets/size-android.png" width="100%" alt="Bar chart of app sizes on Android, smaller is better. Bone Native 0.39 megabytes, React Native 15.0, Flutter 14.5, plain Kotlin 0.03.">
 </picture>
 
 | The same screen | Bone Native | React Native | Flutter | Kotlin |
 |---|---|---|---|---|
-| APK file | 0.35 MB | 15.0 MB | 14.5 MB | **0.03 MB** |
-| Unpacked | 0.33 MB | 16.3 MB | 14.9 MB | **0.07 MB** |
+| APK file | 0.39 MB | 15.0 MB | 14.5 MB | **0.03 MB** |
+| Unpacked | 0.36 MB | 16.3 MB | 14.9 MB | **0.07 MB** |
 | Memory | 30 MB | 88 MB | 136 MB | **25 MB** |
 | Cold start | **0.56 s** | 0.81 s | 1.82 s | 0.92 s |
 
@@ -174,6 +175,8 @@ If you need any of this today, take React Native.
   ours, React Native and Flutter time and memory, but not Kotlin. The starts went from 0.53 to 0.82 s here, 0.68 to 1.00 s in React Native, 1.65 to 2.61 s in
   Flutter and 0.79 to 1.13 s in Kotlin.
 - **React Native's APK does not run in that emulator.** We ran a copy with the same code, whose libraries Android unpacks while installing. All raw numbers: [`bench/android-results.md`](bench/android-results.md).
+- **Our sizes are from 26 December 2026,** after the alarm, the time wheels and the iPad came in. Our memory and start times are from the build of the day before,
+  which was 0.37 MB on the iPhone and 0.35 MB on Android.
 - How size grows in a large app has not been measured.
 
 </details>

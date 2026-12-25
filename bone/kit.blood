@@ -228,6 +228,8 @@ pub extern service Kit {
     @objc("setDate:animated:") fn turn_to(o: Obj, date: Obj, animated: bool);
     @objc("component:fromDate:") fn date_part(o: Obj, unit: u64, date: Obj) -> i64;
     @objc("dateBySettingHour:minute:second:ofDate:options:") fn at_time(o: Obj, hour: i64, minute: i64, second: i64, date: Obj, options: u64) -> u64;
+    @objc("localeWithLocaleIdentifier:") fn locale_named(class: Obj, name: Obj) -> Obj;
+    @objc("setLocale:") fn set_locale(o: Obj, locale: Obj);
     @objc("currentLocale") fn locale(class: Obj) -> Obj;
     @objc("dateFormatFromTemplate:options:locale:") fn date_form(class: Obj, form: Obj, options: u64, locale: Obj) -> u64;
 

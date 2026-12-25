@@ -3,6 +3,11 @@
 Measured on 25 December 2026 with [`android.sh`](android.sh). **Kotlin with Android's own views is the smallest. Ours is about 43 times smaller than React
 Native and 42 times smaller than Flutter**, as APK files.
 
+## Our size on 26 December 2026
+
+With the alarm, the time wheels and the iPad in the framework, the same screen is an APK of 385,530 bytes, 364,875 bytes unpacked and 201,556 bytes after `gzip -9`.
+Memory and start were not measured again. The table below is from the day before.
+
 ## Newer numbers: Blood 0.0.23, a quiet machine
 
 Measured later the same day with `android.sh run`, on the present build of ours and the same builds of the others. The README uses these. The load stayed
