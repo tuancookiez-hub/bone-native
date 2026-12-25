@@ -23,6 +23,11 @@ pub struct Parts {
     left: u32 = NONE
 }
 
+/// A sheet is at most this wide. On a wider screen, such as an iPad's, it stands in the middle. A phone on its side is wide but low:
+/// there it keeps the whole width.
+pub const SHEET_MOST: f32 = 580.0
+priv const PHONE_LOW: f32 = 480.0
+
 priv const FILL: Style = Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0 }
 
 /// Pages on top of each other. They are ordinary views, so they look and move the same on both phones.
@@ -35,6 +40,7 @@ pub fn View.stack<Msg>(mut v: View<Msg>, key: str, body: |mut View<Msg>| -> ()) 
 pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<Msg>| -> ()) {
     let android = v.env.platform is .Android
     let sheet = s.presentation is .Sheet
+    let beside = if sheet && v.env.height > PHONE_LOW && v.env.width > SHEET_MOST { (v.env.width - SHEET_MOST) / 2.0 } else { 0.0 }
     let fill = if s.background.argb != 0 { s.background } else if sheet && v.env.dark { rgb(0x1C1C1E) } else { v.paper() }
     let id = v.id(key)
     // The first page is there from the beginning. The others arrive: from the side, or from below.
@@ -50,10 +56,10 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
     let bar = if s.header && !sheet { v.env.top + (if android { 56.0 } else { 44.0 }) + (if s.large_title { 52.0 } else { 0.0 }) } else { 0.0 }
     if sheet {
         let high = v.env.height * (if s.half { 0.5 } else { 0.93 })
-        // The dark part above the sheet closes it.
-        v.space("~shade", Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: v.env.height - high })
+        // The dark part around the sheet closes it.
+        v.space("~shade", Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: if beside > 0.0 { v.env.height } else { v.env.height - high } })
         let _ = v.wrap("~page", V_VIEW, Style {
-            position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: high, background: fill, radius: 28.0, overflow: .Hidden
+            position: .Absolute, left: beside, right: beside, bottom: 0.0, height: high, background: fill, radius: 28.0, overflow: .Hidden
             move_y: away * high, padding_top: 24.0
         })
     } else {
@@ -61,14 +67,18 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
     }
     let outer = std.mem.replace(mut v.parts, Parts {})
     let outer_bar = v.bar
+    // What is in a narrow sheet sees the width it has.
+    let whole = v.env
+    if beside > 0.0 { v.env = Env { width: SHEET_MOST, left: 0.0, right: 0.0, ..whole } }
     if !v.skips() { body(mut v) }
+    v.env = whole
     let parts = std.mem.replace(mut v.parts, move outer)
     let icons = v.bar
     v.bar = outer_bar
     v.top_bar = .Some(icons)
     if sheet {
         let gray = if v.env.dark { WHITE.fade(0.35) } else { BLACK.fade(0.25) }
-        v.space("~grabber", Style { position: .Absolute, top: 10.0, left: v.env.width / 2.0 - 16.0, width: 32.0, height: 4.0, radius: 2.0, background: gray })
+        v.space("~grabber", Style { position: .Absolute, top: 10.0, left: v.env.width / 2.0 - beside - 16.0, width: 32.0, height: 4.0, radius: 2.0, background: gray })
     }
     v.close()
     let back = v.tree.nodes[i.to_u64()].signal

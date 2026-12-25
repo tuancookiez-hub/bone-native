@@ -1,0 +1,198 @@
+/// Waking up on the iPhone and the iPad: a screen that stays on and gets dark, the alarm that an add-on of the app sets, and news
+/// from outside the app. Apple offers its alarms to Swift only, so the alarm itself is in the app's class `BoneAddon`.
+namespace bone
+
+/// The app is about to leave the screen, or something lies above it.
+pub const AT_REST: u32 = 71
+pub const AT_WORDS: u32 = 72
+
+/// So many seconds before and after its time a silence counts as made by our own alarm.
+priv const EARLY: f64 = 10.0
+priv const LATE: f64 = 90.0
+
+pub struct Shine {
+    awake: bool = false
+    /// How bright the app wants it, and how bright the person had it. Below 0: nothing to do.
+    want: f64 = -1.0
+    old: f64 = -1.0
+    away: bool = false
+}
+
+/// Whether our own alarm is why the sound is off: it rang after the sound was cut, or cut it. All three in seconds, `due` 0 for no alarm.
+/// A call or a foreign alarm that began later than ours is not.
+pub fn alarm_was_ours(due: f64, cut: f64, now: f64) -> bool { due > 0.0 && cut <= due + LATE && now >= due - EARLY }
+
+/// The hour, the minute and the title, when they make sense.
+pub fn read_alarm(args: str) -> Option<(i64, i64, str)> {
+    let n = list_numbers(args)
+    let t = list_words(args)
+    // Numbers in the title come after these two.
+    if n.len() < 2 || t.len() != 1 || n[0] < 0.0 || n[0] > 23.0 || n[1] < 0.0 || n[1] > 59.0 { return .None }
+    .Some((n[0].to_i64(), n[1].to_i64(), t[0].clone()))
+}
+
+priv fn app() -> Obj needs { Kit } { Kit.phone(Kit.class(c"UIApplication")) }
+
+pub fn Host.screen_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> bool needs { Kit } {
+    let n = list_numbers(args)
+    if n.len() != 1 { return false }
+    if method == "awake" {
+        h.shine.awake = n[0] == 1.0
+        Kit.set_awake(app(), h.shine.awake)
+        return true
+    }
+    if method != "dim" { return false }
+    h.shine.want = n[0]
+    h.shine_now()
+    true
+}
+
+/// The brightness belongs to the whole phone, so the person gets it back whenever the app is not in front.
+priv fn Host.shine_now<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    let window = Kit.window(Obj { raw: h.root })
+    let screen = if window == 0 { 0 } else { Kit.screen(Obj { raw: window }) }
+    if screen == 0 { return }
+    let o = Obj { raw: screen }
+    if h.shine.want >= 0.0 && !h.shine.away {
+        if h.shine.old < 0.0 { h.shine.old = Kit.brightness(o) }
+        Kit.set_brightness(o, h.shine.want)
+    } else if h.shine.old >= 0.0 {
+        Kit.set_brightness(o, h.shine.old)
+        h.shine.old = -1.0
+    }
+}
+
+/// Before the app leaves, because afterwards iOS no longer listens.
+pub fn Host.shine_rest<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    h.shine.away = true
+    h.shine_now()
+}
+
+pub fn Host.shine_again<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    h.shine.away = false
+    if h.shine.awake { Kit.set_awake(app(), true) }
+    h.shine_now()
+}
+
+pub fn Host.shine_sleep<S, Msg>(h: Host<S, Msg>) needs { Kit } { if h.shine.awake { Kit.set_awake(app(), false) } }
+
+/// Passes a call on to the part of the app that is not Blood. False without one, or when it does not know the module.
+pub fn addon_call(module: str, method: str, args: str) -> bool needs { Kit } {
+    let extra = Kit.class_if(c"BoneAddon")
+    extra != 0 && Kit.addon(Obj { raw: extra }, words(module), words(method), words(args))
+}
+
+pub fn Host.alarm_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> bool needs { Kit } {
+    if method == "set" {
+        let due = match read_alarm(args) {
+            .Some((hour, minute, _)) => next_time(hour, minute)
+            .None => 0.0
+        }
+        if due == 0.0 {
+            h.reply_news("alarm failed")
+            return false
+        }
+        h.expect_alarm(due)
+    }
+    if addon_call("alarm", method, args) { return true }
+    h.expect_alarm(0.0)
+    h.reply_news("alarm missing")
+    false
+}
+
+/// When the clock next shows this, also over a change to summer time. 0 when iOS knows no such time.
+priv fn next_time(hour: i64, minute: i64) -> f64 needs { Kit } {
+    let d = Kit.next_date(Kit.calendar(Kit.class(c"NSCalendar")), Kit.date(Kit.class(c"NSDate")), hour, minute, 0, 1024)
+    if d == 0 { 0.0 } else { Kit.moment(Obj { raw: d }) }
+}
+
+/// Keeps the time of the alarm, also for the next start of the app. 0 is none.
+pub fn Host.expect_alarm<S, Msg>(mut h: Host<S, Msg>, due: f64) needs { Kit } {
+    if h.night.due_alarm == due { return }
+    h.night.due_alarm = due
+    Kit.save(Kit.defaults(Kit.class(c"NSUserDefaults")), words("[${due.round().to_i64()}]"), words("bone.alarm"))
+}
+
+priv fn Host.reply_news<S, Msg>(mut h: Host<S, Msg>, text: str) {
+    h.replies.word(EV_NEWS)
+    h.replies.str(text)
+}
+
+/// The app is there and hears news. An add-on has nothing of its own that runs at the start, so it is called first.
+pub fn Host.ready<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    let saved = Kit.load(Kit.defaults(Kit.class(c"NSUserDefaults")), words("bone.alarm"))
+    if saved != 0 {
+        let n = list_numbers(Kit.utf8(Obj { raw: saved }) ?? "")
+        if n.len() == 1 && h.night.due_alarm == 0.0 { h.night.due_alarm = n[0] }
+    }
+    let _ = addon_call("app", "ready", "[]")
+    Kit.post(Kit.center(Kit.class(c"NSNotificationCenter")), words("BoneReady"), 0)
+}
+
+/// A text from outside. When our alarm rings, the sound ends for good: whoever is awake now does not want it back.
+pub fn Host.outside_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, std.Unsafe } {
+    if text == "alarm rings" { h.alarm_rang(mut w) }
+    if text == "alarm stopped" { h.night.cut = false }
+    if text == "alarm rings" || text == "alarm stopped" || text == "alarm off" || text == "alarm denied" || text == "alarm missing" || text == "alarm failed" { h.expect_alarm(0.0) }
+    w.word(EV_NEWS)
+    w.str(text)
+}
+
+/// On any thread: the text goes to the main one, in the order it came.
+pub fn heard_news(root: u64, note: u64) needs { Kit } {
+    let text = Kit.about(Obj { raw: note })
+    if text != 0 && Kit.is_a(Obj { raw: text }, Kit.class(c"NSString")) { again_later(root, c"boneNews:", text) }
+}
+
+/// News that must not be lost: it comes back when the app was busy.
+pub fn again_later(root: u64, name: std.ffi.CStr, what: u64) needs { Kit } { Kit.on_main(Obj { raw: root }, Kit.sel(name), Obj { raw: what }, false) }
+
+pub fn listen_wake(root: u64) needs { Kit } {
+    let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+    Kit.listen(from, Obj { raw: root }, Kit.sel(c"boneWords:"), words("BoneNews"), 0)
+    Kit.listen(from, Obj { raw: root }, Kit.sel(c"boneRest:"), words("UIApplicationWillResignActiveNotification"), 0)
+    Kit.listen(from, Obj { raw: root }, Kit.sel(c"boneRest:"), words("UIApplicationWillTerminateNotification"), 0)
+}
+
+/// An iPad shows the share sheet beside something and ends the app when it does not know beside what: here the button that was
+/// pressed, or the middle of the page.
+pub fn Host.point_at<S, Msg>(h: Host<S, Msg>, sheet: Obj) needs { Kit } {
+    let root = Obj { raw: h.root }
+    let bubble = if is_pad(root) { Kit.popover(sheet) } else { 0 }
+    if bubble == 0 { return }
+    let b = Obj { raw: bubble }
+    let from = h.pressed_view()
+    if from != 0 {
+        Kit.set_source(b, Obj { raw: from })
+        Kit.set_source_rect(b, Kit.bounds(Obj { raw: from }))
+    } else {
+        let r = Kit.bounds(root)
+        Kit.set_source(b, root)
+        Kit.set_source_rect(b, Four { a: r.c / 2.0, b: r.d / 2.0, c: 1.0, d: 1.0 })
+        Kit.set_arrows(b, 0)
+    }
+}
+
+/// The view that was touched last, or what can be pressed around it. 0 when it is gone.
+priv fn Host.pressed_view<S, Msg>(h: Host<S, Msg>) -> u64 {
+    if h.hand.to_u64() >= h.nodes.len() { return 0 }
+    let at = h.nodes[h.hand.to_u64()]
+    while at != NONE && h.app.view.tree.nodes[at.to_u64()].flags & F_PRESS == 0 { at = h.app.view.tree.nodes[at.to_u64()].parent }
+    if at == NONE { 0 } else { h.pieces[h.app.view.tree.nodes[at.to_u64()].slot.to_u64()].obj }
+}
+
+pub fn is_pad(root: Obj) -> bool needs { Kit } { Kit.idiom(Kit.traits(root)) == 1 }
+
+/// What the phone keeps for itself at each edge. In a small window an iPad also draws its three round buttons in a corner of ours.
+pub fn safe_edges(root: Obj) -> Four needs { Kit } {
+    let regions = Kit.class_if(c"UIViewLayoutRegion")
+    if regions == 0 || !is_pad(root) { return Kit.insets(root) }
+    Kit.insets_for(root, Kit.safe_region(Obj { raw: regions }, 2))
+}
+
+/// How much of the page the keyboard covers. Its place is told for the whole screen, and on an iPad the app may have only a part of
+/// that. A keyboard that floats covers nothing for good.
+pub fn keyboard_part(page: Four, keys: Four) -> f32 {
+    if keys.c <= 0.0 || keys.d <= 0.0 || keys.b + keys.d < page.d - 1.0 { return 0.0 }
+    std.num.max(page.d - keys.b, 0.0).to_f32()
+}

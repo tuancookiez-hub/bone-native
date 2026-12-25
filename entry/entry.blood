@@ -35,6 +35,9 @@ extern service Calls {
     @c_symbol("bone_hear") fn on_hear() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_remote") fn on_remote() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
     @c_symbol("bone_night") fn on_night() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_words") fn on_words() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_news") fn on_news() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_rest") fn on_rest() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
 }
 
@@ -44,13 +47,17 @@ struct Maker { sound: app.Sound }
 
 /// UIKit may call back while the app is still busy with the last call. Those are dropped: nothing is lost, because every one of
 /// them only says that something can be read.
-fn tell(this: u64, what: u32, a: u64, b: u64) needs { bone.Kit, std.Unsafe } {
+fn tell(this: u64, what: u32, a: u64, b: u64) needs { bone.Kit, std.Unsafe } { let _ = reach(this, what, a, b) }
+
+/// The same, and whether the app heard it. What only comes once has to be told again when it did not.
+fn reach(this: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, std.Unsafe } {
     let page = bone.page_of(this)
-    if page == 0 { return }
+    if page == 0 { return true }
     let box = bone.owner(page)
-    let .Some(it) = std.hot.try_box_take<App>(box) else { return }
+    let .Some(it) = std.hot.try_box_take<App>(box) else { return false }
     it.host.event(what, a, b, app.draw, app.on)
     std.hot.box_put<App>(box, move it)
+    true
 }
 
 @c_fn("bone_scene")
@@ -64,6 +71,7 @@ pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
         bone.open_window(scene, root)
         bone.listen_keys(root)
         bone.listen_life(root)
+        bone.listen_wake(root)
     }
 }
 
@@ -182,7 +190,22 @@ pub fn hear_remote(this: u64, cmd: u64, event: u64) -> u64 {
 
 /// Both of them again, on the main thread.
 @c_fn("bone_night")
-pub fn hear_night(this: u64, cmd: u64, what: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_NIGHT, what, 0) } }
+pub fn hear_night(this: u64, cmd: u64, what: u64) {
+    provide { bone.Kit, std.Unsafe } { if !reach(this, bone.AT_NIGHT, what, 0) { bone.again_later(this, c"boneNight:", what) } }
+}
+
+/// A text for the app from its add-on, on any thread.
+@c_fn("bone_words")
+pub fn hear_words(this: u64, cmd: u64, note: u64) { provide { bone.Kit, std.Unsafe } { bone.heard_news(this, note) } }
+
+/// The same text, on the main thread.
+@c_fn("bone_news")
+pub fn hear_news(this: u64, cmd: u64, text: u64) {
+    provide { bone.Kit, std.Unsafe } { if !reach(this, bone.AT_WORDS, text, 0) { bone.again_later(this, c"boneNews:", text) } }
+}
+
+@c_fn("bone_rest")
+pub fn hear_rest(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_REST, 0, 0) } }
 
 /// The audio thread. It never waits: it takes no lock that the screen could hold and asks for no memory.
 @c_fn("bone_sound")
@@ -210,6 +233,7 @@ pub fn run(argc: i32, argv: u64) -> i32 {
             bone.Method { name: c"touchesCancelled:withEvent:", call: Calls.cancel().raw(), types: c"v@:@@" }
         ], [
             bone.Method { name: c"layoutSubviews", call: Calls.layout().raw(), types: c"v@:" }
+            bone.Method { name: c"safeAreaInsetsDidChange", call: Calls.layout().raw(), types: c"v@:" }
             bone.Method { name: c"traitCollectionDidChange:", call: Calls.look().raw(), types: c"v@:@" }
             bone.Method { name: c"boneSlide:", call: Calls.slide().raw(), types: c"v@:@" }
             bone.Method { name: c"boneFlip:", call: Calls.flip().raw(), types: c"v@:@" }
@@ -234,6 +258,9 @@ pub fn run(argc: i32, argv: u64) -> i32 {
             bone.Method { name: c"boneSleep:", call: Calls.on_sleep().raw(), types: c"v@:@" }
             bone.Method { name: c"boneHear:", call: Calls.on_hear().raw(), types: c"v@:@" }
             bone.Method { name: c"boneRemote:", call: Calls.on_remote().raw(), types: c"q@:@" }
+            bone.Method { name: c"boneWords:", call: Calls.on_words().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneNews:", call: Calls.on_news().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneRest:", call: Calls.on_rest().raw(), types: c"v@:@" }
             bone.Method { name: c"boneNight:", call: Calls.on_night().raw(), types: c"v@:@" }
             bone.Method { name: c"accessibilityPerformEscape", call: Calls.on_escape().raw(), types: c"B@:" }
         ], bone.Method { name: c"accessibilityActivate", call: Calls.on_press().raw(), types: c"B@:" })

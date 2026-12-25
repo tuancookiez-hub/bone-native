@@ -31,6 +31,9 @@ pub struct Night {
     /// The sound was cut off and comes back by itself.
     cut: bool = false
     tries: u32 = 0
+    /// When the sound was cut off, and when the alarm of this app is due, in seconds since 2001. 0 for no alarm.
+    cut_at: f64 = 0.0
+    due_alarm: f64 = 0.0
     /// When to look next whether the timer ended.
     due: f64 = 0.0
 }
@@ -204,7 +207,9 @@ pub fn Host.night_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32) -> b
     if h.end_night() && (what == CUT || what == LOST || what == RESET || what == PAUSE || what == TOGGLE) { return h.tell_sound(mut w, was) }
     if what == CUT && h.sound.playing {
         h.sound_halt()
-        h.night.cut = true
+        h.night.cut_at = Kit.unix()
+        // Our own alarm ends the night. Its news may come later, or never when iOS puts the app to sleep, so its time decides too.
+        h.night.cut = !h.alarm_over()
         // An alarm is short. Until iOS says that the speaker is free the app should not be put to sleep.
         h.begin_stay()
     } else if what == LOST {
@@ -218,6 +223,7 @@ pub fn Host.night_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32) -> b
         h.sound.close()
         if h.sound.playing {
             h.sound_halt()
+            h.night.cut_at = Kit.unix()
             h.night.cut = true
             h.come_back()
         }
@@ -229,9 +235,30 @@ pub fn Host.night_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32) -> b
     h.tell_sound(mut w, was)
 }
 
-/// After a call or an alarm. When the phone refuses, it tries for half a minute, and again when the app is opened.
+/// Whether our own alarm rang since the sound was cut off. It counts once.
+priv fn Host.alarm_over<S, Msg>(mut h: Host<S, Msg>) -> bool needs { Kit } {
+    if !alarm_was_ours(h.night.due_alarm, h.night.cut_at, Kit.unix()) { return false }
+    h.expect_alarm(0.0)
+    true
+}
+
+/// The add-on says that our alarm rings.
+pub fn Host.alarm_rang<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, std.Unsafe } {
+    let was = h.sound.playing
+    if was { h.sound_off() }
+    h.night.cut = false
+    let _ = h.tell_sound(mut w, was)
+}
+
+/// After a call or a foreign alarm. When the phone refuses, it tries for half a minute, and again when the app is opened.
 priv fn Host.come_back<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     if !h.night.cut { return }
+    if h.alarm_over() {
+        // It rang while something else had the speaker.
+        h.night.cut = false
+        if h.jobs == 0 { h.end_stay() }
+        return
+    }
     if h.sound_on(SOFTLY) {
         if h.jobs == 0 { h.end_stay() }
         return
@@ -247,6 +274,7 @@ pub fn Host.wake_sound<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) -> bool needs {
     if was && !mute() {
         if !h.take_speaker() || h.sound.unit == 0 || Kit.start(h.sound.unit) != 0 {
             h.sound_halt()
+            h.night.cut_at = Kit.unix()
             h.night.cut = true
         }
         h.watch()
