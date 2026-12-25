@@ -32,6 +32,9 @@ extern service Calls {
     @c_symbol("bone_press") fn on_press() -> std.ffi.CFn<fn(u64, u64) -> u64>;
     @c_symbol("bone_escape") fn on_escape() -> std.ffi.CFn<fn(u64, u64) -> u64>;
     @c_symbol("bone_expire") fn on_expire() -> std.ffi.CFn<fn(u64) -> ()>;
+    @c_symbol("bone_hear") fn on_hear() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_remote") fn on_remote() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
+    @c_symbol("bone_night") fn on_night() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
 }
 
@@ -166,6 +169,21 @@ pub fn on_work(this: u64, cmd: u64, note: u64) { provide { bone.Kit, std.Unsafe 
 @c_fn("bone_answer")
 pub fn on_answer(block: u64, action: u64) { provide { bone.Kit, std.Unsafe } { bone.answered(block) } }
 
+/// A call, headphones pulled out, and other news of the sound, on any thread.
+@c_fn("bone_hear")
+pub fn hear_sound(this: u64, cmd: u64, note: u64) { provide { bone.Kit, std.Unsafe } { bone.heard_sound(this, note) } }
+
+/// A button of the lock screen or a headset. 0 tells iOS that it worked.
+@c_fn("bone_remote")
+pub fn hear_remote(this: u64, cmd: u64, event: u64) -> u64 {
+    provide { bone.Kit, std.Unsafe } { bone.heard_button(this, event) }
+    0
+}
+
+/// Both of them again, on the main thread.
+@c_fn("bone_night")
+pub fn hear_night(this: u64, cmd: u64, what: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_NIGHT, what, 0) } }
+
 /// The audio thread. It never waits: it takes no lock that the screen could hold and asks for no memory.
 @c_fn("bone_sound")
 pub fn on_sound(shared: u64, flags: u64, time: u64, bus: u32, frames: u32, buffers: u64) -> i32 {
@@ -214,6 +232,9 @@ pub fn run(argc: i32, argv: u64) -> i32 {
             bone.Method { name: c"boneEdge:", call: Calls.on_edge().raw(), types: c"v@:@" }
             bone.Method { name: c"boneResume:", call: Calls.on_resume().raw(), types: c"v@:@" }
             bone.Method { name: c"boneSleep:", call: Calls.on_sleep().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneHear:", call: Calls.on_hear().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneRemote:", call: Calls.on_remote().raw(), types: c"q@:@" }
+            bone.Method { name: c"boneNight:", call: Calls.on_night().raw(), types: c"v@:@" }
             bone.Method { name: c"accessibilityPerformEscape", call: Calls.on_escape().raw(), types: c"B@:" }
         ], bone.Method { name: c"accessibilityActivate", call: Calls.on_press().raw(), types: c"B@:" })
     }

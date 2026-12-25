@@ -29,18 +29,25 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
         w.word(EV_BACK)
     } else if what == AT_RESUME {
         h.end_stay()
-        h.sound.wake()
+        let _ = h.wake_sound(mut w)
         // The time went on, and the settings may be others.
         w.word(EV_REDRAW)
     } else if what == AT_SLEEP {
         // iOS stops an app a moment after it leaves the screen. Requests on their way may finish first.
-        if h.jobs > 0 && h.stay == 0 { h.stay = Kit.stay(Kit.phone(Kit.class(c"UIApplication")), h.expire_block()) }
+        if h.jobs > 0 { h.begin_stay() }
         return false
+    } else if what == AT_NIGHT {
+        return h.night_news(mut w, Kit.number_of(Obj { raw: a }))
     } else {
         if what == AT_EXPIRE { h.end_stay() }
         return false
     }
     true
+}
+
+/// Asks iOS for a little more time before it puts the app to sleep.
+pub fn Host.begin_stay<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if h.stay == 0 { h.stay = Kit.stay(Kit.phone(Kit.class(c"UIApplication")), h.expire_block()) }
 }
 
 pub fn Host.end_stay<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
@@ -53,7 +60,7 @@ pub fn Host.end_stay<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
 /// A piece of work came back.
 pub fn Host.job_ended<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
     if h.jobs > 0 { h.jobs -= 1 }
-    if h.jobs == 0 { h.end_stay() }
+    if h.jobs == 0 && !h.night.cut { h.end_stay() }
 }
 
 /// A block, as in `answer_block`. iOS calls it when it will not wait any longer. One is enough for the whole life of the app.
@@ -69,13 +76,6 @@ priv fn Host.expire_block<S, Msg>(mut h: Host<S, Msg>) -> u64 needs { Kit, std.U
 
 /// The page that a block of ours belongs to.
 pub fn block_page(block: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(block + 32).read() }
-
-/// After a call or another app took the speaker.
-pub fn Sounder.wake(s: Sounder) needs { Kit } {
-    if !s.playing || s.unit == 0 { return }
-    let _ = Kit.set_active(Kit.shared_instance(Kit.class(c"AVAudioSession")), true, 0)
-    let _ = Kit.start(s.unit)
-}
 
 pub fn listen_life(root: u64) needs { Kit } {
     let from = Kit.center(Kit.class(c"NSNotificationCenter"))

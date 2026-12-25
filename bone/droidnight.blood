@@ -7,8 +7,8 @@
 /// Everything here runs on the main thread, except `broken`.
 namespace bone
 
-/// News for the sound. `AT_NIGHT` comes from the service, `AT_PLAY` and `AT_PAUSE` from buttons outside the app.
-pub const AT_NIGHT: u32 = 30
+/// News for the sound. `AT_SERVICE` comes from the service, `AT_PLAY` and `AT_PAUSE` from buttons outside the app.
+pub const AT_SERVICE: u32 = 30
 pub const AT_PLAY: u32 = 31
 pub const AT_PAUSE: u32 = 32
 pub const AT_NEWS: u32 = 33
@@ -19,7 +19,7 @@ pub const AT_BROKEN: u32 = 36
 /// What the app is told: nothing, or whether it plays.
 priv const SILENT: u32 = 2
 
-pub struct Night {
+pub struct DroidNight {
     /// The app as Android knows it, which outlives the page.
     ctx: u64 = 0
     session: u64 = 0
@@ -106,8 +106,8 @@ priv const MAY: Java = Java { at: 662, on: c"android/content/Context", name: c"c
 priv const MAY_I: Java = Java { at: 663, on: c"android/app/Activity", name: c"requestPermissions", sig: c"([Ljava/lang/String;I)V" }
 
 priv const BECOMES_NOISY: str = "android.media.AUDIO_BECOMING_NOISY"
-priv const PLAY: str = "bone.play"
-priv const PAUSE: str = "bone.pause"
+priv const NEWS_PLAY: str = "bone.play"
+priv const NEWS_PAUSE: str = "bone.pause"
 priv const NOTICE: i32 = 1
 
 /// What the app asks for: `Cmds.play` and its sisters.
@@ -153,7 +153,7 @@ pub fn DroidHost.night_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args:
 /// News from the phone. Returns what the app must hear: 1 it plays now, 0 it is quiet now, or `SILENT`.
 pub fn DroidHost.night_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about: u64, args: u64) -> u32 needs { Audio, Vm, std.Unsafe } {
     let d = h.d
-    if what == AT_NIGHT {
+    if what == AT_SERVICE {
         h.night.asked = false
         d.let_go(h.night.service)
         h.night.service = d.hold(args)
@@ -179,7 +179,7 @@ pub fn DroidHost.night_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about:
     if what == AT_PAUSE { return h.night_stop() }
     if what == AT_NEWS {
         let action = d.str(d.obj(args, INTENT_WHAT, [0]))
-        if action == PLAY { return if h.night_play(0.0) { 1 } else { 0 } }
+        if action == NEWS_PLAY { return if h.night_play(0.0) { 1 } else { 0 } }
         // Without the headphones it would wake the whole room, also after a call.
         return h.night_stop()
     }
@@ -333,7 +333,7 @@ priv fn DroidHost.night_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.U
     let _ = d.obj(ask, ASK_HEARS, [d.listener(c"android/media/AudioManager$$OnAudioFocusChangeListener", AT_HUSH, 0), d.get(D_HANDLER)])
     h.night.ask = d.hold(d.obj(ask, ASK_DONE, [0]))
     let filter = d.make(NEW_FILTER, [0])
-    for action in [BECOMES_NOISY, PLAY, PAUSE] { d.run(filter, FILTER_ADD, [d.words(action)]) }
+    for action in [BECOMES_NOISY, NEWS_PLAY, NEWS_PAUSE] { d.run(filter, FILTER_ADD, [d.words(action)]) }
     // 4: not for other apps.
     let _ = d.obj(ctx, HEAR_NEWS, [d.ear(d.get(D_NEWS), AT_NEWS, 0), filter, ji(if d.get(D_SDK) >= 33 { 4 } else { 0 })])
 }
@@ -382,7 +382,7 @@ priv fn DroidHost.notice<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Un
     let _ = d.obj(n, NOTICE_SEEN, [ji(1)])
     let _ = d.obj(n, NOTICE_TIME, [0])
     let _ = d.obj(n, NOTICE_STAYS, [jb(plays)])
-    let press = d.obj(d.make(NEW_INTENT, [d.words(if plays { PAUSE } else { PLAY })]), INTENT_IN, [d.obj(h.night.ctx, PACKAGE, [0])])
+    let press = d.obj(d.make(NEW_INTENT, [d.words(if plays { NEWS_PAUSE } else { NEWS_PLAY })]), INTENT_IN, [d.obj(h.night.ctx, PACKAGE, [0])])
     let _ = d.obj(n, NOTICE_BUTTON, [
         ji(if plays { 0x0108_0023 } else { 0x0108_0024 }), d.words(if plays { "Pause" } else { "Play" }), d.still(PENDING_NEWS, [h.night.ctx, 0, press, ji(0x0C00_0000)])
     ])

@@ -1,0 +1,351 @@
+/// Sound that lasts the whole night on the iPhone: calls and alarms, headphones, the lock screen, and the end of the timer.
+/// iOS reports some of this on threads of its own, so `heard_sound` and `heard_button` only pass a number on to the main thread.
+namespace bone
+
+pub const AT_NIGHT: u32 = 70
+
+/// The timer that tries again when the phone did not give the speaker back yet.
+pub const AGAIN: u32 = 0xFFFF_FFF2
+priv const TRIES: u32 = 20
+/// How long the sound takes to come back after a call or an alarm, so that nobody starts up.
+priv const SOFTLY: f32 = 4.0
+
+/// Another sound took the speaker.
+priv const CUT: u32 = 1
+/// The headphones are gone.
+priv const LOST: u32 = 2
+/// The speaker is free again.
+priv const BACK: u32 = 3
+/// The sound system of the phone started anew. Everything made with it is dead.
+priv const RESET: u32 = 4
+priv const PLAY: u32 = 5
+priv const PAUSE: u32 = 6
+priv const TOGGLE: u32 = 7
+
+pub struct Night {
+    title: str = ""
+    line: str = ""
+    beside: bool = false
+    /// Whether iOS knows whom to tell.
+    wired: bool = false
+    /// The sound was cut off and comes back by itself.
+    cut: bool = false
+    tries: u32 = 0
+    /// When to look next whether the timer ended.
+    due: f64 = 0.0
+}
+
+/// A name that iOS keeps as a constant, or 0 when this version does not have it.
+priv fn constant(name: std.ffi.CStr) -> u64 needs { Kit, std.Unsafe } {
+    let at = Kit.symbol(-2, name)
+    if at == 0 { 0 } else { std.ffi.MutPtr.from_raw<u64>(at).read() }
+}
+
+priv fn session() -> Obj needs { Kit } { Kit.shared_instance(Kit.class(c"AVAudioSession")) }
+
+/// Cloud Macs have no speaker, and iOS waits for one forever. With `BONE_MUTE=1` all but the sound itself goes on.
+priv fn mute() -> bool needs { Kit } { Kit.setting(c"BONE_MUTE") != 0 }
+
+/// What the app asks of its sound by name.
+pub fn Host.sound_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> bool needs { Kit, std.Unsafe } {
+    if h.sound.shared == 0 { return false }
+    if method == "knob" { return h.sound.knob(list_numbers(args)) }
+    if method == "play" {
+        let ok = h.sound_on(0.0)
+        if !ok {
+            // Such as during a call. The app thinks it plays, so it must hear.
+            h.replies.word(EV_SOUND)
+            h.replies.word(0)
+        }
+        return ok
+    }
+    if method == "pause" {
+        h.sound_off()
+        return true
+    }
+    if method == "end" {
+        let ok = h.sound.end(list_numbers(args))
+        h.watch()
+        return ok
+    }
+    if method == "info" {
+        let t = list_words(args)
+        if t.len() != 2 { return false }
+        h.night.title = t[0].clone()
+        h.night.line = t[1].clone()
+        h.show_sound()
+        return true
+    }
+    if method != "beside" { return false }
+    let on = list_numbers(args) == [1.0]
+    if on == h.night.beside { return true }
+    h.night.beside = on
+    !h.sound.playing || h.take_speaker()
+}
+
+/// Plays, and takes `seconds` to be as loud as it should, or the usual third of one. False when the phone refuses.
+priv fn Host.sound_on<S, Msg>(mut h: Host<S, Msg>, seconds: f32) -> bool needs { Kit, std.Unsafe } {
+    h.wire()
+    h.sound.fresh()
+    if !h.take_speaker() || !h.sound.start(seconds) {
+        h.sound.want(0.0)
+        h.sound.playing = false
+        h.show_sound()
+        return false
+    }
+    h.sound.playing = true
+    h.night.cut = false
+    h.night.tries = 0
+    h.show_sound()
+    h.watch()
+    true
+}
+
+/// Fades out. `QUIET` stops the unit a moment later. The phone keeps the app on its lock screen.
+priv fn Host.sound_off<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    h.sound.playing = false
+    h.night.cut = false
+    h.sound.want(0.0)
+    h.show_sound()
+    h.later(QUIET, 500.0)
+}
+
+/// Silent at once.
+priv fn Host.sound_halt<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    h.sound.playing = false
+    if h.sound.unit != 0 { let _ = Kit.stop(h.sound.unit) }
+    h.sound.hush()
+    h.show_sound()
+}
+
+/// "Playback" goes on when the phone is locked or set to silent. 1 lets the sound of other apps go on too.
+priv fn Host.take_speaker<S, Msg>(h: Host<S, Msg>) -> bool needs { Kit } {
+    if mute() { return true }
+    let _ = Kit.set_category(session(), words("AVAudioSessionCategoryPlayback"), if h.night.beside { 1 } else { 0 }, 0)
+    Kit.set_active(session(), true, 0)
+}
+
+priv fn Sounder.start(mut s: Sounder, seconds: f32) -> bool needs { Kit, std.Unsafe } {
+    if mute() { return true }
+    if s.unit == 0 && !s.open() { return false }
+    s.want_in(1.0, seconds)
+    if Kit.start(s.unit) == 0 { return true }
+    // The unit may be from before the sound system started anew.
+    s.close()
+    s.open() && Kit.start(s.unit) == 0
+}
+
+priv fn Sounder.close(mut s: Sounder) needs { Kit } {
+    if s.unit != 0 { let _ = Kit.end_part(s.unit) }
+    s.unit = 0
+}
+
+priv fn Sounder.open(mut s: Sounder) -> bool needs { Kit } {
+    // "auou", "rioc", "appl": the phone's own output.
+    let part = Kit.find_part(0, AudioPart { kind: 0x6175_6F75, sub: 0x7269_6F63, maker: 0x6170_706C, flags: 0, mask: 0 })
+    let unit: u64 = 0
+    if part == 0 || Kit.open_part(part, mut unit) != 0 { return false }
+    s.unit = unit
+    // 48,000 times a second, left and right as 32-bit floats.
+    let format = AudioFormat {
+        rate: RATE, id: 0x6C70_636D, flags: 9, packet_bytes: 8, packet_frames: 1
+        frame_bytes: 8, channels: 2, bits: 32, reserved: 0
+    }
+    // The last one: 4096 frames at once, which iOS asks for while the phone is locked.
+    let ok = Kit.set_format(unit, 8, 1, 0, format, 40) == 0 && Kit.set_call(unit, 23, 1, 0, AudioCall { call: s.call, context: s.shared }, 16) == 0
+        && Kit.set_most_frames(unit, 14, 0, 0, [4096u32], 4) == 0 && Kit.ready(unit) == 0
+    if !ok { s.close() }
+    ok
+}
+
+/// Looks again when the timer should have ended, but at least once a minute. The audio thread counts and falls silent by itself.
+priv fn Host.watch<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    let left = h.sound.left()
+    if !h.sound.playing || left < 0.0 { return }
+    let wait = std.num.min(left + 0.05, 60.0)
+    h.night.due = Kit.seconds() + wait
+    h.later(WATCH, (wait * 1000.0).to_f32())
+}
+
+/// One of the three timers of the sound. True when the app must hear of it.
+pub fn Host.night_timer<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, token: u32) -> bool needs { Kit, std.Unsafe } {
+    let was = h.sound.playing
+    if token == QUIET {
+        if !was && h.sound.unit != 0 { let _ = Kit.stop(h.sound.unit) }
+    } else if token == AGAIN {
+        h.come_back()
+    } else if !h.end_night() && Kit.seconds() > h.night.due - 0.02 {
+        // An older timer does not look again, or there would be more and more of them.
+        h.watch()
+    }
+    h.tell_sound(mut w, was)
+}
+
+/// After the end of the timer nothing of the sound runs any more, and the speaker is free for others.
+priv fn Host.end_night<S, Msg>(mut h: Host<S, Msg>) -> bool needs { Kit, std.Unsafe } {
+    if !h.sound.playing || !h.sound.over() { return false }
+    h.night.cut = false
+    h.sound_halt()
+    if !mute() { let _ = Kit.leave_speaker(session(), false, 1, 0) }
+    true
+}
+
+priv fn Host.tell_sound<S, Msg>(h: Host<S, Msg>, mut w: Wire, was: bool) -> bool {
+    if was == h.sound.playing { return false }
+    w.word(EV_SOUND)
+    w.word(if was { 0 } else { 1 })
+    true
+}
+
+/// News from `heard_sound` and `heard_button`, on the main thread. True when the app must hear of it.
+pub fn Host.night_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32) -> bool needs { Kit, std.Unsafe } {
+    // The timer may have ended a moment ago.
+    let was = h.sound.playing
+    if h.end_night() && (what == CUT || what == LOST || what == RESET || what == PAUSE || what == TOGGLE) { return h.tell_sound(mut w, was) }
+    if what == CUT && h.sound.playing {
+        h.sound_halt()
+        h.night.cut = true
+        // An alarm is short. Until iOS says that the speaker is free the app should not be put to sleep.
+        h.begin_stay()
+    } else if what == LOST {
+        // Also after a call: it would come out of the speaker and wake the room.
+        h.night.cut = false
+        if h.sound.playing { h.sound_halt() }
+    } else if what == BACK {
+        h.night.tries = 0
+        h.come_back()
+    } else if what == RESET {
+        h.sound.close()
+        if h.sound.playing {
+            h.sound_halt()
+            h.night.cut = true
+            h.come_back()
+        }
+    } else if what == PLAY || what == TOGGLE && !h.sound.playing {
+        if !h.sound.playing { let _ = h.sound_on(0.0) }
+    } else if what == PAUSE || what == TOGGLE {
+        h.sound_off()
+    }
+    h.tell_sound(mut w, was)
+}
+
+/// After a call or an alarm. When the phone refuses, it tries for half a minute, and again when the app is opened.
+priv fn Host.come_back<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if !h.night.cut { return }
+    if h.sound_on(SOFTLY) {
+        if h.jobs == 0 { h.end_stay() }
+        return
+    }
+    h.night.tries += 1
+    if h.night.tries < TRIES { h.later(AGAIN, 1500.0) }
+}
+
+/// The app is on the screen again. What should play, plays. True when the app must hear of it.
+pub fn Host.wake_sound<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) -> bool needs { Kit, std.Unsafe } {
+    let was = h.sound.playing
+    if h.end_night() { return h.tell_sound(mut w, was) }
+    if was && !mute() {
+        if !h.take_speaker() || h.sound.unit == 0 || Kit.start(h.sound.unit) != 0 {
+            h.sound_halt()
+            h.night.cut = true
+        }
+        h.watch()
+    } else if h.night.cut && (h.night.beside || !Kit.others_play(session())) {
+        // Not while the music that took the speaker still plays.
+        h.night.tries = TRIES
+        h.come_back()
+    }
+    h.tell_sound(mut w, was)
+}
+
+/// The title on the lock screen. Without one from the app it is the app's own name.
+priv fn Host.show_sound<S, Msg>(h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if !h.night.wired { return }
+    let d = Kit.make(Kit.class(c"NSMutableDictionary"))
+    let name = Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words("CFBundleName"))
+    if h.night.title.len() > 0 || name == 0 { put_fact(d, c"MPMediaItemPropertyTitle", words(h.night.title)) } else { put_fact(d, c"MPMediaItemPropertyTitle", Obj { raw: name }) }
+    if h.night.line.len() > 0 { put_fact(d, c"MPMediaItemPropertyArtist", words(h.night.line)) }
+    put_fact(d, c"MPNowPlayingInfoPropertyPlaybackRate", Kit.real(Kit.class(c"NSNumber"), if h.sound.playing { 1.0 } else { 0.0 }))
+    // It has no length, so the lock screen should show no bar for one.
+    put_fact(d, c"MPNowPlayingInfoPropertyIsLiveStream", Kit.number(Kit.class(c"NSNumber"), 1))
+    Kit.set_now_playing(Kit.now_playing(Kit.class(c"MPNowPlayingInfoCenter")), d)
+    Kit.release(d)
+}
+
+priv fn put_fact(d: Obj, name: std.ffi.CStr, value: Obj) needs { Kit, std.Unsafe } {
+    let key = constant(name)
+    if key != 0 { Kit.save(d, value, Obj { raw: key }) }
+}
+
+/// Before the first sound: tells iOS whom to call. An app that never plays does not show up anywhere.
+priv fn Host.wire<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if h.night.wired { return }
+    h.night.wired = true
+    let root = Obj { raw: h.root }
+    let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+    // iOS 27 has two new names for calls and alarms, and still sends the old one. Hearing both does no harm.
+    for name in [c"AVAudioSessionInterruptionNotification", c"AVAudioSessionDidBecomeInactiveNotification", c"AVAudioSessionResumptionRecommendationNotification", c"AVAudioSessionRouteChangeNotification", c"AVAudioSessionMediaServicesWereResetNotification"] {
+        let known = constant(name)
+        if known != 0 { Kit.listen(from, root, Kit.sel(c"boneHear:"), Obj { raw: known }, 0) }
+    }
+    let center = Kit.commands(Kit.class(c"MPRemoteCommandCenter"))
+    for command in [Kit.play_command(center), Kit.pause_command(center), Kit.toggle_command(center), Kit.stop_command(center)] {
+        Kit.on_command(command, root, Kit.sel(c"boneRemote:"))
+    }
+}
+
+priv fn number_in(info: u64, name: std.ffi.CStr) -> i64 needs { Kit, std.Unsafe } {
+    let key = constant(name)
+    if info == 0 || key == 0 { return -1 }
+    let n = Kit.at_key(Obj { raw: info }, Obj { raw: key })
+    if n == 0 { -1 } else { Kit.number_of(Obj { raw: n }).to_i64() }
+}
+
+priv fn thing_in(info: u64, name: std.ffi.CStr) -> u64 needs { Kit, std.Unsafe } {
+    let key = constant(name)
+    if info == 0 || key == 0 { 0 } else { Kit.at_key(Obj { raw: info }, Obj { raw: key }) }
+}
+
+priv fn called(name: u64, constant_name: std.ffi.CStr) -> bool needs { Kit, std.Unsafe } {
+    let known = constant(constant_name)
+    known != 0 && name != 0 && Kit.same(Obj { raw: name }, Obj { raw: known })
+}
+
+/// What a notification of the sound system means for us, or 0. The numbers are Apple's.
+priv fn meaning(note: Obj) -> u32 needs { Kit, std.Unsafe } {
+    let name = Kit.name_of(note)
+    let info = Kit.info(note)
+    if called(name, c"AVAudioSessionInterruptionNotification") {
+        let kind = number_in(info, c"AVAudioSessionInterruptionTypeKey")
+        if kind == 0 { return BACK }
+        if kind != 1 { return 0 }
+        return if number_in(info, c"AVAudioSessionInterruptionReasonKey") == 4 { LOST } else { CUT }
+    }
+    if called(name, c"AVAudioSessionDidBecomeInactiveNotification") {
+        let why = thing_in(info, c"AVAudioSessionDeactivationContextKey")
+        // 1: we did it ourselves.
+        if why == 0 || Kit.source(Obj { raw: why }) != 2 { return 0 }
+        let cut = Kit.interruption(Obj { raw: why })
+        return if cut != 0 && Kit.reason(Obj { raw: cut }) == 4 { LOST } else { CUT }
+    }
+    if called(name, c"AVAudioSessionResumptionRecommendationNotification") {
+        let tip = thing_in(info, c"AVAudioSessionResumptionContextKey")
+        return if tip != 0 && Kit.recommendation(Obj { raw: tip }) == 1 { BACK } else { 0 }
+    }
+    if called(name, c"AVAudioSessionRouteChangeNotification") { return if number_in(info, c"AVAudioSessionRouteChangeReasonKey") == 2 { LOST } else { 0 } }
+    if called(name, c"AVAudioSessionMediaServicesWereResetNotification") { RESET } else { 0 }
+}
+
+priv fn pass(root: u64, what: u32) needs { Kit } {
+    if what != 0 { Kit.on_main(Obj { raw: root }, Kit.sel(c"boneNight:"), Kit.number(Kit.class(c"NSNumber"), what), false) }
+}
+
+/// On any thread: it must not touch the app.
+pub fn heard_sound(root: u64, note: u64) needs { Kit, std.Unsafe } { pass(root, meaning(Obj { raw: note })) }
+
+/// A button of the lock screen, the Control Center or a headset. Also on any thread.
+pub fn heard_button(root: u64, event: u64) needs { Kit } {
+    let center = Kit.commands(Kit.class(c"MPRemoteCommandCenter"))
+    let which = Kit.command_of(Obj { raw: event })
+    pass(root, if which == Kit.play_command(center).raw { PLAY } else if which == Kit.toggle_command(center).raw { TOGGLE } else { PAUSE })
+}

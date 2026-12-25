@@ -101,7 +101,7 @@ pub fn on_config(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } {
 /// The service has started. 2: when Android ends the app, it need not start the service again without it.
 @c_fn("bone_droid_night")
 pub fn on_night(env: u64, this: u64, intent: u64, flags: i32, id: i32) -> i32 {
-    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { tell(bone.Droid { env, at: bone.app_of(env) }, bone.AT_NIGHT, 0, this) } } }
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { tell(bone.Droid { env, at: bone.app_of(env) }, bone.AT_SERVICE, 0, this) } } }
     2
 }
 

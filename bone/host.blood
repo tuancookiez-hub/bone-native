@@ -35,6 +35,7 @@ pub struct Host<S, Msg> {
     started: bool = false
     last: f64 = 0.0
     sound: Sounder = Sounder {}
+    night: Night = Night {}
     serial: u64 = 0
     keyboard: f32 = 0.0
     /// The function that hears the answer to a question.
@@ -111,12 +112,12 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.changed(mut w, a, if Kit.is_on(Obj { raw: a }) { 1.0 } else { 0.0 })
     } else if what == AT_TIMER {
         let token = Kit.number_of(Obj { raw: Kit.info(Obj { raw: a }) })
-        if token == QUIET {
-            h.sound.rest()
-            return
+        if token == QUIET || token == WATCH || token == AGAIN {
+            if !h.night_timer(mut w, token) { return }
+        } else {
+            w.word(EV_TIMER)
+            w.word(token)
         }
-        w.word(EV_TIMER)
-        w.word(token)
     } else if what == AT_FRAME {
         let now = Kit.seconds()
         let ms = if h.last > 0.0 { (now - h.last) * 1000.0 } else { 16.0 }
@@ -340,7 +341,7 @@ priv fn Host.want_frame<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     Kit.set_paused(Obj { raw: h.link }, false)
 }
 
-priv fn Host.later<S, Msg>(h: Host<S, Msg>, token: u32, ms: f32) needs { Kit } {
+pub fn Host.later<S, Msg>(h: Host<S, Msg>, token: u32, ms: f32) needs { Kit } {
     let info = Kit.number(Kit.class(c"NSNumber"), token)
     let _ = Kit.later(Kit.class(c"NSTimer"), ms.to_f64() / 1000.0, Obj { raw: h.root }, Kit.sel(c"boneTimer:"), info, false)
 }
@@ -706,8 +707,7 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
     if module == "haptics" {
         feel_kind(haptic_kind(args))
     } else if module == "sound" {
-        ok = h.sound.call(method, list_numbers(args))
-        if method == "pause" { h.later(QUIET, 500.0) }
+        ok = h.sound_call(method, args)
     } else if module == "http" {
         h.jobs += 1
         begin_work(h.root, token, 0, 0, list_words(args))

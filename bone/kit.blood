@@ -69,8 +69,30 @@ pub extern service Kit {
     fn start(unit: u64) -> i32 = "AudioOutputUnitStart";
     fn stop(unit: u64) -> i32 = "AudioOutputUnitStop";
     @objc("sharedInstance") fn shared_instance(class: Obj) -> Obj;
-    @objc("setCategory:error:") fn set_category(o: Obj, name: Obj, error: u64) -> bool;
+    fn end_part(unit: u64) -> i32 = "AudioComponentInstanceDispose";
+    fn set_most_frames(unit: u64, id: u32, scope: u32, bus: u32, @ptr n: [u32], size: u32) -> i32 = "AudioUnitSetProperty";
+    @objc("setCategory:withOptions:error:") fn set_category(o: Obj, name: Obj, options: u64, error: u64) -> bool;
+    @objc("setActive:withOptions:error:") fn leave_speaker(o: Obj, on: bool, options: u64, error: u64) -> bool;
+    @objc("isOtherAudioPlaying") fn others_play(o: Obj) -> bool;
     @objc("setActive:error:") fn set_active(o: Obj, on: bool, error: u64) -> bool;
+
+    // What happens to it at night, and the lock screen.
+    @objc("name") fn name_of(o: Obj) -> u64;
+    @objc("isEqual:") fn same(o: Obj, other: Obj) -> bool;
+    @objc("source") fn source(o: Obj) -> i64;
+    @objc("interruptionContext") fn interruption(o: Obj) -> u64;
+    @objc("reason") fn reason(o: Obj) -> u64;
+    @objc("recommendation") fn recommendation(o: Obj) -> i64;
+    @objc("objectForInfoDictionaryKey:") fn about_app(o: Obj, key: Obj) -> u64;
+    @objc("setNowPlayingInfo:") fn set_now_playing(o: Obj, info: Obj);
+    @objc("defaultCenter") fn now_playing(class: Obj) -> Obj;
+    @objc("sharedCommandCenter") fn commands(class: Obj) -> Obj;
+    @objc("playCommand") fn play_command(o: Obj) -> Obj;
+    @objc("pauseCommand") fn pause_command(o: Obj) -> Obj;
+    @objc("togglePlayPauseCommand") fn toggle_command(o: Obj) -> Obj;
+    @objc("stopCommand") fn stop_command(o: Obj) -> Obj;
+    @objc("addTarget:action:") fn on_command(o: Obj, target: Obj, sel: Sel);
+    @objc("command") fn command_of(o: Obj) -> u64;
 
     // Objects, texts and numbers.
     @objc("new") fn make(class: Obj) -> Obj;

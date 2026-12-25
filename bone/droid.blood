@@ -35,7 +35,7 @@ pub struct DroidHost<S, Msg> {
     waiting: bool = false
     sound: Sounder = Sounder {}
     /// What keeps the sound alive, and the function that Android calls when a stream ends.
-    night: Night = Night {}
+    night: DroidNight = DroidNight {}
     broken: u64 = 0
     serial: u64 = 0
     pull: Tug = Tug {}
@@ -135,7 +135,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     let d = h.d
     let slot = (about & 0xFFFF_FFFF).to_u32()
     let w = Wire {}
-    if what >= AT_NIGHT && what <= AT_BROKEN || what == AT_TIMER && (slot == QUIET || slot == WATCH) {
+    if what >= AT_SERVICE && what <= AT_BROKEN || what == AT_TIMER && (slot == QUIET || slot == WATCH) {
         let news = h.night_event(what, about, args)
         if news > 1 { return }
         w.word(EV_SOUND)
