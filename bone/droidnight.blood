@@ -109,8 +109,6 @@ priv const NEW_AWAKE: Java = Java { at: 664, on: c"android/os/PowerManager", nam
 priv const AWAKE_ONCE: Java = Java { at: 665, on: c"android/os/PowerManager$$WakeLock", name: c"setReferenceCounted", sig: c"(Z)V" }
 priv const AWAKE: Java = Java { at: 666, on: c"android/os/PowerManager$$WakeLock", name: c"acquire", sig: c"()V" }
 priv const ASLEEP: Java = Java { at: 667, on: c"android/os/PowerManager$$WakeLock", name: c"release", sig: c"()V" }
-priv const MAY: Java = Java { at: 662, on: c"android/content/Context", name: c"checkSelfPermission", sig: c"(Ljava/lang/String;)I" }
-priv const MAY_I: Java = Java { at: 663, on: c"android/app/Activity", name: c"requestPermissions", sig: c"([Ljava/lang/String;I)V" }
 
 priv const BECOMES_NOISY: str = "android.media.AUDIO_BECOMING_NOISY"
 priv const NEWS_PLAY: str = "bone.play"
@@ -124,7 +122,6 @@ pub fn DroidHost.night_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args:
     if method == "play" {
         let ok = h.night_play(0.0)
         if ok {
-            h.night_may()
         } else {
             h.replies.word(EV_SOUND)
             h.replies.word(0)
@@ -409,19 +406,6 @@ priv fn DroidHost.notice<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Un
     let _ = d.obj(look, MEDIA_SMALL, [d.ints([0])])
     let _ = d.obj(n, NOTICE_STYLE, [look])
     d.obj(n, NOTICE_DONE, [0])
-}
-
-/// Since Android 13 an app asks before it shows notifications. Only once, when the first sound plays.
-priv fn DroidHost.night_may<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
-    let d = h.d
-    let me = d.get(D_ACTIVITY)
-    if d.get(D_SDK) < 33 || d.int(me, MAY, [d.words("android.permission.POST_NOTIFICATIONS")]) == 0 { return }
-    let store = d.obj(me, PREFS, [d.words("bone.night"), 0])
-    if d.obj(store, PREF_GET, [d.words("asked"), 0]) != 0 { return }
-    let edit = d.obj(store, PREF_EDIT, [0])
-    let _ = d.obj(edit, PREF_PUT, [d.words("asked"), d.words("yes")])
-    d.run(edit, PREF_SAVE, [0])
-    d.run(me, MAY_I, [d.list(c"java/lang/String", [d.words("android.permission.POST_NOTIFICATIONS")]), 0])
 }
 
 /// Android tells that a stream ended, on a thread that Java does not know yet. The main thread builds a new one a moment later, so
