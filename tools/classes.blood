@@ -1,5 +1,5 @@
 /// Writes the Java classes that a bone app needs on Android, byte by byte, so there is no Java file and no Java compiler:
-/// blood run tools/classes.blood -- build/classes.dex [alarm]
+/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes]
 ///
 /// They are part of the app and not made when it starts, because Android itself must find them. A method without `code` is `native`,
 /// which means that it is written in Blood. In Java the first five would be:
@@ -29,6 +29,7 @@
 ///         public native void onReceive(Context context, Intent intent);
 ///     }
 ///
+/// `Notes` and `Tap` are there only for apps that show notifications, for the same reason as the next two, and written the same way.
 /// `Alarm` and `Ring` are there only for apps that ask for an alarm. It must ring when the app is gone, and then no Blood is loaded.
 /// So these two are written out here, one line for each step of Android's own machine.
 namespace classes
@@ -46,7 +47,7 @@ fn number() -> Vec<Field> { [Field { name: "id", kind: "J" }] }
 /// `super()`
 fn begin(above: str) -> Method { Method { name: "<init>", gives: "V", code: "direct p0 : $above.<init>() void\nreturn" } }
 
-fn all(alarm: bool) -> Vec<Class> {
+fn all(alarm: bool, notes: bool) -> Vec<Class> {
     let list: Vec<Class> = [
         Class {
             name: "Lbone/Bone;", above: "Ljava/lang/Object;", promise: "Ljava/lang/reflect/InvocationHandler;", still: [Field { name: "app", kind: "J" }], own: number()
@@ -76,6 +77,10 @@ fn all(alarm: bool) -> Vec<Class> {
         list.push(alarm_class())
         list.push(ring_class())
     }
+    if notes {
+        list.push(notes_class())
+        list.push(tap_class())
+    }
     list
 }
 
@@ -94,7 +99,8 @@ fn full(name: str) -> str {
         ("AudioManager", "Landroid/media/AudioManager;"), ("FocusListener", "Landroid/media/AudioManager$$OnAudioFocusChangeListener;"), ("SurfaceHolder", "Landroid/view/SurfaceHolder;")
         ("Use", "Landroid/media/AudioAttributes;"), ("UseBuilder", "Landroid/media/AudioAttributes$$Builder;"), ("Player", "Landroid/media/MediaPlayer;")
         ("Shaper", "Landroid/media/VolumeShaper;"), ("Shape", "Landroid/media/VolumeShaper$$Configuration;"), ("ShapeBuilder", "Landroid/media/VolumeShaper$$Configuration$$Builder;")
-        ("Operation", "Landroid/media/VolumeShaper$$Operation;"), ("Alarm", "Lbone/Alarm;"), ("Ring", "Lbone/Ring;")
+        ("Operation", "Landroid/media/VolumeShaper$$Operation;"), ("Notes", "Lbone/Notes;"), ("Activity", "Landroid/app/Activity;"), ("Bundle", "Landroid/os/Bundle;"), ("Map", "Ljava/util/Map;"), ("Set", "Ljava/util/Set;"), ("Iterator", "Ljava/util/Iterator;")
+        ("LongText", "Landroid/app/Notification$$BigTextStyle;"), ("NoticeStyle", "Landroid/app/Notification$$Style;"), ("Alarm", "Lbone/Alarm;"), ("Ring", "Lbone/Ring;")
     ]
     for k in known { if k.0 == name { return k.1.clone() } }
     assert false
@@ -524,6 +530,275 @@ fn ring_class() -> Class {
                 cast v1 AudioManager
                 virtual v1 v0 : AudioManager.abandonAudioFocus(FocusListener) int
                 label end
+                return
+                """
+            }
+        ]
+    }
+}
+
+/// The notifications that the app plans. Each has an id, and four small files hold what belongs to it: its title, its text, when it is
+/// due, and for a daily one its minute since midnight, else -1. Android forgets alarms when the phone restarts, then `all` tells it again.
+/// They need not be exact, so nobody is asked for that: Android may bring one some minutes late while the phone sleeps.
+fn notes_class() -> Class {
+    Class {
+        name: "Lbone/Notes;", above: "Landroid/content/BroadcastReceiver;"
+        methods: [
+            begin("Receiver")
+            step("box", "Prefs", ["Context", "String"], 1, """
+                int v0 0
+                virtual p0 p1 v0 : Context.getSharedPreferences(String, int) Prefs to v0
+                return v0
+                """)
+            step("put", "void", ["Context", "String", "String", "String"], 1, """
+                static p0 p1 : Notes.box(Context, String) Prefs to v0
+                interface v0 : Prefs.edit() Editor to v0
+                interface v0 p2 p3 : Editor.putString(String, String) Editor
+                interface v0 : Editor.commit() boolean
+                return
+                """)
+            step("drop", "void", ["Context", "String", "String"], 1, """
+                static p0 p1 : Notes.box(Context, String) Prefs to v0
+                interface v0 : Prefs.edit() Editor to v0
+                interface v0 p2 : Editor.remove(String) Editor
+                interface v0 : Editor.commit() boolean
+                return
+                """)
+            step("forget", "void", ["Context", "String"], 1, """
+                text v0 bone.note.title
+                static p0 v0 p1 : Notes.drop(Context, String, String) void
+                text v0 bone.note.text
+                static p0 v0 p1 : Notes.drop(Context, String, String) void
+                text v0 bone.note.at
+                static p0 v0 p1 : Notes.drop(Context, String, String) void
+                text v0 bone.note.daily
+                static p0 v0 p1 : Notes.drop(Context, String, String) void
+                return
+                """)
+            step("set", "void", ["Context", "String", "String", "String", "long", "int"], 1, """
+                text v0 bone.note.title
+                static p0 v0 p1 p2 : Notes.put(Context, String, String, String) void
+                text v0 bone.note.text
+                static p0 v0 p1 p3 : Notes.put(Context, String, String, String) void
+                text v0 bone.note.at
+                static p0 v0 : Notes.box(Context, String) Prefs to v0
+                interface v0 : Prefs.edit() Editor to v0
+                interface v0 p1 p4 p5 : Editor.putLong(String, long) Editor
+                interface v0 : Editor.commit() boolean
+                text v0 bone.note.daily
+                static p0 v0 : Notes.box(Context, String) Prefs to v0
+                interface v0 : Prefs.edit() Editor to v0
+                interface v0 p1 p6 : Editor.putInt(String, int) Editor
+                interface v0 : Editor.commit() boolean
+                return
+                """)
+            // What comes back to `onReceive`, and what opens the app. The category keeps those of two ids apart.
+            step("send", "PendingIntent", ["Context", "String"], 3, """
+                new v0 Intent
+                text v1 bone.note
+                direct v0 v1 : Intent.<init>(String) void
+                text v1 bone.Notes
+                virtual v0 p0 v1 : Intent.setClassName(Context, String) Intent
+                virtual v0 p1 : Intent.addCategory(String) Intent
+                text v1 id
+                virtual v0 v1 p1 : Intent.putExtra(String, String) Intent
+                int v1 0
+                int v2 201326592
+                static p0 v1 v0 v2 : PendingIntent.getBroadcast(Context, int, Intent, int) PendingIntent to v0
+                return v0
+                """)
+            step("page", "PendingIntent", ["Context", "String"], 3, """
+                new v0 Intent
+                text v1 bone.open
+                direct v0 v1 : Intent.<init>(String) void
+                text v1 bone.Tap
+                virtual v0 p0 v1 : Intent.setClassName(Context, String) Intent
+                virtual v0 p1 : Intent.addCategory(String) Intent
+                text v1 id
+                virtual v0 v1 p1 : Intent.putExtra(String, String) Intent
+                int v1 268435456
+                virtual v0 v1 : Intent.addFlags(int) Intent
+                int v1 2
+                int v2 201326592
+                static p0 v1 v0 v2 : PendingIntent.getActivity(Context, int, Intent, int) PendingIntent to v0
+                return v0
+                """)
+            // Gives one to Android. A daily one finds its next day here.
+            step("one", "void", ["Context", "String"], 10, """
+                text v0 bone.note.daily
+                static p0 v0 : Notes.box(Context, String) Prefs to v0
+                int v1 -1
+                interface v0 p1 v1 : Prefs.getInt(String, int) int to v2
+                text v0 bone.note.at
+                static p0 v0 : Notes.box(Context, String) Prefs to v0
+                under_zero v2 once
+                static : Calendar.getInstance() Calendar to v3
+                int v5 0
+                int v4 11
+                virtual v3 v4 v5 : Calendar.set(int, int) void
+                int v4 12
+                virtual v3 v4 v2 : Calendar.set(int, int) void
+                int v4 13
+                virtual v3 v4 v5 : Calendar.set(int, int) void
+                int v4 14
+                virtual v3 v4 v5 : Calendar.set(int, int) void
+                virtual v3 : Calendar.getTimeInMillis() long to v6
+                static : System.currentTimeMillis() long to v8
+                compare v4 v6 v8
+                over_zero v4 keep
+                int v4 5
+                int v5 1
+                virtual v3 v4 v5 : Calendar.add(int, int) void
+                virtual v3 : Calendar.getTimeInMillis() long to v6
+                label keep
+                interface v0 : Prefs.edit() Editor to v1
+                interface v1 p1 v6 v7 : Editor.putLong(String, long) Editor
+                interface v1 : Editor.commit() boolean
+                label once
+                long v6 0
+                interface v0 p1 v6 v7 : Prefs.getLong(String, long) long to v6
+                text v1 alarm
+                virtual p0 v1 : Context.getSystemService(String) Object to v1
+                cast v1 AlarmManager
+                static p0 p1 : Notes.send(Context, String) PendingIntent to v2
+                int v3 0
+                virtual v1 v3 v6 v7 v2 : AlarmManager.setAndAllowWhileIdle(int, long, PendingIntent) void
+                return
+                """)
+            step("show", "void", ["Context", "String"], 8, """
+                text v0 bone.note.title
+                static p0 v0 : Notes.box(Context, String) Prefs to v0
+                int v1 0
+                interface v0 p1 v1 : Prefs.getString(String, String) String to v2
+                is_zero v2 end
+                text v0 bone.note.text
+                static p0 v0 : Notes.box(Context, String) Prefs to v0
+                interface v0 p1 v1 : Prefs.getString(String, String) String to v3
+                text v0 notification
+                virtual p0 v0 : Context.getSystemService(String) Object to v0
+                cast v0 Notices
+                new v4 Channel
+                text v5 Notifications
+                int v7 4
+                direct v4 v5 v5 v7 : Channel.<init>(String, CharSequence, int) void
+                virtual v0 v4 : Notices.createNotificationChannel(Channel) void
+                new v4 NoticeBuilder
+                direct v4 p0 v5 : NoticeBuilder.<init>(Context, String) void
+                int v6 17301598
+                virtual v4 v6 : NoticeBuilder.setSmallIcon(int) NoticeBuilder
+                virtual v4 v2 : NoticeBuilder.setContentTitle(CharSequence) NoticeBuilder
+                virtual v4 v3 : NoticeBuilder.setContentText(CharSequence) NoticeBuilder
+                new v6 LongText
+                direct v6 : LongText.<init>() void
+                virtual v6 v3 : LongText.bigText(CharSequence) LongText
+                virtual v4 v6 : NoticeBuilder.setStyle(NoticeStyle) NoticeBuilder
+                int v6 1
+                virtual v4 v6 : NoticeBuilder.setAutoCancel(boolean) NoticeBuilder
+                static p0 p1 : Notes.page(Context, String) PendingIntent to v6
+                virtual v4 v6 : NoticeBuilder.setContentIntent(PendingIntent) NoticeBuilder
+                virtual v4 : NoticeBuilder.build() Notice to v4
+                int v6 3
+                virtual v0 p1 v6 v4 : Notices.notify(String, int, Notice) void
+                text v0 bone.note.daily
+                static p0 v0 : Notes.box(Context, String) Prefs to v0
+                int v1 -1
+                interface v0 p1 v1 : Prefs.getInt(String, int) int to v1
+                under_zero v1 done
+                static p0 p1 : Notes.one(Context, String) void
+                return
+                label done
+                static p0 p1 : Notes.forget(Context, String) void
+                label end
+                return
+                """)
+            step("cancel", "void", ["Context", "String"], 2, """
+                text v0 alarm
+                virtual p0 v0 : Context.getSystemService(String) Object to v0
+                cast v0 AlarmManager
+                static p0 p1 : Notes.send(Context, String) PendingIntent to v1
+                virtual v0 v1 : AlarmManager.cancel(PendingIntent) void
+                static p0 p1 : Notes.forget(Context, String) void
+                text v0 notification
+                virtual p0 v0 : Context.getSystemService(String) Object to v0
+                cast v0 Notices
+                int v1 3
+                virtual v0 p1 v1 : Notices.cancel(String, int) void
+                return
+                """)
+            step("all", "void", ["Context"], 3, """
+                text v0 bone.note.at
+                static p0 v0 : Notes.box(Context, String) Prefs to v0
+                interface v0 : Prefs.getAll() Map to v0
+                interface v0 : Map.keySet() Set to v0
+                interface v0 : Set.iterator() Iterator to v0
+                label next
+                interface v0 : Iterator.hasNext() boolean to v1
+                is_zero v1 end
+                interface v0 : Iterator.next() Object to v1
+                cast v1 String
+                static p0 v1 : Notes.one(Context, String) void
+                int v2 0
+                is_zero v2 next
+                label end
+                return
+                """)
+            // The id of the one that was tapped, once.
+            step("take", "String", ["Context"], 4, """
+                text v0 bone.note
+                static p0 v0 : Notes.box(Context, String) Prefs to v1
+                text v2 opened
+                int v3 0
+                interface v1 v2 v3 : Prefs.getString(String, String) String to v1
+                is_zero v1 end
+                static p0 v0 v2 : Notes.drop(Context, String, String) void
+                label end
+                return v1
+                """)
+            Method {
+                name: "onReceive", gives: "V", takes: types(["Context", "Intent"]), room: 2
+                code: """
+                virtual p2 : Intent.getAction() String to v0
+                text v1 bone.note
+                virtual v1 v0 : Object.equals(Object) boolean to v1
+                is_zero v1 other
+                text v0 id
+                virtual p2 v0 : Intent.getStringExtra(String) String to v0
+                static p1 v0 : Notes.show(Context, String) void
+                return
+                label other
+                static p1 : Notes.all(Context) void
+                return
+                """
+            }
+        ]
+    }
+}
+
+/// A tap on a notification comes here first, because the page that is already open would not hear which one it was. It has nothing to show.
+fn tap_class() -> Class {
+    Class {
+        name: "Lbone/Tap;", above: "Landroid/app/Activity;"
+        methods: [
+            begin("Activity")
+            Method {
+                name: "onCreate", gives: "V", takes: types(["Bundle"]), room: 5
+                code: """
+                super p0 p1 : Activity.onCreate(Bundle) void
+                virtual p0 : Activity.getIntent() Intent to v0
+                text v1 id
+                virtual v0 v1 : Intent.getStringExtra(String) String to v0
+                text v1 bone.note
+                text v2 opened
+                static p0 v1 v2 v0 : Notes.put(Context, String, String, String) void
+                new v0 Intent
+                text v1 android.intent.action.MAIN
+                direct v0 v1 : Intent.<init>(String) void
+                text v1 android.app.NativeActivity
+                virtual v0 p0 v1 : Intent.setClassName(Context, String) Intent
+                int v1 268435456
+                virtual v0 v1 : Intent.addFlags(int) Intent
+                virtual p0 v0 : Activity.startActivity(Intent) void
+                virtual p0 : Activity.finish() void
                 return
                 """
             }
@@ -1014,5 +1289,5 @@ fn Dex.known(mut d: Dex, k: str) {
 
 pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let to = std.os.args()
-    std.sys.Fs.write(to[0], write(all(to.len() > 1 && to[1] == "alarm")))?
+    std.sys.Fs.write(to[0], write(all(to.any { x => x == "alarm" }, to.any { x => x == "notes" })))?
 }

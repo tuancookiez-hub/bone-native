@@ -66,4 +66,63 @@ final class Robot: XCTestCase {
         app.buttons["Share"].tap(); sleep(3); shot("tour8")
         app.terminate(); app.launch(); XCTAssert(has("saved: Blood"), "saved data")
     }
+
+    func tour() -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "app.tuandev.bonetour")
+        app.launch()
+        XCTAssert(app.buttons["Lines of any height"].waitForExistence(timeout: 20))
+        return app
+    }
+
+    /// Rows whose heights differ: no gaps, no jumps, and the end is the end.
+    func testLines() {
+        let app = tour()
+        app.buttons["Lines of any height"].tap()
+        func lines() -> [(Int, CGRect)] {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Line ' AND label CONTAINS '. '")).allElementsBoundByIndex
+                .compactMap { e in Int(e.label.dropFirst(5).prefix { $0 != "." }).map { ($0, e.frame) } }.sorted { $0.0 < $1.0 }
+        }
+        func inOrder(_ name: String) {
+            let l = lines()
+            XCTAssert(l.count > 5, name)
+            for (a, b) in zip(l, l.dropFirst()) { XCTAssert(b.0 == a.0 + 1 && b.1.minY > a.1.maxY, "\(name): \(a) then \(b)") }
+        }
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Line 0.'")).firstMatch
+        XCTAssert(first.waitForExistence(timeout: 5)); inOrder("start"); keep("lines1")
+        app.buttons["Last"].tap(); sleep(1); inOrder("end"); keep("lines2")
+        XCTAssertEqual(lines().last!.0, 399); XCTAssert(lines().last!.1.maxY < app.frame.maxY, "the last row is seen whole")
+        app.buttons["Say"].tap(); sleep(1); XCTAssertEqual(lines().last!.0, 400)
+        app.buttons["Line 200"].tap(); sleep(1); inOrder("middle"); keep("lines3")
+        let bar = app.buttons["Last"].frame.maxY
+        XCTAssertEqual(lines().first { $0.1.minY > bar }!.0, 200)
+        for _ in 0..<5 { app.swipeDown(velocity: .fast) }
+        sleep(1); inOrder("flung up")
+        for _ in 0..<60 where !(first.exists && first.isHittable) { app.swipeDown(velocity: .fast) }
+        sleep(1); inOrder("top"); keep("lines4")
+        XCTAssert(first.frame.minY > bar && first.frame.minY < bar + 60, "the first row is at its place: \(first.frame) below \(bar)")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Line 1.'")).firstMatch.press(forDuration: 1)
+        XCTAssert(app.staticTexts["gone: 1"].waitForExistence(timeout: 3), "long press")
+    }
+
+    /// Notifications at once, later without the app, and daily. The app says what it heard.
+    func testNotes() {
+        let app = tour(), home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func down() { for _ in 0..<12 where !app.buttons["Take back"].isHittable { app.swipeUp() } }
+        func heard(_ n: Int) -> Bool { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'news:' AND label CONTAINS %@", Array(repeating: "opened bone", count: n).joined(separator: ", "))).firstMatch.waitForExistence(timeout: 8) }
+        func banner(_ words: String, _ time: Double) -> XCUIElement? {
+            let b = home.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'NotificationShortLook' AND label CONTAINS %@", words)).firstMatch
+            return b.waitForExistence(timeout: time) ? b : nil
+        }
+        down()
+        let like = app.switches["Likes bones"]
+        XCTAssert(like.exists, "our own switch is one"); XCTAssertEqual(like.value as? String, "0"); like.tap(); XCTAssertEqual(like.value as? String, "1")
+        app.buttons["Notify"].tap()
+        let allow = home.buttons["Allow"]; if allow.waitForExistence(timeout: 5) { keep("notes1"); allow.tap() }
+        let now = banner("here at once", 8); XCTAssertNotNil(now, "at once"); keep("notes2"); now?.tap(); XCTAssert(heard(1), "tap while it runs")
+        app.buttons["In 8 seconds"].tap(); app.terminate()
+        let late = banner("waited", 20); XCTAssertNotNil(late, "without the app"); keep("notes3"); late?.tap()
+        XCTAssert(app.wait(for: .runningForeground, timeout: 10)); down(); keep("notes4"); XCTAssert(heard(1), "the tap that started it")
+        app.buttons["Daily"].tap(); XCUIDevice.shared.press(.home)
+        XCTAssertNotNil(banner("Every day", 75), "daily")
+    }
 }

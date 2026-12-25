@@ -115,7 +115,7 @@ pub fn Host.expect_alarm<S, Msg>(mut h: Host<S, Msg>, due: f64) needs { Kit } {
     Kit.save(Kit.defaults(Kit.class(c"NSUserDefaults")), words("[${due.round().to_i64()}]"), words("bone.alarm"))
 }
 
-priv fn Host.reply_news<S, Msg>(mut h: Host<S, Msg>, text: str) {
+pub fn Host.reply_news<S, Msg>(mut h: Host<S, Msg>, text: str) {
     h.replies.word(EV_NEWS)
     h.replies.str(text)
 }

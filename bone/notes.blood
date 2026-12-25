@@ -1,0 +1,118 @@
+/// Notifications that the app itself plans: what both phones share, and the iPhone's part. There are none from a server.
+namespace bone
+
+pub const AT_ALLOWED: u32 = 73
+
+pub struct Note { id: str, title: str, text: str, seconds: f64 = 0.0, minute: i64 = -1 }
+
+/// What `Cmds.notify` and `Cmds.notify_daily` wrote, when it makes sense. `minute` counts from midnight, below 0 it is for one time.
+pub fn read_note(args: str) -> Option<Note> {
+    let end: u64 = 0
+    while end < args.len() && args.byte(end) != '"' { end += 1 }
+    let n = list_numbers(args[0..end])
+    let t = list_words(args)
+    if n.len() != 2 || t.len() != 3 || t[0].len() == 0 || !(n[0] >= 0.0) || n[1] >= 1440.0 || n[1] < -1.0 { return .None }
+    .Some(Note { id: t[0].clone(), title: t[1].clone(), text: t[2].clone(), seconds: n[0], minute: n[1].to_i64() })
+}
+
+/// A note that is taken back before the person has answered.
+pub fn without(list: Vec<Note>, id: str) -> Vec<Note> {
+    let out: Vec<Note> = []
+    for n in list { if n.id != id { out.push(n.clone()) } }
+    out
+}
+
+/// Calls a block of the phone. `f` is its code.
+pub extern service Blocks {
+    @indirect fn none(f: u64, block: u64);
+    @indirect fn one(f: u64, block: u64, a: u64);
+}
+
+/// The notes that wait for the person's answer, and news that came before the first page.
+pub struct Notes { waiting: Vec<Note> = [], early: Vec<str> = [], block: u64 = 0 }
+
+/// Whether the app's Info.plist asks for notifications.
+priv fn may_note() -> bool needs { Kit } { Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words("BoneNotify")) != 0 && Kit.class_if(c"UNUserNotificationCenter") != 0 }
+
+priv fn center() -> Obj needs { Kit } { Kit.notes(Kit.class(c"UNUserNotificationCenter")) }
+
+/// Before the app has finished to start, or a tap that started it is lost.
+pub fn listen_notes(root: u64) needs { Kit } { if may_note() { Kit.set_delegate(center(), Obj { raw: root }) } }
+
+pub fn Host.note_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> bool needs { Kit, std.Unsafe } {
+    if !may_note() {
+        h.reply_news("notify missing")
+        return false
+    }
+    if method == "off" {
+        let t = list_words(args)
+        if t.len() != 1 { return false }
+        h.notes.waiting = without(std.mem.take(mut h.notes.waiting), t[0])
+        let ids = Kit.array(Kit.class(c"NSArray"), [words(t[0])], 1)
+        Kit.drop_waiting(center(), ids)
+        Kit.drop_shown(center(), ids)
+        return true
+    }
+    if method != "set" { return false }
+    let .Some(note) = read_note(args) else { return false }
+    h.notes.waiting.push(note)
+    // A badge would need more thought: only sound and banner. iOS asks once, and answers at once from then on.
+    if h.notes.block == 0 { h.notes.block = plain_block(h.root, h.allow) }
+    Kit.ask_notes(center(), 6, h.notes.block)
+    true
+}
+
+/// The person has answered.
+pub fn Host.notes_allowed<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, yes: bool) needs { Kit } {
+    let list = std.mem.take(mut h.notes.waiting)
+    if !yes {
+        if !list.is_empty() {
+            w.word(EV_NEWS)
+            w.str("notify denied")
+        }
+        return
+    }
+    for n in list {
+        let what = Kit.make(Kit.class(c"UNMutableNotificationContent"))
+        Kit.set_title(what, words(n.title))
+        Kit.set_note_text(what, words(n.text))
+        Kit.set_note_sound(what, Kit.default_sound(Kit.class(c"UNNotificationSound")))
+        let time: u64 = 0
+        if n.minute >= 0 {
+            let parts = Kit.make(Kit.class(c"NSDateComponents"))
+            Kit.set_hour(parts, n.minute / 60)
+            Kit.set_minute(parts, n.minute % 60)
+            time = Kit.note_daily(Kit.class(c"UNCalendarNotificationTrigger"), parts, true).raw
+            Kit.release(parts)
+        } else if n.seconds >= 0.1 {
+            time = Kit.note_after(Kit.class(c"UNTimeIntervalNotificationTrigger"), n.seconds, false).raw
+        }
+        Kit.add_note(center(), Kit.note(Kit.class(c"UNNotificationRequest"), words(n.id), what, time), 0)
+        Kit.release(what)
+    }
+}
+
+/// On any thread: the answer goes to the main one.
+pub fn heard_answer(block: u64, yes: bool) needs { Kit, std.Unsafe } {
+    Kit.on_main(Obj { raw: block_page(block) }, Kit.sel(c"boneAllowed:"), Kit.number(Kit.class(c"NSNumber"), if yes { 1 } else { 0 }), false)
+}
+
+/// A notification was tapped. `done` is a block that wants to be called.
+pub fn note_tapped(root: u64, response: u64, done: u64) needs { Kit, Blocks, std.Unsafe } {
+    let id = Kit.utf8(Kit.note_id(Kit.note_asked(Kit.note_shown(Obj { raw: response })))) ?? ""
+    again_later(root, c"boneNews:", words("opened $id").raw)
+    Blocks.none(block_code(done), done)
+}
+
+/// One arrives while the app is in front: it shows as well, with its sound.
+pub fn note_arrives(done: u64) needs { Blocks, std.Unsafe } { Blocks.one(block_code(done), done, 26) }
+
+priv fn block_code(block: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(block + 16).read() }
+
+/// A block that lives forever and knows only its page. See `answer_block`.
+pub fn plain_block(root: u64, call: u64) -> u64 needs { Kit, std.Unsafe } {
+    let b = Kit.memory(7, 8)
+    let word = [Kit.symbol(-2, c"_NSConcreteGlobalBlock"), 1u64 << 28, call, b + 40, root, 0, 40]
+    for i in 0u64..7u64 { std.ffi.MutPtr.from_raw<u64>(b + i * 8).write(word[i]) }
+    b
+}

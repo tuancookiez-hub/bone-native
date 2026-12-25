@@ -333,6 +333,28 @@ pub extern service Kit {
     @objc("coordinateSpace") fn space(o: Obj) -> Obj;
     @objc("convertRect:fromCoordinateSpace:") fn from_space(o: Obj, move r: Four, space: Obj) -> Four;
 
+    // Notifications, and more for a screen reader.
+    @objc("currentNotificationCenter") fn notes(class: Obj) -> Obj;
+    @objc("requestAuthorizationWithOptions:completionHandler:") fn ask_notes(o: Obj, options: u64, block: u64);
+    @objc("addNotificationRequest:withCompletionHandler:") fn add_note(o: Obj, note: Obj, block: u64);
+    @objc("removePendingNotificationRequestsWithIdentifiers:") fn drop_waiting(o: Obj, ids: Obj);
+    @objc("removeDeliveredNotificationsWithIdentifiers:") fn drop_shown(o: Obj, ids: Obj);
+    @objc("requestWithIdentifier:content:trigger:") fn note(class: Obj, id: Obj, what: Obj, time: u64) -> Obj;
+    @objc("triggerWithTimeInterval:repeats:") fn note_after(class: Obj, seconds: f64, again: bool) -> Obj;
+    @objc("triggerWithDateMatchingComponents:repeats:") fn note_daily(class: Obj, parts: Obj, again: bool) -> Obj;
+    @objc("setHour:") fn set_hour(o: Obj, n: i64);
+    @objc("setMinute:") fn set_minute(o: Obj, n: i64);
+    @objc("setTitle:") fn set_title(o: Obj, s: Obj);
+    @objc("setBody:") fn set_note_text(o: Obj, s: Obj);
+    @objc("setSound:") fn set_note_sound(o: Obj, s: Obj);
+    @objc("defaultSound") fn default_sound(class: Obj) -> Obj;
+    @objc("notification") fn note_shown(o: Obj) -> Obj;
+    @objc("request") fn note_asked(o: Obj) -> Obj;
+    @objc("identifier") fn note_id(o: Obj) -> Obj;
+    @objc("setAccessibilityValue:") fn set_said(o: Obj, s: u64);
+    @objc("setAccessibilityCustomActions:") fn set_acts(o: Obj, list: Obj);
+    @objc("initWithName:target:selector:") fn act(o: Obj, name: Obj, target: Obj, sel: Sel) -> Obj;
+
     // Time, feeling and memory.
     @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:")
     fn later(class: Obj, seconds: f64, target: Obj, sel: Sel, info: Obj, again: bool) -> Obj;

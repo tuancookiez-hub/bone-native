@@ -387,6 +387,48 @@ pub fn View.list<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style
     }
 }
 
+/// A list whose rows may all have another height, such as a chat. Only those near the screen exist. `guess` is about how tall a row is:
+/// it only matters for the scroll bar, until a row was seen. `gap` in the style is the space between rows.
+///
+/// `Cmds.scroll_to_row` and `Cmds.scroll_to_end` go to a row at once.
+pub fn View.feed<Msg>(mut v: View<Msg>, key: str, count: u64, guess: f32, s: Style, body: |mut View<Msg>, u64| -> ()) {
+    let id = v.id(key)
+    let s = v.above_home(s)
+    let i = v.open_scroll(key, s, ScrollOptions {}, false)
+    v.tree.nodes[i.to_u64()].flags |= F_LIST
+    defer v.close()
+    let gap = if s.row_gap != UNSET { s.row_gap } else if s.gap != UNSET { s.gap } else { 0.0 }
+    let lead = if s.padding_top != UNSET { s.padding_top } else if s.padding_y != UNSET { s.padding_y } else if s.padding != UNSET { s.padding } else { 0.0 }
+    let tail = if s.padding_bottom != UNSET { s.padding_bottom } else if s.padding_y != UNSET { s.padding_y } else if s.padding != UNSET { s.padding } else { 0.0 }
+    let page = v.open_content(Style { gap: UNSET, row_gap: UNSET, ..s }, false)
+    defer v.close()
+    let at = v.ready_feed(id, count, std.num.max(guess, 1.0), gap, lead, tail)
+    let (first, last) = (v.scrolls[at].first, v.scrolls[at].last)
+    let above = std.num.max(0.0, v.scrolls[at].row_top(first) - lead)
+    v.tree.nodes[page.to_u64()].style.height = v.scrolls[at].row_top(count) + tail
+    v.space("~above", Style { height: above })
+    for row in first..last {
+        let _ = v.begin("$row", V_VIEW, Style { margin_bottom: if row + 1 < count { gap } else { 0.0 } })
+        if !v.skips() { body(mut v, row) }
+        v.close()
+    }
+}
+
+/// The place of the list in `scrolls`. An event asks for the rows that are there, a drawing chooses them anew.
+priv fn View.ready_feed<Msg>(mut v: View<Msg>, id: Id, count: u64, guess: f32, gap: f32, lead: f32, tail: f32) -> u64 {
+    let at: u64 = 0
+    while at < v.scrolls.len() && v.scrolls[at].id != id { at += 1 }
+    let fresh = at == v.scrolls.len()
+    if fresh { v.scrolls.push(Scroll { id, height: v.env.height, width: v.env.width }) }
+    v.scrolls[at].turn = v.turn
+    if v.probe.kind != P_NONE && !fresh && v.scrolls[at].feed { return at }
+    v.scrolls[at].ready(count, guess, gap, lead, tail)
+    let (first, last) = v.scrolls[at].window()
+    v.scrolls[at].first = first
+    v.scrolls[at].last = last
+    at
+}
+
 priv fn View.window<Msg>(mut v: View<Msg>, id: Id, count: u64, row: f32) -> (u64, u64) {
     let probing = v.probe.kind != P_NONE
     for i in 0..v.scrolls.len() {

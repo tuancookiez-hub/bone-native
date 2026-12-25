@@ -53,13 +53,13 @@ pub const D_SDK: u64 = 24
 /// Whether the finger that moves now is pulling the page.
 pub const D_PULL: u64 = 25
 pub const D_ROLE_CLASS: u64 = 26
-/// One helper of the screen reader for each kind of view, five words.
-pub const D_ROLES: u64 = 27
 priv const FOUND: u64 = 32
 /// Our other classes, and Java itself, for threads that it does not know.
 pub const D_KEYS: u64 = 1000
 pub const D_NEWS: u64 = 1001
 pub const D_VM: u64 = 1002
+/// One helper of the screen reader for each kind of view: six roles, and for each no switch, off and on.
+pub const D_ROLES: u64 = 1003
 pub const D_WORDS: u64 = 1024
 
 /// Android as one thread sees it: the table of this thread, and the app's memory.
@@ -88,6 +88,16 @@ pub fn Droid.class(d: Droid, name: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe }
     let c = Vm.find(d.f(6), d.env, name)
     let _ = d.calm()
     c
+}
+
+/// Whether there is such a class. The app may do without it, so nothing is written into the phone's log.
+pub fn Droid.knows(d: Droid, name: std.ffi.CStr) -> bool needs { Vm, std.Unsafe } {
+    let c = Vm.find(d.f(6), d.env, name)
+    if Vm.word1(d.f(228), d.env, 0) & 255 != 0 {
+        Vm.none0(d.f(17), d.env)
+        return false
+    }
+    c != 0
 }
 
 priv fn Droid.id(d: Droid, m: Java, still: bool) -> u64 needs { Vm, std.Unsafe } {

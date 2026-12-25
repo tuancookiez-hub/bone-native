@@ -159,6 +159,8 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
         if name == "onKey" { return d.box_bool(back) }
         // While the page is pulled it does not scroll. It still hears that the finger left.
         if name == "onTouch" { return d.box_bool(e.kind != bone.AT_PULL || d.get(bone.D_PULL) != 0) }
+        // The long press of a screen reader. A finger's never comes this way.
+        if name == "onLongClick" { return d.box_bool(true) }
         if name == "onEditorAction" { d.box_bool(false) } else { 0 }
     } } }
 }

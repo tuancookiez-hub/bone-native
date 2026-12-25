@@ -90,7 +90,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | The phone's own wheel for a time of day or a length | yes, tried in the simulator and the emulator | add-on |
 | Pictures from the internet, `fetch` | yes | yes |
 | Scrolling pages, sideways strips | yes | yes |
-| Lists of 1,000 rows | yes, rows of one height | yes |
+| Lists of 1,000 rows, also with rows of different heights | yes | yes |
 | Springs and timers | yes | yes |
 | Pages with a header and back, sheets | yes | add-on |
 | Questions (alerts), share sheet, links | yes | yes |
@@ -98,6 +98,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | iPad: turning, windows of any size, sheets in the middle | yes, tried in the simulator; not beside a second app | yes |
 | A screen that stays on or gets dark, on iPhone | yes, but no real screen has got dark yet | add-on |
 | An alarm that rings, on iPhone | only the way to it: your app brings the alarm itself, in Swift | add-on |
+| Notifications that the app plans: at once, later, every day | yes, tried in the simulator and the emulator | add-on |
 | Haptics | yes, but not yet checked on a phone | add-on |
 | Sound that the app calculates live | yes, heard on a real iPhone | add-on |
 | Sound at night on iPhone: a timer that fades out, back after a call, a pause without headphones, buttons on the lock screen | yes, but only tried in the simulator with made-up calls | add-on |
@@ -107,16 +108,14 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Text with mixed styles, own fonts | yes | yes |
 | Pull to refresh, rotation, the phone's text size | yes | yes |
 | Swiping back from the edge on iPhone, the back gesture on Android | yes | add-on |
-| Screen reader: names, roles and pressing | yes, but never tried with VoiceOver or TalkBack | yes |
-| Screen reader: whether your own switch is on, long press | not yet | yes |
+| Screen reader: names, roles, pressing, long press, whether your own switch is on | yes, tried with TalkBack in the emulator; never with VoiceOver | yes |
 | Seeing a change without a new build | not yet | yes |
 | Released apps in the stores | not yet | yes |
 
 ## Not yet
 
 - Everything marked "not yet" above.
-- Camera, maps, location, notifications, video, WebSockets and purchases. React Native has packages for these. Here you would add the calls yourself, in Blood.
-- Lists whose rows have different heights.
+- Camera, maps, location, notifications from a server, video, WebSockets and purchases. React Native has packages for these. Here you would add the calls yourself, in Blood.
 - Web and desktop.
 
 If you need any of this today, take React Native.
@@ -127,15 +126,15 @@ If you need any of this today, take React Native.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/size-mobile.png">
-  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes on the iPhone, smaller is better. Bone Native 0.39 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
+  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes on the iPhone, smaller is better. Bone Native 0.41 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
 </picture>
 
 <!-- The numbers are here and in docs/art/numbers.blood. Change both, then draw the charts again. -->
 
 | The same screen | Bone Native | React Native | Flutter | SwiftUI |
 |---|---|---|---|---|
-| App on the iPhone | 0.39 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
-| The same, zipped | 0.19 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
+| App on the iPhone | 0.41 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
+| The same, zipped | 0.20 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
 | Memory | **12 MB** | 16 MB | - | 16 MB |
 
 - **It is much smaller than React Native and Flutter.** Both put their own engine into every app, and React Native a JavaScript engine too.
@@ -152,7 +151,7 @@ If you need any of this today, take React Native.
 | The same screen | Bone Native | React Native | Flutter | Kotlin |
 |---|---|---|---|---|
 | APK file | 0.39 MB | 15.0 MB | 14.5 MB | **0.03 MB** |
-| Unpacked | 0.36 MB | 16.3 MB | 14.9 MB | **0.07 MB** |
+| Unpacked | 0.38 MB | 16.3 MB | 14.9 MB | **0.07 MB** |
 | Memory | 30 MB | 88 MB | 136 MB | **25 MB** |
 | Cold start | **0.56 s** | 0.81 s | 1.82 s | 0.92 s |
 
@@ -175,7 +174,7 @@ If you need any of this today, take React Native.
   ours, React Native and Flutter time and memory, but not Kotlin. The starts went from 0.53 to 0.82 s here, 0.68 to 1.00 s in React Native, 1.65 to 2.61 s in
   Flutter and 0.79 to 1.13 s in Kotlin.
 - **React Native's APK does not run in that emulator.** We ran a copy with the same code, whose libraries Android unpacks while installing. All raw numbers: [`bench/android-results.md`](bench/android-results.md).
-- **Our sizes are from 26 December 2026,** after the alarm, the time wheels and the iPad came in. Our memory and start times are from the build of the day before,
+- **Our sizes are from 26 December 2026,** after rows of any height, notifications and more for screen readers came in. Our memory and start times are from the build of the day before,
   which was 0.37 MB on the iPhone and 0.35 MB on Android.
 - How size grows in a large app has not been measured.
 
@@ -237,11 +236,14 @@ python tools/names.py ../my-app && blood test              # its tests, without 
 An app that sets an alarm (`cmds.alarm_set`) says so in its `Info.plist` with `<key>BoneAlarm</key><true/>`. Only then does the Android app get the permissions,
 the two classes and the sound that this needs, about 40 KB. On the iPhone the alarm comes from the app's own add-on. `v.on_news` tells whether the phone took it.
 
+An app that shows notifications (`cmds.notify`, `cmds.notify_daily`) says `<key>BoneNotify</key><true/>` there. The first one asks the person for permission.
+`v.on_news` hears `opened ID` when one is tapped, also when that tap started the app.
+
 For the iPad, add 2 to `UIDeviceFamily` in the `Info.plist`; the script adds the icons and that the app turns in all directions there, which Apple wants.
 
 For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for Android.
 
-`blood check` and `blood test` need no phone tools and also work on Windows.
+`blood check` and `blood test` need no phone tools and also work on Windows. GitHub runs them for every example after each push, and builds for both phones.
 
 ## Examples
 
@@ -251,7 +253,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | [`rain`](examples/rain/app.blood) | Rain to fall asleep to. There is no recording: [`rain.blood`](examples/rain/rain.blood) calculates every drop while it plays |
 | [`ink`](examples/ink/app.blood) | An SVG drawing, mixed text styles and a font of its own |
 | [`alarm`](examples/alarm/app.blood) | An alarm, a dark screen that stays on, and sound until it rings |
-| [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, a long list, questions, sharing, saving |
+| [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, long lists, notifications, questions, sharing, saving |
 
 ## How it works
 
@@ -268,7 +270,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
   calls and [`droidkit.blood`](bone/droidkit.blood) lists them.
 - **Android needs five small Java classes,** for taps and other news, the screen reader, and sound that goes on in the background. The build writes them byte by
   byte with a Blood program, [`classes.blood`](tools/classes.blood). So there is no Java file and no Java compiler. An app with an alarm gets two more, which ring without
-  the app: Android's alarm clock starts our own sound, softly, and a minute later a second alarm checks that it plays. If not, a notification rings instead.
+  the app, and one with notifications gets two others. For the alarm, Android's alarm clock starts our own sound, softly, and a minute later a second alarm checks that it plays. If not, a notification rings instead.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
 - **Some things Apple offers to Swift only,** such as Live Activities. Bone Native has none of that, but an app may bring its own `ios/build.sh`:
   [`tools/iphone.sh`](tools/iphone.sh) runs it and links what it makes. Calls of a module that Bone Native does not know go to the app's class `BoneAddon`, and so does the alarm of `cmds.alarm_set`.
@@ -296,6 +298,8 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
   private Apple calls (`___ulock_wait`, `___ulock_wake`).
 - **An alarm on Android is lost when the person ends the app with "Force stop"** in the settings, until the app is opened again. Android does that to every app.
   On a phone with a PIN it rings before the first unlock after a restart, but the app itself can only show after it.
+- **Notifications on Android may come some minutes late** while the phone sleeps, and "Force stop" ends them too. They show the system's bell, not the app's icon.
+- **A list with rows of different heights guesses those it has not seen,** so its scroll bar can be a little off until then.
 - **Android builds are arm64 only.** When Android ends the whole app, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
 - It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.

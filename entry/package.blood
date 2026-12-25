@@ -7,7 +7,10 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
+            "bone_allowed"
             "bone_answer"
+            "bone_answered"
+            "bone_arrives"
             "bone_cancel"
             "bone_done"
             "bone_drag"
@@ -18,6 +21,7 @@ Package {
             "bone_flip"
             "bone_frame"
             "bone_hear"
+            "bone_hold"
             "bone_keys"
             "bone_layout"
             "bone_leave"
@@ -39,6 +43,7 @@ Package {
             "bone_slide"
             "bone_sound"
             "bone_submit"
+            "bone_tapped"
             "bone_timer"
             "bone_touch"
             "bone_type"

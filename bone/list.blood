@@ -3,6 +3,7 @@ namespace bone
 priv const SPARE_ROWS: u64 = 6
 
 pub fn Scroll.window(s: Scroll) -> (u64, u64) {
+    if s.feed { return s.feed_window() }
     if s.count == 0 || s.row <= 0.0 { return (0, 0) }
     let top = if s.y > 0.0 { (s.y / s.row).to_u64() } else { 0 }
     let rows = (s.height / s.row).to_u64() + 2
@@ -13,8 +14,125 @@ pub fn Scroll.window(s: Scroll) -> (u64, u64) {
 
 pub fn Scroll.stale(s: Scroll) -> bool {
     if s.count == 0 { return false }
+    if s.feed { return s.feed_stale() }
     let top = if s.y > 0.0 { (s.y / s.row).to_u64() } else { 0 }
     let rows = (s.height / s.row).to_u64() + 2
     let end = if top + rows > s.count { s.count } else { top + rows }
     top < s.first || end > s.last || s.first + SPARE_ROWS * 3 < top
+}
+
+// Rows of any height. They stand below each other in the ordinary layout, so what is on screen is always right. For all others there
+// is the height that they had when they were last seen, or the app's guess.
+
+/// No row at all.
+pub const NO_ROW: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+/// How long a page must lie still before it is put right, in milliseconds.
+pub const REST: f32 = 160.0
+
+/// The row with the gap below it.
+priv fn Scroll.tall(s: Scroll, i: u64) -> f32 {
+    let known = i < s.heights.len() && s.heights[i] >= 0.0
+    (if known { s.heights[i] } else { s.row }) + (if i + 1 < s.count { s.gap } else { 0.0 })
+}
+
+/// Where a row begins, from the top of the page. For the number after the last: where the rows end.
+pub fn Scroll.row_top(s: Scroll, i: u64) -> f32 {
+    let y = s.lead + s.slip
+    for k in 0..std.num.min(i, s.count) { y += s.tall(k) }
+    y
+}
+
+/// The row that covers `y`, or the last one.
+pub fn Scroll.row_under(s: Scroll, y: f32) -> u64 {
+    let end = s.lead + s.slip
+    for k in 0..s.count {
+        end += s.tall(k)
+        if end > y { return k }
+    }
+    if s.count > 0 { s.count - 1 } else { 0 }
+}
+
+/// Half a screen more on both sides.
+priv fn Scroll.feed_window(s: Scroll) -> (u64, u64) {
+    if s.count == 0 { return (0, 0) }
+    (s.row_under(s.y - s.height / 2.0), s.row_under(s.y + s.height * 1.5) + 1)
+}
+
+priv fn Scroll.feed_stale(s: Scroll) -> bool {
+    s.row_under(s.y) < s.first || s.row_under(s.y + s.height) + 1 > s.last || s.row_top(s.first) < s.y - s.height * 2.0
+}
+
+/// Gets a list ready to be drawn: `count` rows, and the page where it should be.
+pub fn Scroll.ready(mut s: Scroll, count: u64, guess: f32, gap: f32, lead: f32, tail: f32) {
+    s.feed = true
+    s.count = count
+    s.row = guess
+    s.gap = gap
+    s.lead = lead
+    s.tail = tail
+    while s.heights.len() < count { s.heights.push(-1.0) }
+    s.heights.truncate(count)
+    if s.aim != NO_ROW {
+        s.slip = 0.0
+        let aim = if count == 0 { 0 } else { std.num.min(s.aim, count - 1) }
+        let end = s.row_top(count) + tail - s.height
+        s.y = std.num.max(0.0, std.num.min(s.row_top(aim) - lead, end))
+        s.push = true
+    }
+    let first = s.row_under(s.y - s.height / 2.0)
+    // Put right what `learn` left askew: when the page lies still, or where there is no room to hide it.
+    if s.slip != 0.0 && (s.calm || first == 0 || s.row_top(first) < lead) {
+        s.y = std.num.max(0.0, s.y - s.slip)
+        s.slip = 0.0
+        s.push = true
+    }
+    s.calm = false
+}
+
+/// The phone has laid out the rows on screen, and now their heights are known. True when the list must be drawn again.
+///
+/// Rows above the one at the top may turn out taller or shorter than thought. What the person reads must not jump then, and the page
+/// may still be moving, so nothing is scrolled: all rows stay where they are, a little beside their right place. That is `slip`.
+pub fn View.learn<Msg>(mut v: View<Msg>, l: Layout) -> bool {
+    let news = false
+    for n in 0..v.scrolls.len() {
+        if !v.scrolls[n].feed { continue }
+        let at = v.tree.find(v.scrolls[n].id)
+        if at == NONE { continue }
+        let page = at.to_u64() + 1
+        let end = v.tree.nodes[at.to_u64()].end.to_u64()
+        if page < end && v.tree.nodes[page].view == V_REFRESH { page = v.tree.nodes[page].end.to_u64() }
+        if page >= end { continue }
+        let heights: Vec<f32> = []
+        // Past the empty space above the first row.
+        let c = v.tree.nodes[page + 1].end.to_u64()
+        while c < v.tree.nodes[page].end.to_u64() {
+            heights.push(l.frames[c].h)
+            c = v.tree.nodes[c].end.to_u64()
+        }
+        if v.scrolls[n].learn(heights, l.frames[at.to_u64()].h) { news = true }
+    }
+    news
+}
+
+/// `heights` begin with the first row that was drawn.
+pub fn Scroll.learn(mut s: Scroll, heights: Vec<f32>, height: f32) -> bool {
+    let top = s.row_under(s.y)
+    let was = s.row_top(top)
+    let news = false
+    for i in 0..heights.len() {
+        let at = s.first + i
+        if at >= s.heights.len() || (s.heights[at] - heights[i]).abs() < 0.2 { continue }
+        s.heights[at] = heights[i]
+        news = true
+    }
+    if height > 0.0 && (s.height - height).abs() > 0.5 {
+        s.height = height
+        news = news || s.aim != NO_ROW || s.stale()
+    }
+    s.slip += was - s.row_top(top)
+    if s.slip.abs() < 0.1 { s.slip = 0.0 }
+    if !news { s.aim = NO_ROW }
+    news
 }

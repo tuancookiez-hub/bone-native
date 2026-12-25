@@ -6,11 +6,13 @@ pub struct State {
     loading: bool = false, status: u32 = 0, body: str = "", picked: str = "nothing yet", saved: str = "", long: bool = false, open: u32 = 0
     pulling: bool = false, pulls: u32 = 0, ticks: u32 = 0
     awake: bool = false, dim: f32 = -1.0, playing: bool = false, news: str = ""
+    lines: u64 = 400, gone: str = "", like: bool = false
 }
 
 @derive(Eq)
 pub enum Msg {
     Name(str), Secret(str), Submit, Flip(bool), Press, Long, Load, Loaded(u32, str), Ask, Picked(str), Share, Copy, Link, Save, Restore(str), Open(u32), Pull, Pulled, Tick, Feel(bone.Haptic), Awake, Dim(f32), Alarm, NoAlarm, News(str), Play, Playing, Silent
+    Notify(f32), NoNotify, Daily, Say, End, Middle, Gone(u64), Like
 }
 
 const BONE: bone.Color = bone.rgb(0xEFE6CF)
@@ -73,8 +75,26 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
         }
         .Playing => { s.playing = true }
         .Silent => { s.playing = false }
+        .Notify(wait) => cmds.notify("bone", "A bone", if wait > 0.0 { "It waited for you." } else { "It is here at once." }, wait)
+        .NoNotify => cmds.notify_cancel("bone")
+        .Daily => {
+            let next = cmds.clock()
+            let minute = next.hour * 60 + next.minute + 1
+            cmds.notify_daily("daily", "A daily bone", "Every day at this time.", minute / 60 % 24, minute % 60)
+        }
+        .Say => {
+            s.lines += 1
+            cmds.scroll_to_end("nav/chat/feed")
+            cmds.announce("Said")
+        }
+        .End => cmds.scroll_to_end("nav/chat/feed")
+        .Middle => cmds.scroll_to_row("nav/chat/feed", 200)
+        .Gone(i) => { s.gone = "$i" }
+        .Like => { s.like = !s.like }
     }
 }
+
+const WORDS: str = "Some have much to say and some do not. "
 
 fn button(mut v: bone.View<Msg>, key: str, label: str, move msg: Msg) {
     v.button(key, label, move msg, bone.Style { background: BLOOD, color: bone.WHITE, padding_x: 16.0, padding_y: 11.0, radius: 10.0, font_size: 15.0, weight: .Semibold, press_opacity: 0.6 })
@@ -119,6 +139,24 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
                 v.list("list", 1000, 48.0, bone.Style { padding_left: 20.0 + v.env.left, padding_right: 20.0 }) { mut v, i => v.text("row", "Bone number $i of 1000", bone.Style { font_size: 16.0, color: ink }) }
             }
         }
+        if s.open == 3 {
+            v.screen("chat", bone.Screen { title: "Lines", tint: BLOOD, background: paper, title_color: ink }) { mut v =>
+                v.on_back(.Open(0))
+                v.row("bar", bone.Style { gap: 8.0, padding: 10.0, wrap: true, align: .Center }) { mut v =>
+                    button(mut v, "say", "Say", .Say)
+                    button(mut v, "middle", "Line 200", .Middle)
+                    button(mut v, "end", "Last", .End)
+                    v.text("gone", "gone: ${s.gone}", bone.Style { font_size: 15.0, color: ink })
+                }
+                v.feed("feed", s.lines, 70.0, bone.Style { flex: 1.0, padding_x: 16.0 + v.env.left, padding_top: 8.0, padding_bottom: v.env.bottom + 12.0, gap: 8.0 }) { mut v, i =>
+                    v.col("bubble", bone.Style { background: if i % 3 == 0 { BLOOD } else { DIM }, radius: 14.0, padding: 12.0 }) { mut v =>
+                        v.on_long_press(.Gone(i))
+                        v.hold_label("Delete")
+                        v.text("words", "Line $i. ${WORDS.repeat(i * 7 % 5)}", bone.Style { font_size: 16.0, color: bone.WHITE })
+                    }
+                }
+            }
+        }
         if s.open == 2 {
             v.screen("sheet", bone.Screen { presentation: .Sheet, half: true, background: bone.WHITE }) { mut v =>
                 v.on_back(.Open(0))
@@ -141,6 +179,7 @@ fn home(s: State, mut v: bone.View<Msg>) {
         v.text("about", about(v), line)
         v.text("pulls", "pulled ${s.pulls} times", line)
         button(mut v, "open", "Open a second page", .Open(1))
+        button(mut v, "lines", "Lines of any height", .Open(3))
         head(mut v, "h1", "TYPING")
         v.field("name", s.name, bone.Field { placeholder: "Your name", return_key: .Send, capitalize: .Words }, field) { move t => .Name(move t) }
         v.on_submit(.Submit)
@@ -178,6 +217,19 @@ fn home(s: State, mut v: bone.View<Msg>) {
             button(mut v, "alarm", "Alarm", .Alarm)
             button(mut v, "noalarm", "No alarm", .NoAlarm)
             button(mut v, "play", if s.playing { "Pause" } else { "Play" }, .Play)
+        }
+        v.row("notes", bone.Style { gap: 8.0, wrap: true, align: .Center }) { mut v =>
+            button(mut v, "now", "Notify", .Notify(0.0))
+            button(mut v, "soon", "In 8 seconds", .Notify(8.0))
+            button(mut v, "daily", "Daily", .Daily)
+            button(mut v, "never", "Take back", .NoNotify)
+            v.col("like", bone.Style { padding: 10.0, radius: 10.0, border_width: 2.0, border_color: BLOOD, background: if s.like { BLOOD } else { bone.CLEAR } }) { mut v =>
+                v.on_press(.Like)
+                v.role(.Switch)
+                v.checked(s.like)
+                v.label("Likes bones")
+                v.text("t", "Like", line)
+            }
         }
         v.text("news", "news: ${s.news}", line)
         head(mut v, "h5", "SIDEWAYS")

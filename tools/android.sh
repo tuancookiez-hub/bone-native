@@ -2,6 +2,7 @@
 # Builds an app for Android: tools/android.sh examples/rain
 # An app that uses `cmds.alarm_set` says so in its Info.plist: <key>BoneAlarm</key><true/>. Only then does it get the permissions, the
 # classes and the sound of the alarm.
+# An app that uses `cmds.notify` says <key>BoneNotify</key><true/> in the same way.
 # Needs the Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME), Java for the signing tool, and Blood. The result is build/android/NAME.apk.
 set -euo pipefail
 app=$(cd "${1:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are, so it may be anywhere
@@ -20,14 +21,18 @@ blood build droid --release --opt=${BONE_OPT:-z} --lto=full --emit cdylib --targ
 # That program runs here, so it needs a clang for this machine: the one of the NDK will do.
 if ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang | head -1)}; fi
 alarm=$(python3 -c 'import plistlib,sys; print("alarm" if plistlib.load(open(sys.argv[1],"rb")).get("BoneAlarm") else "")' "$app/Info.plist")
-blood run tools/classes.blood -- "$out/$name/classes.dex" $alarm
+notes=$(python3 -c 'import plistlib,sys; print("notes" if plistlib.load(open(sys.argv[1],"rb")).get("BoneNotify") else "")' "$app/Info.plist")
+blood run tools/classes.blood -- "$out/$name/classes.dex" $alarm $notes
 # The id and the name are in the app's Info.plist, for both phones.
 plist() { python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get(sys.argv[2]) or p["CFBundleName"])' "$app/Info.plist" "$1"; }
 sed -e "s/{id}/$(plist CFBundleIdentifier)/" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
+without() { sed -i.old "/<!-- $1/,/<!-- end of $1/d" "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"; }
+[ -n "$notes" ] || without notes
+[ -n "$alarm$notes" ] || without either
 if [ -n "$alarm" ]; then
   mkdir -p "$out/$name.res/raw"; blood run tools/ring.blood -- "$out/$name.res/raw/ring.wav"
 else
-  sed -i.old '/<!-- alarm/,/<!-- end of alarm/d' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
+  without alarm
 fi
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
 extra=(); if [ -d "$app/assets" ]; then extra=(-A "$app/assets"); fi

@@ -18,6 +18,8 @@ priv struct Piece {
     /// The picture it waits for, and what it was last told.
     serial: u64 = 0
     told: u64 = 0
+    /// Whether a screen reader can press it long.
+    holds: bool = false
 }
 
 pub struct Host<S, Msg> {
@@ -53,6 +55,9 @@ pub struct Host<S, Msg> {
     page: u32 = NONE
     /// The names of the app's own fonts, once they are found.
     faces: Vec<u64> = []
+    /// The function that hears whether notifications are allowed.
+    allow: u64 = 0
+    notes: Notes = Notes {}
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -83,8 +88,8 @@ pub layer PhoneRuler: Ruler needs { Kit } {
 }
 
 /// `sound` is the shared memory of the sound and the function that fills it, or zeros.
-pub fn Host.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, root: u64, shared: u64, call: u64, answer: u64, expire: u64) -> Host<S, Msg> {
-    Host<S, Msg> { app: Runtime.new<S, Msg>(move state), root, sound: Sounder { shared, call }, answer, expire }
+pub fn Host.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, root: u64, shared: u64, call: u64, answer: u64, expire: u64, allow: u64) -> Host<S, Msg> {
+    Host<S, Msg> { app: Runtime.new<S, Msg>(move state), root, sound: Sounder { shared, call }, answer, expire, allow }
 }
 
 /// Something happened. `a` and `b` are what UIKit sent along.
@@ -109,9 +114,14 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             h.started = true
             h.send(move w, draw, on)
             h.ready()
+            let late = Wire {}
+            for text in std.mem.take(mut h.notes.early) { h.outside_news(mut late, text) }
+            h.send(move late, draw, on)
             return
         }
     } else if !h.started {
+        // A tap on a notification may start the app, and is told before there is a page.
+        if what == AT_WORDS { h.notes.early.push(Kit.utf8(Obj { raw: a }) ?? "") }
         return
     } else if what >= AT_TOUCH && what <= AT_CANCEL {
         h.touch(mut w, what, a, b)
@@ -480,6 +490,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
         }
     }
     provide { PhoneRuler } { h.layout.run(h.app.view.tree, h.env.width, h.env.height) }
+    if h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = Obj { raw: h.pieces[slot].obj }
@@ -757,6 +768,12 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         ok = h.screen_call(method, args)
     } else if module == "alarm" {
         ok = h.alarm_call(method, args)
+    } else if module == "notify" {
+        ok = h.note_call(method, args)
+    } else if module == "reader" {
+        let texts = list_words(args)
+        ok = texts.len() == 1
+        if ok { Kit.announce(1008, words(texts[0]).raw) }
     } else if module == "http" {
         h.jobs += 1
         begin_work(h.root, token, 0, 0, list_words(args))

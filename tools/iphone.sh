@@ -24,6 +24,8 @@ if [ -f "$app/ios/build.sh" ]; then
   KIND=$kind SDK=$sdk TRIPLE=$triple OUT="$PWD/$out" PARTS="$PWD/$parts" APP="$app" bash "$app/ios/build.sh"
   extra=($parts/*.o -L"$(xcrun --sdk $sdk --show-sdk-path)/usr/lib/swift" -L"$(dirname "$(xcrun -f swiftc)")/../lib/swift/$sdk")
 fi
+# Only an app that shows notifications says BoneNotify in its Info.plist.
+if [ "$(plutil -extract BoneNotify raw "$app/Info.plist" 2>/dev/null)" = true ]; then extra+=(-framework UserNotifications); fi
 xcrun --sdk $sdk clang -target $triple -isysroot "$(xcrun --sdk $sdk --show-sdk-path)" build/$kind/libapp.a ${extra[@]+"${extra[@]}"} -o "$out/$name" \
   -Wl,-e,_bone_main -Wl,-dead_strip -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework CoreText \
   -framework AudioToolbox -framework AVFAudio -framework MediaPlayer -lobjc

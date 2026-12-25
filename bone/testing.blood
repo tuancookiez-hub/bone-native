@@ -422,6 +422,28 @@ pub fn Test.bar_height<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Te
     t.numbers(slot, E_HEADER_HEIGHT_CHANGE, [height])
 }
 
+/// The phone has measured the rows of a `View.feed` that are drawn: each has the height that `tall` says.
+pub fn Test.measure<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, tall: |u64| -> f32) {
+    let id = Id.of(path)
+    for _ in 0..12 {
+        let news = false
+        for i in 0..t.app.view.scrolls.len() {
+            if t.app.view.scrolls[i].id != id { continue }
+            let heights: Vec<f32> = []
+            for row in t.app.view.scrolls[i].first..t.app.view.scrolls[i].last { heights.push(tall(row)) }
+            news = t.app.view.scrolls[i].learn(heights, t.app.env.height)
+        }
+        if !news { return }
+        let w = Wire {}
+        w.word(EV_REDRAW)
+        t.feed(w)
+    }
+    assert false
+}
+
+/// A long press by a screen reader.
+pub fn Test.hold<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_ACCESSIBILITY_ACTION) }
+
 priv fn Test.numbers<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, slot: u32, name: u32, values: Vec<f32>) {
     let w = Wire {}
     w.word(EV_NATIVE)

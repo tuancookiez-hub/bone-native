@@ -1,0 +1,144 @@
+/// Lists whose rows have different heights, and what a screen reader hears.
+namespace bone
+
+@derive(Copy, Eq)
+enum ChatMsg { Say, End, Row(u64), Gone(u64), Tapped(u64) }
+
+@derive(Copy)
+struct Chat { count: u64 = 500, gone: u64 = 0, tapped: u64 = 0 }
+
+priv fn draw_chat(s: Chat, mut v: View<ChatMsg>) {
+    v.feed("chat", s.count, 60.0, Style { padding_top: 10.0, padding_bottom: 20.0, gap: 5.0 }) { mut v, i =>
+        v.on_press(.Tapped(i))
+        v.on_long_press(.Gone(i))
+        v.hold_label("Delete")
+        v.role(.Checkbox)
+        v.checked(i == s.tapped)
+        v.text("words", "Line $i", Style {})
+    }
+    v.button("say", "Say", .Say, Style {})
+    v.button("end", "End", .End, Style {})
+    v.button("far", "Far", .Row(300), Style {})
+}
+
+priv fn on_chat(mut s: Chat, move msg: ChatMsg, mut cmds: Cmds<ChatMsg>) {
+    match move msg {
+        .Say => {
+            s.count += 1
+            cmds.scroll_to_end("chat")
+            cmds.announce("Sent")
+        }
+        .End => cmds.scroll_to_end("chat")
+        .Row(i) => cmds.scroll_to_row("chat", i)
+        .Gone(i) => { s.gone = i }
+        .Tapped(i) => { s.tapped = i }
+    }
+}
+
+/// From 40 to 100.
+priv fn tall(i: u64) -> f32 { 40.0 + (i * 7 % 13).to_f32() * 5.0 }
+
+/// Where row `i` begins when all are measured.
+priv fn right_place(i: u64) -> f32 {
+    let y: f32 = 10.0
+    for k in 0..i { y += tall(k) + 5.0 }
+    y
+}
+
+priv fn chat() -> Test<Chat, ChatMsg> {
+    let t = Test.open<Chat, ChatMsg>(Chat {}, draw_chat, on_chat)
+    t.measure("chat") { i => tall(i) }
+    t
+}
+
+/// Where the first row that exists begins on the page.
+priv fn above(t: Test<Chat, ChatMsg>) -> f32 { std.num.parse_f64(t.prop("chat/~above", "height")).to_f32() catch { _ => -1.0 } }
+
+test "a feed draws only the rows near the screen, and learns their heights" {
+    let t = chat()
+    assert t.has("chat/0") && t.has("chat/12") && !t.has("chat/60")
+    assert above(t) == 0.0
+    let s = t.app.view.scrolls[0].clone()
+    assert s.heights[3] == tall(3) && s.heights[400] < 0.0
+    // It covers the screen and half of one more.
+    assert right_place(s.last) >= 852.0 * 1.5
+}
+
+test "scrolling down needs no correction" {
+    let t = chat()
+    let y: f32 = 0.0
+    while y < 6000.0 {
+        y += 300.0
+        t.scroll_to("chat", y)
+        t.measure("chat") { i => tall(i) }
+        assert t.app.view.scrolls[0].slip == 0.0
+    }
+    let s = t.app.view.scrolls[0].clone()
+    assert (s.row_top(s.first) - right_place(s.first)).abs() < 0.1
+    assert s.row_top(s.row_under(y)) <= y
+    assert t.screen.commands.len() == 0
+}
+
+test "the end is really the end, also after a new row" {
+    let t = chat()
+    t.tap("end")
+    t.measure("chat") { i => tall(i) }
+    let s = t.app.view.scrolls[0].clone()
+    assert s.last == 500 && s.aim == NO_ROW
+    assert (s.y + 852.0 - (s.row_top(500) + 20.0)).abs() < 0.1
+    t.tap("say")
+    t.measure("chat") { i => tall(i) }
+    let s = t.app.view.scrolls[0].clone()
+    assert t.has("chat/500") && (s.y + 852.0 - (s.row_top(501) + 20.0)).abs() < 0.1
+    assert t.called("reader", "say") == "[\"Sent\"]"
+}
+
+test "a row in the middle comes to the top, and nothing jumps on the way up" {
+    let t = chat()
+    t.tap("far")
+    t.measure("chat") { i => tall(i) }
+    let s = t.app.view.scrolls[0].clone()
+    assert s.row_under(s.y + 10.5) == 300 && (s.row_top(300) - 10.0 - s.y).abs() < 0.1
+    let y = s.y
+    for _ in 0..40 {
+        y -= 200.0
+        t.scroll_to("chat", y)
+        let s = t.app.view.scrolls[0].clone()
+        let row = s.row_under(y)
+        let before = s.row_top(row) - y
+        t.measure("chat") { i => tall(i) }
+        let s = t.app.view.scrolls[0].clone()
+        // The row that is read stays where it is on the screen.
+        assert (s.row_top(row) - s.y - before).abs() < 0.2
+        y = s.y
+    }
+    // Once the page lies still, all is in its right place again.
+    let s = t.app.view.scrolls[0].clone()
+    let row = s.row_under(s.y)
+    let before = s.row_top(row) - s.y
+    t.wait(400.0)
+    let s = t.app.view.scrolls[0].clone()
+    assert s.slip == 0.0 && (s.row_top(row) - s.y - before).abs() < 0.2
+}
+
+test "a feed that gets shorter or empty" {
+    let t = chat()
+    t.tap("end")
+    t.measure("chat") { i => tall(i) }
+    t.app.state.count = 3
+    t.tap("far")
+    t.measure("chat") { i => tall(i) }
+    assert t.has("chat/2") && !t.has("chat/3")
+    t.app.state.count = 0
+    t.tap("end")
+    assert !t.has("chat/0")
+}
+
+test "a screen reader can press long, and hears what is on" {
+    let t = chat()
+    assert t.prop("chat/2", "checked") == "false" && t.prop("chat/2", "holdLabel") == "Delete"
+    t.tap("chat/2")
+    assert t.prop("chat/2", "checked") == "true"
+    t.hold("chat/4")
+    assert t.app.state.gone == 4 && t.app.state.tapped == 2
+}

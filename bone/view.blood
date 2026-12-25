@@ -40,6 +40,19 @@ pub struct Scroll {
     long: f32 = 0.0
     page: bool = false
     over: bool = true
+    /// Only for `View.feed`: how tall each row really is, below 0 while nobody knows, and the space around them.
+    feed: bool = false
+    heights: Vec<f32> = []
+    gap: f32 = 0.0
+    lead: f32 = 0.0
+    tail: f32 = 0.0
+    /// How far the rows stand below their right place. See `View.learn`.
+    slip: f32 = 0.0
+    /// The row that should be at the top, and whether the phone must be told where the page is.
+    aim: u64 = NO_ROW
+    push: bool = false
+    calm: bool = false
+    rest: u32 = 0
 }
 
 pub struct Task {
@@ -415,6 +428,15 @@ pub fn View.label<Msg>(mut v: View<Msg>, text: str) {
     v.tree.nodes[i.to_u64()].flags |= F_LABEL
     v.set_str(i, K_ACCESSIBILITY_LABEL, text)
 }
+
+/// Whether your own switch or checkbox is on, for a screen reader. Give it the role too: `v.role(.Switch)`.
+pub fn View.checked<Msg>(mut v: View<Msg>, on: bool) { v.set_bool(v.parent(), K_CHECKED, on) }
+
+/// The one that is chosen among several, such as a tab, for a screen reader.
+pub fn View.selected<Msg>(mut v: View<Msg>, on: bool) { v.set_bool(v.parent(), K_SELECTED, on) }
+
+/// What a long press does, in a word or two, such as "Delete". A screen reader offers it by this name.
+pub fn View.hold_label<Msg>(mut v: View<Msg>, text: str) { v.set_str(v.parent(), K_HOLD_LABEL, text) }
 
 @derive(Copy, Eq)
 pub enum Role { Button, Link, Header, Image, Switch, Checkbox }
