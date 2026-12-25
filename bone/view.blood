@@ -13,6 +13,7 @@ pub const P_FLAG: u32 = 2
 pub const P_REPLY: u32 = 3
 pub const P_NUM: u32 = 4
 pub const P_POINT: u32 = 5
+pub const P_NEWS: u32 = 6
 
 pub struct Probe {
     id: Id = Id {}
@@ -159,6 +160,8 @@ pub fn View.probing<Msg>(v: View<Msg>, id: Id, kind: u32) -> bool { v.probe.kind
 pub fn View.skips<Msg>(v: View<Msg>) -> bool {
     if v.probe.kind == P_NONE { return false }
     if v.reply is .Some(_) { return true }
+    // News belongs to no view, so it looks everywhere.
+    if v.probe.kind == P_NEWS { return false }
     let id = v.parent_id()
     for t in v.probe.trail {
         if t == id { return false }
@@ -329,6 +332,12 @@ pub fn View.span<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
 pub fn View.on_sound<Msg>(mut v: View<Msg>, move playing: Msg, move stopped: Msg) {
     v.sound_on = v.keep(move playing)
     v.sound_off = v.keep(move stopped)
+}
+
+/// Words from outside the app, one text each time: "alarm set", "alarm off", "alarm denied" (the person did not allow it), "alarm missing"
+/// (this phone has no such alarm), "alarm failed", "alarm rings", "alarm stopped", and whatever an add-on of the app sends.
+pub fn View.on_news<Msg>(mut v: View<Msg>, send: |move str| -> Msg) {
+    if v.probe.kind == P_NEWS && v.reply is .None { v.reply = .Some(send(v.probe.text.clone())) }
 }
 
 pub fn View.on_press<Msg>(mut v: View<Msg>, move msg: Msg) {

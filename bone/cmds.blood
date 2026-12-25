@@ -88,6 +88,24 @@ pub fn Cmds.sound_info<Msg>(mut c: Cmds<Msg>, title: str, line: str) {
 /// Plays together with the music or podcast of another app instead of ending it.
 pub fn Cmds.sound_beside<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("sound", "beside", "[$on]") }
 
+/// Keeps the screen on while this app is on it, such as for a clock beside the bed.
+pub fn Cmds.keep_awake<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("screen", "awake", "[$on]") }
+
+/// How bright the screen is while this app is on it, from 0 to 1. Below 0 gives back what the person had, and so does leaving the app.
+pub fn Cmds.dim<Msg>(mut c: Cmds<Msg>, level: f32) {
+    let to = if level < 0.0 { -1.0f32 } else { std.num.min(level, 1.0) }
+    c.call("screen", "dim", "[$to]")
+}
+
+/// Rings once, when the clock next shows this time, also while the phone is locked or silent. There is one alarm: a new one takes the place
+/// of the old. Whether the phone really took it comes to `View.on_news`: "alarm set", "alarm denied", "alarm missing" or "alarm failed".
+pub fn Cmds.alarm_set<Msg>(mut c: Cmds<Msg>, hour: i64, minute: i64, title: str) {
+    let t = quoted(title)
+    c.call("alarm", "set", "[$hour,$minute,$t]")
+}
+
+pub fn Cmds.alarm_off<Msg>(mut c: Cmds<Msg>) { c.call("alarm", "off", "[]") }
+
 pub fn Cmds.open_url<Msg>(mut c: Cmds<Msg>, url: str) {
     let args = quoted(url)
     c.call("linking", "openURL", "[$args]")

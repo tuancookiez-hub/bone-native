@@ -1,0 +1,77 @@
+/// Waking up: the screen at night, the alarm, and news from outside the app.
+namespace bone
+
+@derive(Eq)
+enum WakeMsg { Evening, Morning, News(str) }
+
+struct Wake { news: Vec<str> = [] }
+
+priv fn draw_wake(s: Wake, mut v: View<WakeMsg>) {
+    v.button("evening", "Evening", .Evening, Style {})
+    v.button("morning", "Morning", .Morning, Style {})
+    v.text("last", if s.news.is_empty() { "nothing" } else { s.news[s.news.len() - 1].clone() }, Style {})
+    // Also from deep inside a page.
+    v.col("a", Style {}) { mut v => v.col("b", Style {}) { mut v => v.on_news { move t => .News(move t) } } }
+}
+
+priv fn draw_no_wake(_: Wake, mut v: View<WakeMsg>) { v.text("a", "b", Style {}) }
+
+priv fn on_wake(mut s: Wake, move msg: WakeMsg, mut cmds: Cmds<WakeMsg>) {
+    match move msg {
+        .Evening => {
+            cmds.keep_awake(true)
+            cmds.dim(0.25)
+            cmds.alarm_set(6, 45, "Rise \"5\"")
+        }
+        .Morning => {
+            cmds.keep_awake(false)
+            cmds.dim(-0.5)
+            cmds.alarm_off()
+        }
+        .News(t) => s.news.push(move t)
+    }
+}
+
+test "the screen at night" {
+    let t = Test.open<Wake, WakeMsg>(Wake {}, draw_wake, on_wake)
+    t.tap("evening")
+    assert list_numbers(t.called("screen", "awake")) == [1.0]
+    assert list_numbers(t.called("screen", "dim")) == [0.25]
+    t.tap("morning")
+    assert list_numbers(t.called("screen", "awake")) == [0.0]
+    assert list_numbers(t.called("screen", "dim")) == [-1.0]
+}
+
+test "an alarm is an hour, a minute and a title" {
+    let t = Test.open<Wake, WakeMsg>(Wake {}, draw_wake, on_wake)
+    t.tap("evening")
+    let args = t.called("alarm", "set")
+    assert args == "[6,45,\"Rise \\\"5\\\"\"]"
+    assert list_words(args) == ["Rise \"5\""]
+    assert t.called("alarm", "off") == ""
+    t.tap("morning")
+    assert t.called("alarm", "off") == "[]"
+}
+
+test "news reaches the app, one text at a time" {
+    let t = Test.open<Wake, WakeMsg>(Wake {}, draw_wake, on_wake)
+    t.news("alarm set")
+    assert t.text("last") == "alarm set"
+    t.news("alarm rings")
+    t.news("play Rain – soft")
+    assert t.text("last") == "play Rain – soft"
+    assert t.app.state.news.len() == 3
+    let w = Wire {}
+    for text in ["alarm stopped", "stop"] {
+        w.word(EV_NEWS)
+        w.str(text)
+    }
+    t.feed(w)
+    assert t.app.state.news.len() == 5 && t.app.state.news[3] == "alarm stopped" && t.text("last") == "stop"
+}
+
+test "an app that does not listen to news is not disturbed" {
+    let t = Test.open<Wake, WakeMsg>(Wake {}, draw_no_wake, on_wake)
+    t.news("alarm rings")
+    assert t.app.state.news.is_empty()
+}

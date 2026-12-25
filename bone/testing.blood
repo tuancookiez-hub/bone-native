@@ -398,6 +398,14 @@ pub fn Test.sound_news<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Te
     t.feed(w)
 }
 
+/// A text from outside the app, such as "alarm rings".
+pub fn Test.news<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, text: str) {
+    let w = Wire {}
+    w.word(EV_NEWS)
+    w.str(text)
+    t.feed(w)
+}
+
 pub fn Test.scroll_to<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, y: f32) { t.scroll_in(path, y, 2000.0) }
 
 pub fn Test.scroll_in<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, y: f32, long: f32) {
