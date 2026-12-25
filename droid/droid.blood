@@ -85,6 +85,10 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
         // Answers that must be known before the app hears the news, which may change them.
         let back = name == "onKey" && d.is_back(args)
         if e.kind == bone.AT_PULL { d.set(bone.D_PULL, 0) }
+        if e.kind == bone.AT_LINE {
+            d.fit_line(e.what, args)
+            return 0
+        }
         if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {
             d.frame()
             // While the app is busy with the last news, more of it is dropped, as on the iPhone.

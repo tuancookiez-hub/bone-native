@@ -1,0 +1,8 @@
+namespace app
+
+test "the skull wakes" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    assert !t.has("page/art/face/skull/left")
+    t.tap("page/art/face")
+    assert t.has("page/art/face/skull/left")
+}

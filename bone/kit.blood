@@ -145,6 +145,43 @@ pub extern service Kit {
     @objc("fontDescriptor") fn descriptor(o: Obj) -> Obj;
     @objc("fontDescriptorWithDesign:") fn design(o: Obj, name: Obj) -> Obj;
     @objc("fontWithDescriptor:size:") fn font_of(class: Obj, d: Obj, size: f64) -> Obj;
+    @objc("systemFontOfSize:weight:width:") fn wide_font(class: Obj, size: f64, weight: f64, width: f64) -> Obj;
+    @objc("fontWithName:size:") fn font_named(class: Obj, name: Obj, size: f64) -> u64;
+    @objc("symbolicTraits") fn font_traits(o: Obj) -> u32;
+    @objc("fontDescriptorWithSymbolicTraits:") fn with_traits(o: Obj, traits: u32) -> u64;
+    @objc("lineHeight") fn line_height(font: Obj) -> f64;
+    @objc("mainBundle") fn bundle(class: Obj) -> Obj;
+    @objc("pathForResource:ofType:inDirectory:") fn file(o: Obj, name: Obj, kind: Obj, folder: Obj) -> u64;
+    @objc("fileURLWithPath:") fn file_url(class: Obj, path: Obj) -> Obj;
+    fn add_font(url: Obj, scope: u32, error: u64) -> bool = "CTFontManagerRegisterFontsForURL";
+    fn fonts_in(url: Obj) -> u64 = "CTFontManagerCreateFontDescriptorsFromURL";
+    fn font_fact(d: Obj, name: Obj) -> u64 = "CTFontDescriptorCopyAttribute";
+    @objc("setAttributedText:") fn set_rich(o: Obj, s: Obj);
+    @objc("appendAttributedString:") fn append(o: Obj, s: Obj);
+    @objc("numberWithDouble:") fn real(class: Obj, n: f64) -> Obj;
+    @objc("setAlignment:") fn set_side(o: Obj, a: i64);
+    @objc("setLineBreakMode:") fn set_break(o: Obj, mode: i64);
+    @objc("setMinimumLineHeight:") fn set_least(o: Obj, h: f64);
+    @objc("setMaximumLineHeight:") fn set_most(o: Obj, h: f64);
+    // Drawings.
+    fn path() -> u64 = "CGPathCreateMutable";
+    fn path_move(p: u64, turn: u64, x: f64, y: f64) = "CGPathMoveToPoint";
+    fn path_line(p: u64, turn: u64, x: f64, y: f64) = "CGPathAddLineToPoint";
+    fn path_curve(p: u64, turn: u64, ax: f64, ay: f64, bx: f64, by: f64, x: f64, y: f64) = "CGPathAddCurveToPoint";
+    fn path_close(p: u64) = "CGPathCloseSubpath";
+    fn path_end(p: u64) = "CGPathRelease";
+    @objc("setPath:") fn set_path(o: Obj, p: u64);
+    @objc("setFillColor:") fn set_fill(o: Obj, c: Obj);
+    @objc("setFillRule:") fn set_fill_rule(o: Obj, s: Obj);
+    @objc("setStrokeColor:") fn set_stroke(o: Obj, c: Obj);
+    @objc("setLineWidth:") fn set_line(o: Obj, w: f64);
+    @objc("setLineCap:") fn set_cap(o: Obj, s: Obj);
+    @objc("setLineJoin:") fn set_join(o: Obj, s: Obj);
+    @objc("setMiterLimit:") fn set_miter(o: Obj, n: f64);
+    @objc("setOpacity:") fn set_seen(o: Obj, a: f32);
+    @objc("setContentsScale:") fn set_sharp(o: Obj, k: f64);
+    @objc("sublayers") fn layers(o: Obj) -> u64;
+    @objc("setMaskedCorners:") fn set_corners(o: Obj, which: u64);
 
     // Controls.
     @objc("addTarget:action:forControlEvents:") fn on(o: Obj, target: Obj, sel: Sel, events: u64);

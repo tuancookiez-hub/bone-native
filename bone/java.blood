@@ -181,6 +181,11 @@ pub fn Droid.int_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr
     (Vm.word2(d.f(100), d.env, o, id) & 0xFFFF_FFFF).to_u32().to_i32()
 }
 
+pub fn Droid.set_int_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr, v: i32) needs { Vm, std.Unsafe } {
+    let id = Vm.member(d.f(94), d.env, d.class(class), name, c"I")
+    if d.calm() && o != 0 && id != 0 { Vm.none3(d.f(109), d.env, o, id, ji(v)) }
+}
+
 pub fn Droid.float_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr) -> f32 needs { Vm, std.Unsafe } {
     let id = Vm.member(d.f(94), d.env, d.class(class), name, c"F")
     if !d.calm() || o == 0 || id == 0 { return 0.0 }

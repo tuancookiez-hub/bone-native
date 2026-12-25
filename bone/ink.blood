@@ -1,0 +1,192 @@
+/// What both phones need to know before they draw: the shapes of an svg, borders on single sides, and texts in more than one style.
+/// `ink_phone.blood` and `ink_droid.blood` do the drawing.
+namespace bone
+
+/// One shape, ready to draw: in points, from the corner of its view. `cap` and `join` count as in `Shape`.
+pub struct InkShape {
+    pub path: Trace
+    pub fill: Color = Color { argb: 0 }
+    pub stroke: Color = Color { argb: 0 }
+    pub width: f32 = 1.0
+    pub cap: u32 = 0
+    pub join: u32 = 0
+    pub miter: f32 = 4.0
+    pub evenodd: bool = false
+    pub opacity: f32 = 1.0
+}
+
+pub fn is_svg(view: u32) -> bool { view == V_SVG || view == V_SVG_ANDROID }
+
+/// Shapes and groups have no view of their own: the svg around them draws them.
+pub fn is_shape(view: u32) -> bool { view >= V_SVG_GROUP && view <= V_SVG_LINE }
+
+/// The value of a shape, or of the nearest group that has one.
+priv fn Tree.handed(t: Tree, node: u32, key: u32) -> u32 {
+    let at = node
+    while at != NONE && !is_svg(t.nodes[at.to_u64()].view) {
+        let found = t.attr(at, key)
+        if found != NONE { return found }
+        at = t.nodes[at.to_u64()].parent
+    }
+    NONE
+}
+
+priv fn Tree.handed_num(t: Tree, node: u32, key: u32, other: f32) -> f32 {
+    let at = t.handed(node, key)
+    if at == NONE { other } else { std.f32.from_bits(t.attrs[at.to_u64()].bits) }
+}
+
+priv fn Tree.brush(t: Tree, node: u32, key: u32, thin: u32, other: Color, tint: Color) -> Color {
+    let at = t.handed(node, key)
+    let kind = if at == NONE { T_NULL } else { t.attrs[at.to_u64()].kind }
+    let c = if kind == T_BRUSH { Color { argb: t.attrs[at.to_u64()].bits } } else if kind == T_BRUSH_CURRENT { tint } else if kind == T_BRUSH_NONE { CLEAR } else { other }
+    c.fade((c.argb >> 24).to_f32() / 255.0 * t.handed_num(node, thin, 1.0))
+}
+
+/// The shapes below an svg that is `w` by `h` points large, in the order in which they are drawn. The opacity of a group goes to
+/// each of its shapes, so shapes that overlap show through each other. With the fit `.None`, lines stay evenly wide.
+pub fn Tree.ink(t: Tree, svg: u32, w: f32, h: f32) -> Vec<InkShape> {
+    let out: Vec<InkShape> = []
+    let vw = t.attr_num(svg, K_VB_WIDTH)
+    let vh = t.attr_num(svg, K_VB_HEIGHT)
+    if vw <= 0.0 || vh <= 0.0 || w <= 0.0 || h <= 0.0 { return out }
+    let kx = w / vw
+    let ky = h / vh
+    let align = t.attr_str(svg, K_ALIGN)
+    let fit = t.attr_num(svg, K_MEET_OR_SLICE)
+    if fit != 2.0 && align != "none" {
+        let k = if fit == 1.0 { std.num.max(kx, ky) } else { std.num.min(kx, ky) }
+        kx = k
+        ky = k
+    }
+    let to_x: f32 = if align.contains("xMin") { 0.0 } else if align.contains("xMax") { 1.0 } else { 0.5 }
+    let to_y: f32 = if align.contains("YMin") { 0.0 } else if align.contains("YMax") { 1.0 } else { 0.5 }
+    let dx = (w - vw * kx) * to_x - t.attr_num(svg, K_MIN_X) * kx
+    let dy = (h - vh * ky) * to_y - t.attr_num(svg, K_MIN_Y) * ky
+    let thick = (kx * ky).sqrt()
+    let given = t.attr_bits(svg, K_COLOR)
+    let tint = if given == 0 { BLACK } else { Color { argb: given } }
+    for i in svg.to_u64() + 1..t.nodes[svg.to_u64()].end.to_u64() {
+        let view = t.nodes[i].view
+        if !is_shape(view) || view == V_SVG_GROUP { continue }
+        let n = i.to_u32()
+        let path = if view == V_SVG_PATH {
+            read_path(t.attr_str(n, K_D))
+        } else if view == V_SVG_CIRCLE {
+            round_path(t.deep(n, K_CX), t.deep(n, K_CY), t.deep(n, K_R))
+        } else if view == V_SVG_RECT {
+            box_path(t.deep(n, K_X), t.deep(n, K_Y), t.deep(n, K_WIDTH), t.deep(n, K_HEIGHT), t.deep(n, K_RX), t.deep(n, K_RY))
+        } else {
+            let line = Trace {}
+            line.move_to(t.deep(n, K_X1), t.deep(n, K_Y1))
+            line.line_to(t.deep(n, K_X2), t.deep(n, K_Y2))
+            line
+        }
+        if path.steps.is_empty() { continue }
+        path.fit(kx.to_f64(), ky.to_f64(), dx.to_f64(), dy.to_f64())
+        let opacity: f32 = 1.0
+        let up = n
+        while up != svg && up != NONE {
+            if t.attr(up, K_OPACITY) != NONE { opacity *= t.attr_num(up, K_OPACITY) }
+            up = t.nodes[up.to_u64()].parent
+        }
+        out.push(InkShape {
+            path: move path
+            fill: t.brush(n, K_FILL, K_FILL_OPACITY, BLACK, tint)
+            stroke: t.brush(n, K_STROKE, K_STROKE_OPACITY, CLEAR, tint)
+            width: t.handed_num(n, K_STROKE_WIDTH, 1.0) * thick
+            cap: t.handed_num(n, K_STROKE_LINECAP, 0.0).to_u32()
+            join: t.handed_num(n, K_STROKE_LINEJOIN, 0.0).to_u32()
+            miter: t.handed_num(n, K_STROKE_MITERLIMIT, 4.0)
+            evenodd: t.handed_num(n, K_FILL_RULE, 1.0) == 0.0
+            opacity
+        })
+    }
+    out
+}
+
+priv fn Tree.deep(t: Tree, node: u32, key: u32) -> f64 { t.attr_num(node, key).to_f64() }
+
+/// Whether some side has a border of its own.
+pub fn Style.has_edges(s: Style) -> bool { s.border_top != UNSET || s.border_right != UNSET || s.border_bottom != UNSET || s.border_left != UNSET }
+
+/// The borders of single sides, as four straight bars.
+pub fn Style.edges(s: Style, w: f32, h: f32) -> Vec<InkShape> {
+    let out: Vec<InkShape> = []
+    let all = if s.border_width == UNSET { 0.0 } else { s.border_width }
+    let top = (if s.border_top == UNSET { all } else { s.border_top }).to_f64()
+    let right = (if s.border_right == UNSET { all } else { s.border_right }).to_f64()
+    let bottom = (if s.border_bottom == UNSET { all } else { s.border_bottom }).to_f64()
+    let left = (if s.border_left == UNSET { all } else { s.border_left }).to_f64()
+    let (x, y) = (w.to_f64(), h.to_f64())
+    let tall = std.num.max(y - top - bottom, 0.0)
+    let bars: Vec<Trace> = [
+        box_path(0.0, 0.0, x, top, 0.0, 0.0)
+        box_path(x - right, top, right, tall, 0.0, 0.0)
+        box_path(0.0, y - bottom, x, bottom, 0.0, 0.0)
+        box_path(0.0, top, left, tall, 0.0, 0.0)
+    ]
+    for path in move bars {
+        if !path.steps.is_empty() { out.push(InkShape { path, fill: s.border_color }) }
+    }
+    out
+}
+
+/// The corners: top left, top right, bottom right, bottom left.
+pub fn Style.corners(s: Style) -> [f32; 4] {
+    let all = if s.radius == UNSET { 0.0 } else { s.radius }
+    [
+        if s.radius_top_left == UNSET { all } else { s.radius_top_left }
+        if s.radius_top_right == UNSET { all } else { s.radius_top_right }
+        if s.radius_bottom_right == UNSET { all } else { s.radius_bottom_right }
+        if s.radius_bottom_left == UNSET { all } else { s.radius_bottom_left }
+    ]
+}
+
+/// A piece of a text in one style. `from` and `len` count as both phones do, in halves of UTF-16.
+pub struct Run { pub text: str, pub style: Style, pub from: u64, pub len: u64 }
+
+/// Words in a text take what they leave open from the text around them.
+priv fn Style.over(s: Style, under: Style) -> Style {
+    Style {
+        color: if s.color.argb == 0 { under.color } else { s.color }
+        background: s.background
+        font_size: if s.font_size == UNSET { under.font_size } else { s.font_size }
+        line_height: under.line_height
+        letter_spacing: if s.letter_spacing == UNSET { under.letter_spacing } else { s.letter_spacing }
+        weight: if s.weight is .Auto { under.weight } else { s.weight }
+        font: if s.font is .System { under.font } else { s.font }
+        italic: s.italic || under.italic
+        line: if s.line is .None { under.line } else { s.line }
+        tabular: s.tabular || under.tabular
+        text_align: under.text_align
+    }
+}
+
+/// The pieces of the text at node `i`.
+pub fn Tree.runs(t: Tree, i: u64) -> Vec<Run> {
+    let out: Vec<Run> = []
+    let at: u64 = 0
+    // The view of the text paints its background itself.
+    let base = Style { background: CLEAR, ..t.nodes[i].style }
+    for n in i + 1..t.nodes[i].end.to_u64() {
+        if t.nodes[n].view != V_RAW_TEXT { continue }
+        let text = t.attr_str(n.to_u32(), K_TEXT)
+        let len: u64 = 0
+        for c: u32 in text.chars() { len += if c >= 0x10000 { 2 } else { 1 } }
+        if len == 0 { continue }
+        let up = t.nodes[n].parent.to_u64()
+        let style = if t.nodes[up].view == V_SPAN { t.nodes[up].style.over(base) } else { base }
+        out.push(Run { text: move text, style, from: at, len })
+        at += len
+    }
+    out
+}
+
+/// Whether the text at node `i` needs more than one plain style for all of it.
+pub fn Tree.is_mixed(t: Tree, i: u64) -> bool {
+    for n in i + 1..t.nodes[i].end.to_u64() {
+        if t.nodes[n].view == V_SPAN { return true }
+    }
+    false
+}

@@ -14,6 +14,9 @@ priv struct Part {
     role: u32 = 0
     /// The wheel of a page that can be refreshed.
     ball: u64 = 0
+    /// Whether it shows a drawing, and whether that must be drawn again.
+    inked: bool = false
+    stale: bool = false
     /// The picture it waits for, and what it was last told.
     serial: u64 = 0
     told: u64 = 0
@@ -388,7 +391,7 @@ priv fn DroidHost.measure<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32) needs { V
 }
 
 priv fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) needs { Vm, std.Unsafe } {
-    if view == V_RAW_TEXT || view == V_SPAN {
+    if view == V_RAW_TEXT || view == V_SPAN || is_shape(view) {
         h.parts[slot] = Part { view }
         return
     }
@@ -473,6 +476,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = h.parts[slot].obj
         let f = h.layout.frames[i]
+        h.draw_ink(i, slot, f)
         if o == 0 || f == h.parts[slot].frame { continue }
         h.parts[slot].frame = f
         // From the top left corner, both edges rounded, so that neighbours still touch.
@@ -500,9 +504,10 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     let s = h.app.view.tree.nodes[i].style
     let view = h.parts[slot].view
     let node = i.to_u32()
+    h.parts[slot].stale = true
     if view != V_SLIDER && view != V_SWITCH_ANDROID && view != V_SPINNER_ANDROID {
-        let border = or(s.border_width, 0.0)
-        if s.background.argb != 0 || s.gradient_to.argb != 0 || border > 0.0 || s.radius != UNSET {
+        let border = if s.has_edges() { 0.0 } else { or(s.border_width, 0.0) }
+        if s.background.argb != 0 || s.gradient_to.argb != 0 || border > 0.0 || s.is_round() {
             let shape = d.make(NEW_SHAPE, [0])
             if s.gradient_to.argb != 0 {
                 d.run(shape, SHAPE_ANGLE, [d.constant(c"android/graphics/drawable/GradientDrawable$$Orientation", direction(s.gradient_angle), c"Landroid/graphics/drawable/GradientDrawable$$Orientation;")])
@@ -510,7 +515,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
             } else {
                 d.run(shape, SHAPE_COLOR, [argb(s.background)])
             }
-            d.run(shape, SHAPE_RADIUS, [jf(or(s.radius, 0.0) * k)])
+            d.round(shape, s, k)
             if border > 0.0 { d.run(shape, SHAPE_STROKE, [ji(px(border, k)), argb(s.border_color)]) }
             d.run(o, SET_BACK, [shape])
         } else {
@@ -675,23 +680,8 @@ priv fn direction(angle: f32) -> std.ffi.CStr {
 
 priv fn DroidHost.dress_letters<S, Msg>(h: DroidHost<S, Msg>, o: u64, s: Style) needs { Vm, std.Unsafe } {
     let d = h.d
-    let weight: i32 = match s.weight {
-        .Light => 300
-        .Medium => 500
-        .Semibold => 600
-        .Bold => 700
-        .Heavy => 800
-        .Black => 900
-        _ => 400
-    }
-    let family = match s.font {
-        .Serif => "serif"
-        .Mono => "monospace"
-        .Condensed => "sans-serif-condensed"
-        _ => "sans-serif"
-    }
-    let face = d.still(FACE, [d.words(family), 0])
-    d.run(o, TEXT_FACE, [d.still(FACE_WEIGHT, [face, ji(weight), jb(s.italic)])])
+    d.run(o, TEXT_FACE, [h.font(s)])
+    h.letter_gap(o, s)
     d.run(o, TEXT_FEATURES, [if s.tabular { d.words("tnum") } else { 0 }])
     d.run(o, TEXT_SIZE, [ji(1), jf(or(s.font_size, 14.0))])
     d.run(o, TEXT_COLOR, [argb(s.color)])
@@ -709,7 +699,8 @@ priv fn DroidHost.dress_text<S, Msg>(h: DroidHost<S, Msg>, o: u64, i: u64, s: St
     d.run(o, TEXT_ALIGN, [ji(align | 0x30)])
     let lines = h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i32()
     d.run(o, TEXT_LINES, [ji(if lines > 0 { lines } else { 0x7FFF_FFFF })])
-    d.run(o, SET_TEXT, [d.words(h.app.view.tree.words_in(i))])
+    d.dots(o, lines > 0)
+    d.run(o, SET_TEXT, [h.rich_words(i, s)])
 }
 
 priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32, args: str) needs { Vm, std.Unsafe } {

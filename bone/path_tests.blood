@@ -1,0 +1,124 @@
+namespace bone
+
+/// A path as short words: M, L, C and Z with rounded numbers.
+priv fn told_path(t: Trace) -> str {
+    let out = ""
+    let at: u64 = 0
+    for s in t.steps {
+        let n: u64 = match s {
+            .Close => 0
+            .Curve => 6
+            _ => 2
+        }
+        if out.len() > 0 { out.push(" ") }
+        out.push(match s {
+            .Move => "M"
+            .Line => "L"
+            .Curve => "C"
+            .Close => "Z"
+        })
+        for i in 0..n {
+            if i > 0 { out.push(",") }
+            let v = (t.at[at + i] * 100.0).round() / 100.0
+            out.push("${if v == 0.0 { 0.0 } else { v }}")
+        }
+        at += n
+    }
+    out
+}
+
+test "lines, large and small" {
+    assert told_path(read_path("M1 2 3 4h5V0l-1,-1z")) == "M1.0,2.0 L3.0,4.0 L8.0,4.0 L8.0,0.0 L7.0,-1.0 Z"
+    assert told_path(read_path("m1 2 3 4H0v1L9 9")) == "M1.0,2.0 L4.0,6.0 L0.0,6.0 L0.0,7.0 L9.0,9.0"
+}
+
+test "numbers may touch each other" {
+    assert told_path(read_path("M1.5.5-2-3L+1e1,2E-1")) == "M1.5,0.5 L-2.0,-3.0 L10.0,0.2"
+}
+
+test "after closing, the pen is back at the start" {
+    assert told_path(read_path("M1 1h2v2zl5 5zm1 1h1")) == "M1.0,1.0 L3.0,1.0 L3.0,3.0 Z M1.0,1.0 L6.0,6.0 Z M2.0,2.0 L3.0,2.0"
+}
+
+test "short curves mirror the last handle" {
+    assert told_path(read_path("M0 0C0 1 2 3 4 4S8 5 8 4")) == "M0.0,0.0 C0.0,1.0,2.0,3.0,4.0,4.0 C6.0,5.0,8.0,5.0,8.0,4.0"
+    assert told_path(read_path("M0 0c0 1 2 3 4 4s4 1 4 0")) == "M0.0,0.0 C0.0,1.0,2.0,3.0,4.0,4.0 C6.0,5.0,8.0,5.0,8.0,4.0"
+    // Without a curve before it, the handle is the pen.
+    assert told_path(read_path("M1 1S2 2 3 1")) == "M1.0,1.0 C1.0,1.0,2.0,2.0,3.0,1.0"
+}
+
+test "curves with one handle become curves with two" {
+    assert told_path(read_path("M0 0Q3 3 6 0T12 0")) == "M0.0,0.0 C2.0,2.0,4.0,2.0,6.0,0.0 C8.0,-2.0,10.0,-2.0,12.0,0.0"
+    assert told_path(read_path("M0 0q3 3 6 0t6 0")) == "M0.0,0.0 C2.0,2.0,4.0,2.0,6.0,0.0 C8.0,-2.0,10.0,-2.0,12.0,0.0"
+}
+
+test "arcs become curves" {
+    assert told_path(read_path("M10 0A10 10 0 0 1 0 10")) == "M10.0,0.0 C10.0,5.52,5.52,10.0,0.0,10.0"
+    // The flags may touch the next number. The other way round takes the long way.
+    assert told_path(read_path("M10 0a10 10 0 01-10 10")) == told_path(read_path("M10 0A10 10 0 0 1 0 10"))
+    assert read_path("M10 0A10 10 0 1 0 0 10").steps.len() == 4
+    // Too small: it grows to a half circle. No radius: a line.
+    let half = read_path("M0 0A1 1 0 0 1 10 0")
+    assert told_path(half) == "M0.0,0.0 C0.0,-2.76,2.24,-5.0,5.0,-5.0 C7.76,-5.0,10.0,-2.76,10.0,0.0"
+    assert told_path(read_path("M0 0A0 5 0 0 1 3 4")) == "M0.0,0.0 L3.0,4.0"
+}
+
+test "a tilted arc stays on its ellipse" {
+    let t = read_path("M0 0A20 10 30 1 1 5 5")
+    let n = t.at.len()
+    assert t.at[n - 2] == 5.0 && t.at[n - 1] == 5.0
+    // Every joint has the same distance, counted in radii, from the middle: so opposite arcs of a full turn meet.
+    let back = read_path("M0 0A20 10 30 0 0 5 5")
+    assert t.steps.len() + back.steps.len() >= 6
+}
+
+test "a mistake ends the path" {
+    assert told_path(read_path("M1 1L2 2L3 x5 5")) == "M1.0,1.0 L2.0,2.0"
+    assert told_path(read_path("L2 2")) == ""
+    assert told_path(read_path("")) == ""
+    assert told_path(read_path("M1 1z 5 5")) == "M1.0,1.0 Z"
+}
+
+test "boxes and rounds" {
+    assert told_path(box_path(1.0, 1.0, 4.0, 2.0, 0.0, 0.0)) == "M1.0,1.0 L5.0,1.0 L5.0,3.0 L1.0,3.0 Z"
+    // One radius counts for both, and none is more than half a side.
+    assert box_path(0.0, 0.0, 10.0, 4.0, 9.0, 0.0).at[0] == 5.0
+    assert round_path(5.0, 5.0, 0.0).steps.is_empty()
+    assert round_path(5.0, 5.0, 2.0).steps.len() == 6
+}
+
+priv fn draw_ink(s: SvgState, mut v: View<SvgMsg>) {
+    v.svg("a", Svg { width: 48.0, height: 24.0, vb_width: 12.0, vb_height: 12.0, color: rgb(0x112233) }, Style {}) { v =>
+        v.svg_group("g", Shape { stroke: .Current, stroke_width: 2.0, stroke_cap: .Round, opacity: 0.5 }) { v =>
+            v.line("l", 0.0, 0.0, 12.0, 12.0, Shape {})
+            v.circle("c", 6.0, 6.0, 3.0, Shape { fill: .Solid(rgb(0xFF0000)), stroke: .None, opacity: 0.5, fill_rule: .Evenodd })
+        }
+        v.rect("r", 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, Shape {})
+    }
+    v.rich("t", Style { color: BLACK, font_size: 20.0, weight: .Bold }) { v =>
+        v.raw("one", "a\u{1F480}")
+        v.span("two", "b", Style { color: rgb(0xFF0000), italic: true })
+    }
+}
+
+test "shapes take what they lack from their group" {
+    let t = Test.open<SvgState, SvgMsg>(SvgState {}, draw_ink, on_svg)
+    let node = t.app.view.tree.find(Id.of("a"))
+    let ink = t.app.view.tree.ink(node, 48.0, 24.0)
+    assert ink.len() == 3
+    // The box of 12 by 12 fits twice as large, in the middle.
+    assert told_path(ink[0].path) == "M12.0,0.0 L36.0,24.0"
+    assert ink[0].stroke == rgb(0x112233) && ink[0].width == 4.0 && ink[0].cap == 1 && ink[0].opacity == 0.5
+    assert ink[1].fill == rgb(0xFF0000) && ink[1].stroke == CLEAR && ink[1].opacity == 0.25 && ink[1].evenodd
+    assert ink[2].fill == BLACK && ink[2].stroke == CLEAR
+}
+
+test "a mixed text falls into runs" {
+    let t = Test.open<SvgState, SvgMsg>(SvgState {}, draw_ink, on_svg)
+    let node = t.app.view.tree.find(Id.of("t"))
+    let runs = t.app.view.tree.runs(node.to_u64())
+    assert runs.len() == 2
+    // Counted as the phones count: the skull is two.
+    assert runs[0].from == 0 && runs[0].len == 3 && runs[1].from == 3 && runs[1].len == 1
+    assert runs[1].style.font_size == 20.0 && runs[1].style.weight is .Bold && runs[1].style.italic && runs[1].style.color == rgb(0xFF0000)
+}

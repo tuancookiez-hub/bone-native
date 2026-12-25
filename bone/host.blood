@@ -8,6 +8,9 @@ priv struct Piece {
     obj: u64 = 0
     view: u32 = 0
     gradient: u64 = 0
+    /// The layer of its drawing, and whether that must be drawn again.
+    ink: u64 = 0
+    stale: bool = false
     frame: Frame = Frame {}
     content: Frame = Frame {}
     changed: bool = false
@@ -44,6 +47,8 @@ pub struct Host<S, Msg> {
     edge: u64 = 0
     wheels: Vec<u64> = []
     page: u32 = NONE
+    /// The names of the app's own fonts, once they are found.
+    faces: Vec<u64> = []
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -371,7 +376,7 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
     } else if view == V_INPUT {
         many = h.app.view.tree.attr_true(h.nodes[slot], K_MULTILINE)
         if many { Kit.class(c"UITextView") } else { Kit.class(c"UITextField") }
-    } else if view == V_RAW_TEXT || view == V_SPAN {
+    } else if view == V_RAW_TEXT || view == V_SPAN || is_shape(view) {
         h.pieces[slot] = Piece { view }
         return
     } else {
@@ -441,6 +446,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = Obj { raw: h.pieces[slot].obj }
         let f = h.layout.frames[i]
+        if o.raw != 0 { h.draw_ink(i, slot, f) }
         if o.raw != 0 && f != h.pieces[slot].frame && h.pieces[slot].view != V_REFRESH {
             h.pieces[slot].frame = f
             // The middle and the size, because a frame means nothing while a view is turned or scaled.
@@ -475,10 +481,11 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
         return
     }
     let layer = Kit.layer(o)
+    h.pieces[slot].stale = true
     if view != V_SLIDER && view != V_SWITCH && view != V_SPINNER {
         Kit.set_back(o, paint(if s.gradient_to.argb != 0 { CLEAR } else { s.background }))
-        Kit.set_radius(layer, known(s.radius, 0.0))
-        Kit.set_border(layer, known(s.border_width, 0.0))
+        s.round(layer)
+        Kit.set_border(layer, if s.has_edges() { 0.0 } else { known(s.border_width, 0.0) })
         Kit.set_border_color(layer, Kit.core(paint(s.border_color)))
         Kit.set_clips(o, view == V_SCROLL || view == V_IMAGE || view == V_TEXT && s.radius != UNSET || s.overflow is .Hidden)
         h.gradient(o, layer, slot, s)
@@ -500,7 +507,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     })
     let node = i.to_u32()
     h.voice(o, i, view)
-    if view == V_TEXT { h.dress_text(o, i, s) }
+    if view == V_TEXT { h.dress_text(o, i, slot, s) }
     if view == V_SLIDER {
         let v = h.app.view.tree.attr_num(node, K_VALUE)
         if (Kit.value(o) - v).abs() > 0.0005 { Kit.set_value(o, v) }
@@ -531,7 +538,7 @@ priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64,
     let t = h.app.view.tree
     let many = h.pieces[slot].many
     let (left, top, right, bottom) = s.insides()
-    h.dress_letters(o, s)
+    let _ = h.dress_letters(o, s)
     if many {
         // Letters in a text view begin five points further in.
         Kit.set_insides(o, Four { a: top.to_f64(), b: left.to_f64() - 5.0, c: bottom.to_f64(), d: right.to_f64() - 5.0 })
@@ -633,46 +640,22 @@ priv fn Host.gradient<S, Msg>(mut h: Host<S, Msg>, o: Obj, layer: Obj, slot: u64
     Kit.set_colors(g, Kit.array(Kit.class(c"NSArray"), colors, 2))
     Kit.set_from(g, Pair { x: 0.5 - turn.sin() / 2.0, y: 0.5 + turn.cos() / 2.0 })
     Kit.set_to(g, Pair { x: 0.5 + turn.sin() / 2.0, y: 0.5 - turn.cos() / 2.0 })
-    Kit.set_radius(g, known(s.radius, 0.0))
+    s.round(g)
 }
 
-priv fn Host.dress_letters<S, Msg>(h: Host<S, Msg>, o: Obj, s: Style) needs { Kit } {
-    let weight: f64 = match s.weight {
-        .Light => -0.4
-        .Medium => 0.23
-        .Semibold => 0.3
-        .Bold => 0.4
-        .Heavy => 0.56
-        .Black => 0.62
-        _ => 0.0
-    }
-    let size = known(s.font_size, 14.0)
-    let class = Kit.class(c"UIFont")
-    let font = if s.tabular { Kit.digit_font(class, size, weight) } else { Kit.font(class, size, weight) }
-    let design = match s.font {
-        .Rounded => "NSCTFontUIFontDesignRounded"
-        .Serif => "NSCTFontUIFontDesignSerif"
-        .Mono => "NSCTFontUIFontDesignMonospaced"
-        _ => ""
-    }
-    if design.len() > 0 {
-        let d = Kit.design(Kit.descriptor(font), words(design))
-        if d.raw != 0 { font = Kit.font_of(class, d, size) }
-    }
+/// Returns whether the letters still have to be slanted.
+priv fn Host.dress_letters<S, Msg>(mut h: Host<S, Msg>, o: Obj, s: Style) -> bool needs { Kit } {
+    let (font, slant) = h.font(s)
     Kit.set_font(o, font)
     Kit.set_color(o, paint(s.color))
-    Kit.set_align(o, match s.text_align {
-        .Center => 1
-        .Right => 2
-        .Left => 0
-        .Auto => 4
-    })
+    Kit.set_align(o, sides(s.text_align))
+    slant
 }
 
-priv fn Host.dress_text<S, Msg>(h: Host<S, Msg>, o: Obj, i: u64, s: Style) needs { Kit } {
-    h.dress_letters(o, s)
+priv fn Host.dress_text<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, s: Style) needs { Kit } {
+    let slant = h.dress_letters(o, s)
     Kit.set_lines(o, h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i64())
-    Kit.set_text(o, words(h.app.view.tree.words_in(i)))
+    if !h.dress_runs(o, i, slot, s, slant) { Kit.set_text(o, words(h.app.view.tree.words_in(i))) }
 }
 
 /// All words below a node, in order.
