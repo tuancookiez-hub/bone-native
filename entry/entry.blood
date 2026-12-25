@@ -68,10 +68,11 @@ pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
         bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
         let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw(), Calls.on_expire().raw())
         bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
-        bone.open_window(scene, root)
+        // First, because the app begins while its window opens, and its add-on may have news at once.
         bone.listen_keys(root)
         bone.listen_life(root)
         bone.listen_wake(root)
+        bone.open_window(scene, root)
     }
 }
 

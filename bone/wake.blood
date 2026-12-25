@@ -24,10 +24,12 @@ pub fn alarm_was_ours(due: f64, cut: f64, now: f64) -> bool { due > 0.0 && cut <
 
 /// The hour, the minute and the title, when they make sense.
 pub fn read_alarm(args: str) -> Option<(i64, i64, str)> {
-    let n = list_numbers(args)
+    let end: u64 = 0
+    while end < args.len() && args.byte(end) != '"' { end += 1 }
+    // Only what is before the title: `list_numbers` would read on in there.
+    let n = list_numbers(args[0..end])
     let t = list_words(args)
-    // Numbers in the title come after these two.
-    if n.len() < 2 || t.len() != 1 || n[0] < 0.0 || n[0] > 23.0 || n[1] < 0.0 || n[1] > 59.0 { return .None }
+    if n.len() != 2 || t.len() != 1 || n[0] < 0.0 || n[0] > 23.0 || n[1] < 0.0 || n[1] > 59.0 { return .None }
     .Some((n[0].to_i64(), n[1].to_i64(), t[0].clone()))
 }
 
