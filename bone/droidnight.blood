@@ -1,0 +1,466 @@
+/// Sound that plays all night on Android, with the screen off and the app out of sight.
+///
+/// Android stops an app soon after it leaves the screen, unless a service of it runs in front, with a notification. So while the
+/// sound plays, `bone.Night` runs (see tools/classes.blood). A media session gives the lock screen, the notification and the
+/// headset their buttons, and the audio focus tells when something else needs the speaker, such as a call.
+///
+/// Everything here runs on the main thread, except `broken`.
+namespace bone
+
+/// News for the sound. `AT_NIGHT` comes from the service, `AT_PLAY` and `AT_PAUSE` from buttons outside the app.
+pub const AT_NIGHT: u32 = 30
+pub const AT_PLAY: u32 = 31
+pub const AT_PAUSE: u32 = 32
+pub const AT_NEWS: u32 = 33
+pub const AT_HUSH: u32 = 34
+pub const AT_CALL: u32 = 35
+pub const AT_BROKEN: u32 = 36
+
+/// What the app is told: nothing, or whether it plays.
+priv const SILENT: u32 = 2
+
+pub struct Night {
+    /// The app as Android knows it, which outlives the page.
+    ctx: u64 = 0
+    session: u64 = 0
+    /// How the speaker is asked for.
+    ask: u64 = 0
+    /// The service, while it runs in front, and whether it was asked to.
+    service: u64 = 0
+    asked: bool = false
+    /// Quiet for a call or an alarm. It comes back by itself.
+    held: bool = false
+    beside: bool = false
+    /// Whether it hears of calls while it plays beside others.
+    calls: bool = false
+    title: str = ""
+    line: str = ""
+    /// The number of the watch that counts now, and how often a new stream failed.
+    watch: u64 = 0
+    tries: u32 = 0
+}
+
+priv const APP_CONTEXT: Java = Java { at: 600, on: c"android/content/Context", name: c"getApplicationContext", sig: c"()Landroid/content/Context;" }
+priv const PACKAGE: Java = Java { at: 601, on: c"android/content/Context", name: c"getPackageName", sig: c"()Ljava/lang/String;" }
+priv const PACKAGES: Java = Java { at: 602, on: c"android/content/Context", name: c"getPackageManager", sig: c"()Landroid/content/pm/PackageManager;" }
+priv const APP_ABOUT: Java = Java { at: 603, on: c"android/content/Context", name: c"getApplicationInfo", sig: c"()Landroid/content/pm/ApplicationInfo;" }
+priv const APP_LABEL: Java = Java { at: 604, on: c"android/content/pm/PackageManager", name: c"getApplicationLabel", sig: c"(Landroid/content/pm/ApplicationInfo;)Ljava/lang/CharSequence;" }
+priv const INTENT_TO: Java = Java { at: 605, on: c"android/content/Intent", name: c"setClassName", sig: c"(Landroid/content/Context;Ljava/lang/String;)Landroid/content/Intent;" }
+priv const INTENT_IN: Java = Java { at: 606, on: c"android/content/Intent", name: c"setPackage", sig: c"(Ljava/lang/String;)Landroid/content/Intent;" }
+priv const INTENT_WHAT: Java = Java { at: 607, on: c"android/content/Intent", name: c"getAction", sig: c"()Ljava/lang/String;" }
+priv const START_FRONT: Java = Java { at: 608, on: c"android/content/Context", name: c"startForegroundService", sig: c"(Landroid/content/Intent;)Landroid/content/ComponentName;" }
+priv const IN_FRONT: Java = Java { at: 609, on: c"android/app/Service", name: c"startForeground", sig: c"(ILandroid/app/Notification;)V" }
+priv const NOT_IN_FRONT: Java = Java { at: 610, on: c"android/app/Service", name: c"stopForeground", sig: c"(I)V" }
+priv const STOP_SELF: Java = Java { at: 611, on: c"android/app/Service", name: c"stopSelf", sig: c"()V" }
+priv const PENDING_PAGE: Java = Java { at: 612, on: c"android/app/PendingIntent", name: c"getActivity", sig: c"(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" }
+priv const PENDING_NEWS: Java = Java { at: 613, on: c"android/app/PendingIntent", name: c"getBroadcast", sig: c"(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" }
+priv const NEW_CHANNEL: Java = Java { at: 614, on: c"android/app/NotificationChannel", name: c"<init>", sig: c"(Ljava/lang/String;Ljava/lang/CharSequence;I)V" }
+priv const CHANNEL_BADGE: Java = Java { at: 615, on: c"android/app/NotificationChannel", name: c"setShowBadge", sig: c"(Z)V" }
+priv const ADD_CHANNEL: Java = Java { at: 616, on: c"android/app/NotificationManager", name: c"createNotificationChannel", sig: c"(Landroid/app/NotificationChannel;)V" }
+priv const NOTIFY: Java = Java { at: 617, on: c"android/app/NotificationManager", name: c"notify", sig: c"(ILandroid/app/Notification;)V" }
+priv const NEW_NOTICE: Java = Java { at: 618, on: c"android/app/Notification$$Builder", name: c"<init>", sig: c"(Landroid/content/Context;Ljava/lang/String;)V" }
+priv const NOTICE_ICON: Java = Java { at: 619, on: c"android/app/Notification$$Builder", name: c"setSmallIcon", sig: c"(I)Landroid/app/Notification$$Builder;" }
+priv const NOTICE_TITLE: Java = Java { at: 620, on: c"android/app/Notification$$Builder", name: c"setContentTitle", sig: c"(Ljava/lang/CharSequence;)Landroid/app/Notification$$Builder;" }
+priv const NOTICE_LINE: Java = Java { at: 621, on: c"android/app/Notification$$Builder", name: c"setContentText", sig: c"(Ljava/lang/CharSequence;)Landroid/app/Notification$$Builder;" }
+priv const NOTICE_OPENS: Java = Java { at: 622, on: c"android/app/Notification$$Builder", name: c"setContentIntent", sig: c"(Landroid/app/PendingIntent;)Landroid/app/Notification$$Builder;" }
+priv const NOTICE_SEEN: Java = Java { at: 623, on: c"android/app/Notification$$Builder", name: c"setVisibility", sig: c"(I)Landroid/app/Notification$$Builder;" }
+priv const NOTICE_TIME: Java = Java { at: 624, on: c"android/app/Notification$$Builder", name: c"setShowWhen", sig: c"(Z)Landroid/app/Notification$$Builder;" }
+priv const NOTICE_STAYS: Java = Java { at: 625, on: c"android/app/Notification$$Builder", name: c"setOngoing", sig: c"(Z)Landroid/app/Notification$$Builder;" }
+priv const NOTICE_BUTTON: Java = Java { at: 626, on: c"android/app/Notification$$Builder", name: c"addAction", sig: c"(ILjava/lang/CharSequence;Landroid/app/PendingIntent;)Landroid/app/Notification$$Builder;" }
+priv const NOTICE_STYLE: Java = Java { at: 627, on: c"android/app/Notification$$Builder", name: c"setStyle", sig: c"(Landroid/app/Notification$$Style;)Landroid/app/Notification$$Builder;" }
+priv const NOTICE_DONE: Java = Java { at: 628, on: c"android/app/Notification$$Builder", name: c"build", sig: c"()Landroid/app/Notification;" }
+priv const NEW_MEDIA: Java = Java { at: 629, on: c"android/app/Notification$$MediaStyle", name: c"<init>", sig: c"()V" }
+priv const MEDIA_SESSION: Java = Java { at: 630, on: c"android/app/Notification$$MediaStyle", name: c"setMediaSession", sig: c"(Landroid/media/session/MediaSession$$Token;)Landroid/app/Notification$$MediaStyle;" }
+priv const MEDIA_SMALL: Java = Java { at: 631, on: c"android/app/Notification$$MediaStyle", name: c"setShowActionsInCompactView", sig: c"([I)Landroid/app/Notification$$MediaStyle;" }
+priv const NEW_SESSION: Java = Java { at: 632, on: c"android/media/session/MediaSession", name: c"<init>", sig: c"(Landroid/content/Context;Ljava/lang/String;)V" }
+priv const SESSION_KEYS: Java = Java { at: 633, on: c"android/media/session/MediaSession", name: c"setCallback", sig: c"(Landroid/media/session/MediaSession$$Callback;Landroid/os/Handler;)V" }
+priv const SESSION_STATE: Java = Java { at: 634, on: c"android/media/session/MediaSession", name: c"setPlaybackState", sig: c"(Landroid/media/session/PlaybackState;)V" }
+priv const SESSION_WORDS: Java = Java { at: 635, on: c"android/media/session/MediaSession", name: c"setMetadata", sig: c"(Landroid/media/MediaMetadata;)V" }
+priv const SESSION_ON: Java = Java { at: 636, on: c"android/media/session/MediaSession", name: c"setActive", sig: c"(Z)V" }
+priv const SESSION_OPENS: Java = Java { at: 637, on: c"android/media/session/MediaSession", name: c"setSessionActivity", sig: c"(Landroid/app/PendingIntent;)V" }
+priv const SESSION_TOKEN: Java = Java { at: 638, on: c"android/media/session/MediaSession", name: c"getSessionToken", sig: c"()Landroid/media/session/MediaSession$$Token;" }
+priv const NEW_STATE: Java = Java { at: 639, on: c"android/media/session/PlaybackState$$Builder", name: c"<init>", sig: c"()V" }
+priv const STATE_IS: Java = Java { at: 640, on: c"android/media/session/PlaybackState$$Builder", name: c"setState", sig: c"(IJF)Landroid/media/session/PlaybackState$$Builder;" }
+priv const STATE_CAN: Java = Java { at: 641, on: c"android/media/session/PlaybackState$$Builder", name: c"setActions", sig: c"(J)Landroid/media/session/PlaybackState$$Builder;" }
+priv const STATE_DONE: Java = Java { at: 642, on: c"android/media/session/PlaybackState$$Builder", name: c"build", sig: c"()Landroid/media/session/PlaybackState;" }
+priv const NEW_WORDS: Java = Java { at: 643, on: c"android/media/MediaMetadata$$Builder", name: c"<init>", sig: c"()V" }
+priv const WORDS_PUT: Java = Java { at: 644, on: c"android/media/MediaMetadata$$Builder", name: c"putString", sig: c"(Ljava/lang/String;Ljava/lang/String;)Landroid/media/MediaMetadata$$Builder;" }
+priv const WORDS_DONE: Java = Java { at: 645, on: c"android/media/MediaMetadata$$Builder", name: c"build", sig: c"()Landroid/media/MediaMetadata;" }
+priv const NEW_USE: Java = Java { at: 646, on: c"android/media/AudioAttributes$$Builder", name: c"<init>", sig: c"()V" }
+priv const USE_FOR: Java = Java { at: 647, on: c"android/media/AudioAttributes$$Builder", name: c"setUsage", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
+priv const USE_KIND: Java = Java { at: 648, on: c"android/media/AudioAttributes$$Builder", name: c"setContentType", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
+priv const USE_DONE: Java = Java { at: 649, on: c"android/media/AudioAttributes$$Builder", name: c"build", sig: c"()Landroid/media/AudioAttributes;" }
+priv const NEW_ASK: Java = Java { at: 650, on: c"android/media/AudioFocusRequest$$Builder", name: c"<init>", sig: c"(I)V" }
+priv const ASK_USE: Java = Java { at: 651, on: c"android/media/AudioFocusRequest$$Builder", name: c"setAudioAttributes", sig: c"(Landroid/media/AudioAttributes;)Landroid/media/AudioFocusRequest$$Builder;" }
+priv const ASK_LATE: Java = Java { at: 652, on: c"android/media/AudioFocusRequest$$Builder", name: c"setAcceptsDelayedFocusGain", sig: c"(Z)Landroid/media/AudioFocusRequest$$Builder;" }
+priv const ASK_HEARS: Java = Java { at: 653, on: c"android/media/AudioFocusRequest$$Builder", name: c"setOnAudioFocusChangeListener", sig: c"(Landroid/media/AudioManager$$OnAudioFocusChangeListener;Landroid/os/Handler;)Landroid/media/AudioFocusRequest$$Builder;" }
+priv const ASK_DONE: Java = Java { at: 654, on: c"android/media/AudioFocusRequest$$Builder", name: c"build", sig: c"()Landroid/media/AudioFocusRequest;" }
+priv const FOCUS_ASK: Java = Java { at: 655, on: c"android/media/AudioManager", name: c"requestAudioFocus", sig: c"(Landroid/media/AudioFocusRequest;)I" }
+priv const FOCUS_BACK: Java = Java { at: 656, on: c"android/media/AudioManager", name: c"abandonAudioFocusRequest", sig: c"(Landroid/media/AudioFocusRequest;)I" }
+priv const ON_CALLS: Java = Java { at: 657, on: c"android/media/AudioManager", name: c"addOnModeChangedListener", sig: c"(Ljava/util/concurrent/Executor;Landroid/media/AudioManager$$OnModeChangedListener;)V" }
+priv const MAIN_THREAD: Java = Java { at: 658, on: c"android/content/Context", name: c"getMainExecutor", sig: c"()Ljava/util/concurrent/Executor;" }
+priv const NEW_FILTER: Java = Java { at: 659, on: c"android/content/IntentFilter", name: c"<init>", sig: c"()V" }
+priv const FILTER_ADD: Java = Java { at: 660, on: c"android/content/IntentFilter", name: c"addAction", sig: c"(Ljava/lang/String;)V" }
+priv const HEAR_NEWS: Java = Java { at: 661, on: c"android/content/Context", name: c"registerReceiver", sig: c"(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)Landroid/content/Intent;" }
+priv const MAY: Java = Java { at: 662, on: c"android/content/Context", name: c"checkSelfPermission", sig: c"(Ljava/lang/String;)I" }
+priv const MAY_I: Java = Java { at: 663, on: c"android/app/Activity", name: c"requestPermissions", sig: c"([Ljava/lang/String;I)V" }
+
+priv const BECOMES_NOISY: str = "android.media.AUDIO_BECOMING_NOISY"
+priv const PLAY: str = "bone.play"
+priv const PAUSE: str = "bone.pause"
+priv const NOTICE: i32 = 1
+
+/// What the app asks for: `Cmds.play` and its sisters.
+pub fn DroidHost.night_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> bool needs { Audio, Vm, std.Unsafe } {
+    let n = list_numbers(args)
+    if method == "knob" { return h.sound.knob(n) }
+    if method == "play" {
+        let ok = h.night_play(0.0)
+        if ok {
+            h.night_may()
+        } else {
+            h.replies.word(EV_SOUND)
+            h.replies.word(0)
+        }
+        return ok
+    }
+    if method == "pause" {
+        h.night_pause(false)
+        return true
+    }
+    if method == "end" {
+        let ok = h.sound.end(n)
+        if h.sound.playing { h.night_watch() }
+        return ok
+    }
+    if method == "info" {
+        let t = list_words(args)
+        if t.len() != 2 { return false }
+        h.night.title = t[0].clone()
+        h.night.line = t[1].clone()
+        h.night_show()
+        return true
+    }
+    if method != "beside" || n.len() != 1 { return false }
+    h.night.beside = n[0] == 1.0
+    if h.sound.playing {
+        if h.night.beside { h.night_let_go() }
+        let _ = h.night_focus()
+    }
+    true
+}
+
+/// News from the phone. Returns what the app must hear: 1 it plays now, 0 it is quiet now, or `SILENT`.
+pub fn DroidHost.night_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about: u64, args: u64) -> u32 needs { Audio, Vm, std.Unsafe } {
+    let d = h.d
+    if what == AT_NIGHT {
+        h.night.asked = false
+        d.let_go(h.night.service)
+        h.night.service = d.hold(args)
+        // Android ends the app when this is missing, also if the sound has stopped in the meantime.
+        d.run(args, IN_FRONT, [ji(NOTICE), h.notice()])
+        if !h.sound.playing && !h.night.held { h.night_leave() }
+        return SILENT
+    }
+    if what == AT_TIMER {
+        if about & 0xFFFF_FFFF == QUIET.to_u64() {
+            if h.sound.playing { return SILENT }
+            h.sound.close_droid()
+            if !h.night.held { h.night_leave() }
+            return SILENT
+        }
+        if about >> 32 != h.night.watch || !h.sound.playing { return SILENT }
+        if h.sound.over() { return h.night_stop() }
+        h.night_watch()
+        return h.night_mend()
+    }
+    if what == AT_BROKEN { return h.night_mend() }
+    if what == AT_PLAY { return if h.night_play(0.0) { 1 } else { 0 } }
+    if what == AT_PAUSE { return h.night_stop() }
+    if what == AT_NEWS {
+        let action = d.str(d.obj(args, INTENT_WHAT, [0]))
+        if action == PLAY { return if h.night_play(0.0) { 1 } else { 0 } }
+        // Without the headphones it would wake the whole room, also after a call.
+        return h.night_stop()
+    }
+    let to = d.int(d.item(args, 0), NUMBER, [0])
+    if what == AT_CALL {
+        // 0 is no call. The others are ringing, a call, and a call over the internet.
+        if !h.night.beside { return SILENT }
+        return if to == 0 { h.night_back() } else { h.night_hold() }
+    }
+    // The audio focus. When another app is only a little louder for a moment, Android turns the sound down by itself.
+    match to {
+        1 => h.night_back()
+        -1 => h.night_stop()
+        -2 => h.night_hold()
+        _ => SILENT
+    }
+}
+
+/// Plays, and is full after `seconds`, or after the usual moment. False when it cannot, or not yet.
+priv fn DroidHost.night_play<S, Msg>(mut h: DroidHost<S, Msg>, seconds: f32) -> bool needs { Audio, Vm, std.Unsafe } {
+    h.night_open()
+    h.night.held = false
+    let got = h.night_focus()
+    // 2: somebody is on the phone, and Android calls back when they are done.
+    if got == 2 { h.night.held = true }
+    let ok = got == 1 && h.sound.start_droid(h.broken, h.d.at)
+    h.sound.playing = ok
+    if ok {
+        h.night.tries = 0
+        h.sound.want_in(1.0, seconds)
+        h.night_watch()
+    } else if !h.night.held {
+        h.night_let_go()
+        return false
+    }
+    h.night_show()
+    if h.night.service == 0 && !h.night.asked {
+        let to = h.d.obj(h.d.make(NEW_INTENT, [h.d.words("bone.night")]), INTENT_TO, [h.night.ctx, h.d.words("bone.Night")])
+        h.night.asked = h.d.obj(h.night.ctx, START_FRONT, [to]) != 0
+    }
+    ok
+}
+
+/// Fades out. `held`: only for now, so the service stays, because Android would not let it start again from behind.
+priv fn DroidHost.night_pause<S, Msg>(mut h: DroidHost<S, Msg>, held: bool) needs { Audio, Vm, std.Unsafe } {
+    h.sound.playing = false
+    h.sound.want(0.0)
+    h.night.held = held
+    if !held { h.night_let_go() }
+    h.night_show()
+    h.d.later(AT_TIMER, QUIET.to_u64(), 500)
+}
+
+/// Somebody outside the app stops it, or its timer. The answer is news for the app.
+priv fn DroidHost.night_stop<S, Msg>(mut h: DroidHost<S, Msg>) -> u32 needs { Audio, Vm, std.Unsafe } {
+    let was = h.sound.playing
+    if !was && !h.night.held { return SILENT }
+    h.night_pause(false)
+    if was { 0 } else { SILENT }
+}
+
+priv fn DroidHost.night_hold<S, Msg>(mut h: DroidHost<S, Msg>) -> u32 needs { Audio, Vm, std.Unsafe } {
+    if !h.sound.playing { return SILENT }
+    h.night_pause(true)
+    0
+}
+
+/// After a call or an alarm, slowly.
+priv fn DroidHost.night_back<S, Msg>(mut h: DroidHost<S, Msg>) -> u32 needs { Audio, Vm, std.Unsafe } {
+    if h.night.held && h.night_play(4.0) { 1 } else { SILENT }
+}
+
+/// A stream ends when its speaker goes away, or when the phone's audio system starts again. Then a new one begins, from silence.
+priv fn DroidHost.night_mend<S, Msg>(mut h: DroidHost<S, Msg>) -> u32 needs { Audio, Vm, std.Unsafe } {
+    if !h.sound.playing || h.sound.over() || h.sound.runs_droid() { return SILENT }
+    h.sound.close_droid()
+    h.sound.hush()
+    if h.sound.start_droid(h.broken, h.d.at) {
+        h.night.tries = 0
+        return SILENT
+    }
+    h.night.tries += 1
+    if h.night.tries > 30 { return h.night_stop() }
+    h.d.later(AT_BROKEN, 0, 1000)
+    SILENT
+}
+
+/// Looks again when the timer ends, and once a minute whether all is well.
+priv fn DroidHost.night_watch<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    h.night.watch = (h.night.watch + 1) & 0xFFFF_FFFF
+    let left = h.sound.left()
+    let wait = if left < 0.0 { 60.0 } else { std.num.min(left, 60.0) }
+    h.d.later(AT_TIMER, h.night.watch << 32 | WATCH.to_u64(), (wait * 1000.0).to_i64() + 100)
+}
+
+/// Back on the screen.
+pub fn DroidHost.night_wake<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm, std.Unsafe } {
+    if h.sound.playing { h.night_show() }
+    let _ = h.night_mend()
+}
+
+/// The service ends. Its notification stays, and can be wiped away.
+priv fn DroidHost.night_leave<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let it = h.night.service
+    h.night.service = 0
+    h.d.run(it, NOT_IN_FRONT, [ji(2)])
+    h.d.run(it, STOP_SELF, [0])
+    h.d.let_go(it)
+}
+
+/// Asks for the speaker: 1 it is ours, 2 it will be, 0 it will not. Beside other apps there is nothing to ask, but then a call must
+/// be heard of in another way, which Android has since version 12.
+priv fn DroidHost.night_focus<S, Msg>(mut h: DroidHost<S, Msg>) -> i32 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let audio = h.service(c"audio")
+    if !h.night.beside { return d.int(audio, FOCUS_ASK, [h.night.ask]) }
+    if !h.night.calls && d.get(D_SDK) >= 31 {
+        h.night.calls = true
+        d.run(audio, ON_CALLS, [d.obj(h.night.ctx, MAIN_THREAD, [0]), d.listener(c"android/media/AudioManager$$OnModeChangedListener", AT_CALL, 0)])
+    }
+    1
+}
+
+priv fn DroidHost.night_let_go<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.night.ask != 0 { let _ = h.d.int(h.service(c"audio"), FOCUS_BACK, [h.night.ask]) }
+}
+
+priv fn DroidHost.service<S, Msg>(h: DroidHost<S, Msg>, name: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } { h.d.obj(h.night.ctx, SERVICE, [h.d.plain(name)]) }
+
+/// Everything that is needed only once, when the first sound plays.
+priv fn DroidHost.night_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.night.session != 0 { return }
+    let d = h.d
+    let ctx = d.hold(d.obj(d.get(D_ACTIVITY), APP_CONTEXT, [0]))
+    h.night.ctx = ctx
+    let session = d.hold(d.make(NEW_SESSION, [ctx, d.words("bone")]))
+    h.night.session = session
+    d.run(session, SESSION_KEYS, [d.ear(d.get(D_KEYS), AT_PLAY, 0), d.get(D_HANDLER)])
+    d.run(session, SESSION_OPENS, [h.night_page()])
+    d.run(session, SESSION_ON, [1])
+    let channel = d.make(NEW_CHANNEL, [d.words("sound"), d.words("Sound"), ji(2)])
+    d.run(channel, CHANNEL_BADGE, [0])
+    d.run(h.service(c"notification"), ADD_CHANNEL, [channel])
+    // It is music, as far as Android knows.
+    let kind = d.make(NEW_USE, [0])
+    let _ = d.obj(kind, USE_FOR, [ji(1)])
+    let _ = d.obj(kind, USE_KIND, [ji(2)])
+    let ask = d.make(NEW_ASK, [ji(1)])
+    let _ = d.obj(ask, ASK_USE, [d.obj(kind, USE_DONE, [0])])
+    let _ = d.obj(ask, ASK_LATE, [1])
+    let _ = d.obj(ask, ASK_HEARS, [d.listener(c"android/media/AudioManager$$OnAudioFocusChangeListener", AT_HUSH, 0), d.get(D_HANDLER)])
+    h.night.ask = d.hold(d.obj(ask, ASK_DONE, [0]))
+    let filter = d.make(NEW_FILTER, [0])
+    for action in [BECOMES_NOISY, PLAY, PAUSE] { d.run(filter, FILTER_ADD, [d.words(action)]) }
+    // 4: not for other apps.
+    let _ = d.obj(ctx, HEAR_NEWS, [d.ear(d.get(D_NEWS), AT_NEWS, 0), filter, ji(if d.get(D_SDK) >= 33 { 4 } else { 0 })])
+}
+
+/// What opens the app.
+priv fn DroidHost.night_page<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let to = d.obj(d.make(NEW_INTENT, [d.words("android.intent.action.MAIN")]), INTENT_TO, [h.night.ctx, d.words("android.app.NativeActivity")])
+    d.still(PENDING_PAGE, [h.night.ctx, 0, to, ji(0x0C00_0000)])
+}
+
+/// The name of the sound, or else that of the app.
+priv fn DroidHost.night_title<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    if h.night.title.len() > 0 { return d.words(h.night.title) }
+    d.words(d.str(d.obj(d.obj(h.night.ctx, PACKAGES, [0]), APP_LABEL, [d.obj(h.night.ctx, APP_ABOUT, [0])])))
+}
+
+/// Tells the lock screen, the headset and the notification what plays.
+priv fn DroidHost.night_show<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.night.session == 0 { return }
+    let d = h.d
+    d.frame()
+    let words = d.make(NEW_WORDS, [0])
+    let _ = d.obj(words, WORDS_PUT, [d.words("android.media.metadata.TITLE"), h.night_title()])
+    let _ = d.obj(words, WORDS_PUT, [d.words("android.media.metadata.ARTIST"), d.words(h.night.line)])
+    d.run(h.night.session, SESSION_WORDS, [d.obj(words, WORDS_DONE, [0])])
+    let state = d.make(NEW_STATE, [0])
+    // Playing or paused, at no known place. It can play, pause, both with one button, and stop.
+    let _ = d.obj(state, STATE_IS, [ji(if h.sound.playing { 3 } else { 2 }), 0xFFFF_FFFF_FFFF_FFFF, jf(1.0)])
+    let _ = d.obj(state, STATE_CAN, [519])
+    d.run(h.night.session, SESSION_STATE, [d.obj(state, STATE_DONE, [0])])
+    if h.night.service != 0 { d.run(h.service(c"notification"), NOTIFY, [ji(NOTICE), h.notice()]) }
+    d.end_frame()
+}
+
+priv fn DroidHost.notice<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let plays = h.sound.playing
+    let n = d.make(NEW_NOTICE, [h.night.ctx, d.words("sound")])
+    // Android's own signs for play and pause.
+    let _ = d.obj(n, NOTICE_ICON, [ji(0x0108_0024)])
+    let _ = d.obj(n, NOTICE_TITLE, [h.night_title()])
+    let _ = d.obj(n, NOTICE_LINE, [d.words(h.night.line)])
+    let _ = d.obj(n, NOTICE_OPENS, [h.night_page()])
+    let _ = d.obj(n, NOTICE_SEEN, [ji(1)])
+    let _ = d.obj(n, NOTICE_TIME, [0])
+    let _ = d.obj(n, NOTICE_STAYS, [jb(plays)])
+    let press = d.obj(d.make(NEW_INTENT, [d.words(if plays { PAUSE } else { PLAY })]), INTENT_IN, [d.obj(h.night.ctx, PACKAGE, [0])])
+    let _ = d.obj(n, NOTICE_BUTTON, [
+        ji(if plays { 0x0108_0023 } else { 0x0108_0024 }), d.words(if plays { "Pause" } else { "Play" }), d.still(PENDING_NEWS, [h.night.ctx, 0, press, ji(0x0C00_0000)])
+    ])
+    let look = d.make(NEW_MEDIA, [0])
+    let _ = d.obj(look, MEDIA_SESSION, [d.obj(h.night.session, SESSION_TOKEN, [0])])
+    let _ = d.obj(look, MEDIA_SMALL, [d.ints([0])])
+    let _ = d.obj(n, NOTICE_STYLE, [look])
+    d.obj(n, NOTICE_DONE, [0])
+}
+
+/// Since Android 13 an app asks before it shows notifications. Only once, when the first sound plays.
+priv fn DroidHost.night_may<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let me = d.get(D_ACTIVITY)
+    if d.get(D_SDK) < 33 || d.int(me, MAY, [d.words("android.permission.POST_NOTIFICATIONS")]) == 0 { return }
+    let store = d.obj(me, PREFS, [d.words("bone.night"), 0])
+    if d.obj(store, PREF_GET, [d.words("asked"), 0]) != 0 { return }
+    let edit = d.obj(store, PREF_EDIT, [0])
+    let _ = d.obj(edit, PREF_PUT, [d.words("asked"), d.words("yes")])
+    d.run(edit, PREF_SAVE, [0])
+    d.run(me, MAY_I, [d.list(c"java/lang/String", [d.words("android.permission.POST_NOTIFICATIONS")]), 0])
+}
+
+/// Android tells that a stream ended, on a thread that Java does not know yet. The main thread builds a new one a moment later, so
+/// that the news of pulled out headphones comes first.
+pub fn broken(at: u64) needs { Vm, std.Unsafe } {
+    let vm = Droid { env: 0, at }.get(D_VM)
+    let table = std.ffi.MutPtr.from_raw<u64>(vm).read()
+    let env: u64 = 0
+    let known = Vm.join(std.ffi.MutPtr.from_raw<u64>(table + 48).read(), vm, mut env, 0x10006) == 0
+    if !known && Vm.join(std.ffi.MutPtr.from_raw<u64>(table + 32).read(), vm, mut env, 0) != 0 { return }
+    let d = Droid { env, at }
+    d.frame()
+    d.later(AT_BROKEN, 0, 300)
+    d.end_frame()
+    if !known { let _ = Vm.word0(std.ffi.MutPtr.from_raw<u64>(table + 40).read(), vm) }
+}
+
+/// Android shows the app in a new page, though its process never ended: it was closed while the sound played, or the language
+/// changed. All views are made again, and the app goes on as it was.
+pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if !h.started { return }
+    h.fresh = true
+    h.env = Env {}
+    h.pull = Tug {}
+    for slot in 0..h.parts.len() {
+        let old = h.parts[slot]
+        d.let_go(old.obj)
+        d.let_go(old.ball)
+        if old.note != 0 { Vm.give_back(old.note) }
+        h.parts[slot] = Part {}
+    }
+    let n = h.app.view.tree.nodes.len()
+    let places = Vec.filled<i32>(n, 0i32)
+    for i in 0..n {
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        h.make(slot, h.app.view.tree.nodes[i].view)
+        let o = h.parts[slot].obj
+        if o == 0 { continue }
+        let up = h.app.view.tree.nodes[i].parent
+        if up == NONE {
+            h.put(d.get(D_ROOT), o, 0)
+            continue
+        }
+        h.put(h.parts[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].obj, o, places[up.to_u64()])
+        places[up.to_u64()] += 1
+    }
+    d.hear_back(h.app.back)
+}
+
+/// Pages that scroll begin at their top again.
+pub fn DroidHost.top_of_pages<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire) {
+    for slot in 0..h.parts.len() {
+        if h.parts[slot].view != V_SCROLL && h.parts[slot].view != V_HSCROLL_ANDROID { continue }
+        w.word(EV_NATIVE)
+        w.word(E_SCROLL)
+        w.word(slot.to_u32())
+        numbers(mut w, [0.0, 0.0])
+    }
+}

@@ -1,4 +1,4 @@
-/// Android's own ways: pull to refresh, the back key of older phones, the screen reader, and an activity that ends.
+/// Android's own ways: pull to refresh, the back key of older phones, and the screen reader.
 namespace bone
 
 pub const ZONE: Java = Java { at: 500, on: c"java/util/TimeZone", name: c"getDefault", sig: c"()Ljava/util/TimeZone;" }
@@ -21,7 +21,6 @@ pub const MOVE_Y: Java = Java { at: 516, on: c"android/view/ViewPropertyAnimator
 pub const MOVE_ALPHA: Java = Java { at: 517, on: c"android/view/ViewPropertyAnimator", name: c"alpha", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
 pub const MOVE_TIME: Java = Java { at: 518, on: c"android/view/ViewPropertyAnimator", name: c"setDuration", sig: c"(J)Landroid/view/ViewPropertyAnimator;" }
 pub const MOVE_STOP: Java = Java { at: 519, on: c"android/view/ViewPropertyAnimator", name: c"cancel", sig: c"()V" }
-pub const FORGET_ALL: Java = Java { at: 520, on: c"android/os/Handler", name: c"removeCallbacksAndMessages", sig: c"(Ljava/lang/Object;)V" }
 
 /// The phone's offset from UTC. `now` is the time in milliseconds, because summer time moves it.
 pub fn Droid.zone_word(d: Droid, now: u64) -> u32 needs { Vm, std.Unsafe } { offset_word((d.int(d.still(ZONE, [0]), ZONE_OFFSET, [now]) / 1000).to_i64()) }
@@ -220,43 +219,4 @@ pub fn DroidHost.speak_top<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
         if h.app.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
         h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if i.to_u32() == top { 0 } else { 4 })])
     }
-}
-
-/// The activity ends, though the app may go on: Android begins another one, with another host, when the language changes or the
-/// person comes back. Nothing of the old one may play or call any more.
-pub fn DroidHost.end<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm, std.Unsafe } {
-    let d = h.d
-    h.sound.close_droid()
-    d.run(d.get(D_HANDLER), FORGET_ALL, [0])
-    for i in 0..h.parts.len() {
-        d.let_go(h.parts[i].obj)
-        d.let_go(h.parts[i].ball)
-        if h.parts[i].note != 0 { Vm.give_back(h.parts[i].note) }
-    }
-    h.parts.clear()
-    for word in [D_ROOT, D_ACTIVITY] {
-        d.let_go(d.get(word))
-        d.set(word, 0)
-    }
-}
-
-pub fn Sounder.close_droid(mut s: Sounder) needs { Audio } {
-    if s.unit != 0 { let _ = Audio.tell(Audio.find_in(Audio.open_lib(c"libaaudio.so", 2), c"AAudioStream_close"), s.unit) }
-    s.unit = 0
-}
-
-/// Plays, pauses or turns a knob. A stream ends when its speaker goes away, for example with the headphones. Then a new one begins.
-pub fn Sounder.do_droid(mut s: Sounder, method: str, n: Vec<f64>) -> bool needs { Audio, std.Unsafe } {
-    if s.call_droid(method, n) { return true }
-    if method != "play" || s.unit == 0 { return false }
-    s.close_droid()
-    s.call_droid(method, n)
-}
-
-/// Back on the screen: what should play, plays.
-pub fn Sounder.wake_droid(mut s: Sounder) needs { Audio, std.Unsafe } {
-    if !s.playing || s.unit == 0 { return }
-    let state = Audio.tell(Audio.find_in(Audio.open_lib(c"libaaudio.so", 2), c"AAudioStream_getState"), s.unit)
-    // Starting, or started.
-    if state != 3 && state != 4 { let _ = s.do_droid("play", []) }
 }

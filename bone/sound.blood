@@ -77,6 +77,9 @@ pub fn Sounder.left(s: Sounder) -> f64 needs { std.Unsafe } {
 /// Before the sound plays: a timer that came to its end is gone. One that still counts goes on.
 pub fn Sounder.fresh(s: Sounder) needs { std.Unsafe } { if s.over() { let _ = s.end([0.0, 0.0]) } }
 
+/// Only while no audio thread runs: the next sound begins from silence.
+pub fn Sounder.hush(s: Sounder) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f32>(s.shared + AT_FADE).write(0.0) }
+
 pub fn Sounder.call(mut s: Sounder, method: str, n: Vec<f64>) -> bool needs { Kit, std.Unsafe } {
     if s.shared == 0 { return false }
     if method == "knob" { return s.knob(n) }

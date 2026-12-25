@@ -34,8 +34,13 @@ pub struct DroidHost<S, Msg> {
     last: f64 = 0.0
     waiting: bool = false
     sound: Sounder = Sounder {}
+    /// What keeps the sound alive, and the function that Android calls when a stream ends.
+    night: Night = Night {}
+    broken: u64 = 0
     serial: u64 = 0
     pull: Tug = Tug {}
+    /// All views are new, though the app is not.
+    fresh: bool = false
 }
 
 /// News that only Android has.
@@ -67,8 +72,8 @@ pub layer DroidRuler: Ruler needs { Vm, std.Unsafe } {
     }
 }
 
-pub fn DroidHost.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, d: Droid, shared: u64, call: u64) -> DroidHost<S, Msg> {
-    DroidHost<S, Msg> { app: Runtime.new<S, Msg>(move state), d, sound: Sounder { shared, call } }
+pub fn DroidHost.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, d: Droid, shared: u64, call: u64, broken: u64) -> DroidHost<S, Msg> {
+    DroidHost<S, Msg> { app: Runtime.new<S, Msg>(move state), d, sound: Sounder { shared, call }, broken }
 }
 
 /// Builds the empty page and asks Android for news about its size.
@@ -82,7 +87,8 @@ pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
     d.run(window, BAR_COLOR, [0])
     d.run(window, NAV_COLOR, [0])
     d.read_scale()
-    d.set(D_HANDLER, d.hold(d.make(NEW_HANDLER, [d.still(MAIN_LOOPER, [0])])))
+    // One for good, because timers of the app wait in it.
+    if d.get(D_HANDLER) == 0 { d.set(D_HANDLER, d.hold(d.make(NEW_HANDLER, [d.still(MAIN_LOOPER, [0])]))) }
     let root = d.hold(d.make(NEW_BOX, [me]))
     d.set(D_ROOT, root)
     d.run(root, SYSTEM_UI, [ji(0x700)])
@@ -98,7 +104,7 @@ pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
 }
 
 /// Takes the phone's back gesture only while a screen can go back. Otherwise it leaves the app, as everywhere.
-priv fn Droid.hear_back(d: Droid, on: bool) needs { Vm, std.Unsafe } {
+pub fn Droid.hear_back(d: Droid, on: bool) needs { Vm, std.Unsafe } {
     if d.get(D_SDK) < 33 {
         d.set(D_BACK, if on { 1 } else { 0 })
         return
@@ -129,6 +135,14 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     let d = h.d
     let slot = (about & 0xFFFF_FFFF).to_u32()
     let w = Wire {}
+    if what >= AT_NIGHT && what <= AT_BROKEN || what == AT_TIMER && (slot == QUIET || slot == WATCH) {
+        let news = h.night_event(what, about, args)
+        if news > 1 { return }
+        w.word(EV_SOUND)
+        w.word(news)
+        h.send(move w, draw, on)
+        return
+    }
     if what == AT_LAID {
         // Views must not change while Android lays them out, so this waits for the next turn.
         d.later(AT_LAYOUT, 0, 0)
@@ -150,6 +164,13 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         w.word(if h.started { EV_ENV } else { EV_START })
         env.write(mut w)
         h.started = true
+        if h.fresh {
+            h.top_of_pages(mut w)
+            h.send(move w, draw, on)
+            h.dress_all()
+            h.fresh = false
+            return
+        }
     } else if !h.started {
         return
     } else if what == AT_TOUCH {
@@ -163,7 +184,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if !d.is_back(args) || !d.key_up(args) { return }
         w.word(EV_BACK)
     } else if what == AT_RESUME {
-        h.sound.wake_droid()
+        h.night_wake()
         w.word(EV_REDRAW)
     } else if what == AT_SLIDE {
         // Only the person's own moves count.
@@ -172,10 +193,6 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_FLIP {
         h.changed(mut w, slot, if d.yes(d.item(args, 0), IS_ON, [0]) { 1.0 } else { 0.0 })
     } else if what == AT_TIMER {
-        if slot == QUIET {
-            h.sound.rest_droid()
-            return
-        }
         w.word(EV_TIMER)
         w.word(slot)
     } else if what == AT_FRAME {
@@ -390,7 +407,7 @@ priv fn DroidHost.measure<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32) needs { V
     h.replies.num(f.h)
 }
 
-priv fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) needs { Vm, std.Unsafe } {
     if view == V_RAW_TEXT || view == V_SPAN || is_shape(view) {
         h.parts[slot] = Part { view }
         return
@@ -430,7 +447,7 @@ priv fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) n
 
 /// Puts a view in its place among the others. One that is there already stays untouched: taking it away would end the touch of a
 /// finger that is on it.
-priv fn DroidHost.put<S, Msg>(h: DroidHost<S, Msg>, o: u64, child: u64, place: i32) needs { Vm, std.Unsafe } {
+pub fn DroidHost.put<S, Msg>(h: DroidHost<S, Msg>, o: u64, child: u64, place: i32) needs { Vm, std.Unsafe } {
     let d = h.d
     if o == 0 || child == 0 || d.same(d.obj(o, CHILD_AT, [ji(place)]), child) { return }
     // Android refuses a view that still has another parent.
@@ -738,8 +755,7 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
     if module == "haptics" {
         let _ = d.yes(d.get(D_ROOT), HAPTIC, [ji(haptic_droid(haptic_kind(args), d.get(D_SDK)))])
     } else if module == "sound" {
-        ok = h.sound.do_droid(method, list_numbers(args))
-        if method == "pause" { d.later(AT_TIMER, QUIET.to_u64(), 500) }
+        ok = h.night_call(method, args)
     } else if module == "statusbar" {
         // The icons are light on a dark page: the app says so, or the phone's theme does.
         let dark = args == "[\"light\"]" || args != "[\"dark\"]" && h.env.dark

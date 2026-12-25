@@ -9,11 +9,16 @@ Package {
         symbols: [
             "ANativeActivity_onCreate"
             "bone_describe"
+            "bone_droid_broken"
             "bone_droid_config"
-            "bone_droid_destroy"
+            "bone_droid_news"
+            "bone_droid_night"
+            "bone_droid_pause"
+            "bone_droid_play"
             "bone_droid_resume"
             "bone_droid_sound"
             "bone_heard"
+            "dlopen"
         ]
     }
 }

@@ -1,0 +1,350 @@
+/// Writes the Java classes that a bone app needs on Android, byte by byte, so there is no Java file and no Java compiler:
+/// blood run tools/classes.blood -- build/classes.dex
+///
+/// They are part of the app and not made when it starts, because Android itself must find `bone.Night`. Except for the two bodies of
+/// `Night` every method is `native`, which means that it is written in Blood. In Java they would be:
+///
+///     public final class Bone implements InvocationHandler {   // with java.lang.reflect.Proxy any listener that Android knows
+///         public static long app;                              // the app's memory, for as long as its process lives
+///         public long id;
+///         public native Object invoke(Object proxy, Method method, Object[] args);
+///     }
+///     public final class Role extends View.AccessibilityDelegate {
+///         public long id;
+///         public native void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info);
+///     }
+///     public final class Night extends Service {               // while it runs in front, Android lets the sound play
+///         public Night() { super(); }
+///         public IBinder onBind(Intent intent) { return null; }
+///         public native int onStartCommand(Intent intent, int flags, int id);
+///     }
+///     public final class Keys extends MediaSession.Callback {  // the lock screen, the notification, the headset
+///         public long id;
+///         public native void onPlay();
+///         public native void onPause();
+///         public native void onStop();
+///     }
+///     public final class News extends BroadcastReceiver {      // headphones pulled out
+///         public long id;
+///         public native void onReceive(Context context, Intent intent);
+///     }
+namespace classes
+
+/// `gives` and `takes` are types in Java's short notation. Without a `body` the method is native.
+struct Method { name: str, gives: str, takes: Vec<str> = [], body: Body = .Blood }
+
+@derive(Copy, Eq)
+enum Body { Blood, Begin, Nothing }
+
+struct Class { name: str, above: str, promise: str = "", app: bool = false, id: bool = true, methods: Vec<Method> }
+
+fn all() -> Vec<Class> {
+    [
+        Class {
+            name: "Lbone/Bone;", above: "Ljava/lang/Object;", promise: "Ljava/lang/reflect/InvocationHandler;", app: true
+            methods: [Method { name: "invoke", gives: "Ljava/lang/Object;", takes: ["Ljava/lang/Object;", "Ljava/lang/reflect/Method;", "[Ljava/lang/Object;"] }]
+        }
+        Class {
+            name: "Lbone/Role;", above: "Landroid/view/View$$AccessibilityDelegate;"
+            methods: [Method { name: "onInitializeAccessibilityNodeInfo", gives: "V", takes: ["Landroid/view/View;", "Landroid/view/accessibility/AccessibilityNodeInfo;"] }]
+        }
+        Class {
+            name: "Lbone/Night;", above: "Landroid/app/Service;", id: false
+            methods: [
+                Method { name: "<init>", gives: "V", body: .Begin }
+                Method { name: "onBind", gives: "Landroid/os/IBinder;", takes: ["Landroid/content/Intent;"], body: .Nothing }
+                Method { name: "onStartCommand", gives: "I", takes: ["Landroid/content/Intent;", "I", "I"] }
+            ]
+        }
+        Class {
+            name: "Lbone/Keys;", above: "Landroid/media/session/MediaSession$$Callback;"
+            methods: [Method { name: "onPause", gives: "V" }, Method { name: "onPlay", gives: "V" }, Method { name: "onStop", gives: "V" }]
+        }
+        Class {
+            name: "Lbone/News;", above: "Landroid/content/BroadcastReceiver;"
+            methods: [Method { name: "onReceive", gives: "V", takes: ["Landroid/content/Context;", "Landroid/content/Intent;"] }]
+        }
+    ]
+}
+
+struct Dex { b: Vec<u8> = [] }
+
+fn Dex.half(mut d: Dex, v: u32) {
+    d.b.push((v & 255).to_u8())
+    d.b.push((v >> 8 & 255).to_u8())
+}
+
+fn Dex.word(mut d: Dex, v: u32) {
+    d.half(v & 0xFFFF)
+    d.half(v >> 16)
+}
+
+/// Seven bits in each byte.
+fn Dex.small(mut d: Dex, v: u32) {
+    let left = v
+    while left > 127 {
+        d.b.push((left & 127 | 128).to_u8())
+        left = left >> 7
+    }
+    d.b.push(left.to_u8())
+}
+
+fn Dex.at(d: Dex) -> u32 { d.b.len().to_u32() }
+
+fn Dex.set(mut d: Dex, at: u32, v: u32) {
+    for i in 0u32..4u32 { d.b[(at + i).to_u64()] = (v >> (i * 8) & 255).to_u8() }
+}
+
+fn Dex.even(mut d: Dex) { while d.b.len() % 4 != 0 { d.b.push(0) } }
+
+fn add(mut list: Vec<str>, s: str) { if !place_in(list, s) { list.push(s.clone()) } }
+
+fn place_in(list: Vec<str>, s: str) -> bool { list.any { x => x == s } }
+
+fn place(list: Vec<str>, s: str) -> u32 {
+    for i in 0..list.len() { if list[i] == s { return i.to_u32() } }
+    assert false
+    0
+}
+
+/// A method's short form: one letter for each type, objects are L.
+fn short(m: Method) -> str {
+    let out = if m.gives.len() > 1 { "L" } else { m.gives.clone() }
+    for t in m.takes { out.push(if t.len() > 1 { "L" } else { t }) }
+    out
+}
+
+fn list_key(m: Method) -> str {
+    let out = ""
+    for t in m.takes { out.push(t) }
+    out
+}
+
+/// Numbers that sort as their texts do.
+fn key(a: u32, b: u32) -> str { "${1000 + a}${1000 + b}" }
+
+/// What a method gives and takes, as a text that sorts the way the format wants it.
+fn proto_key(types: Vec<str>, m: Method) -> str {
+    let out = "${1000 + place(types, m.gives)}"
+    for t in m.takes { out.push("${1000 + place(types, t)}") }
+    out
+}
+
+fn write(list: Vec<Class>) -> Vec<u8> {
+    // Everything has its number, in the order of its letters.
+    let strings: Vec<str> = []
+    let types: Vec<str> = []
+    for c in list {
+        for t in [c.name, c.above, c.promise] { if t.len() > 0 { add(mut types, t) } }
+        if c.app { add(mut strings, "app") }
+        if c.id { add(mut strings, "id") }
+        for m in c.methods {
+            add(mut strings, m.name)
+            add(mut strings, short(m))
+            add(mut types, m.gives)
+            for t in m.takes { add(mut types, t) }
+        }
+    }
+    add(mut types, "J")
+    types.sort()
+    for t in types { add(mut strings, t) }
+    strings.sort()
+    let protos: Vec<str> = []
+    for c in list { for m in c.methods { add(mut protos, proto_key(types, m)) } }
+    protos.sort()
+    let fields: Vec<str> = []
+    let methods: Vec<str> = []
+    for c in list {
+        let me = place(types, c.name)
+        if c.app { fields.push(key(me, place(strings, "app"))) }
+        if c.id { fields.push(key(me, place(strings, "id"))) }
+        for m in c.methods {
+            methods.push(key(me, place(strings, m.name)))
+            // `super()`
+            if m.body == .Begin { methods.push(key(place(types, c.above), place(strings, m.name))) }
+        }
+    }
+    fields.sort()
+    methods.sort()
+
+    let d = Dex {}
+    for c in [100u32, 101, 120, 10, 48, 51, 53, 0] { d.b.push(c.to_u8()) }
+    while d.b.len() < 0x70 { d.b.push(0) }
+    let string_ids = d.at()
+    for _ in strings { d.word(0) }
+    let type_ids = d.at()
+    for t in types { d.word(place(strings, t)) }
+    let proto_ids = d.at()
+    for _ in protos { for _ in 0..3 { d.word(0) } }
+    let field_ids = d.at()
+    for f in fields { d.known(f, place(types, "J")) }
+    let method_ids = d.at()
+    for m in methods { d.known(m, 0) }
+    let class_ids = d.at()
+    for _ in list { for _ in 0..8 { d.word(0) } }
+    let data = d.at()
+
+    // What methods take, and what classes promise.
+    let lists = d.at()
+    let list_count: u32 = 0
+    let done: Vec<str> = []
+    for c in list {
+        for m in c.methods {
+            let p = place(protos, proto_key(types, m))
+            let me = place(methods, key(place(types, c.name), place(strings, m.name)))
+            d.b[(method_ids + me * 8 + 2).to_u64()] = p.to_u8()
+            if m.body == .Begin {
+                let above = place(methods, key(place(types, c.above), place(strings, m.name)))
+                d.b[(method_ids + above * 8 + 2).to_u64()] = p.to_u8()
+            }
+            d.set(proto_ids + p * 12, place(strings, short(m)))
+            d.set(proto_ids + p * 12 + 4, place(types, m.gives))
+            let k = list_key(m)
+            if m.takes.len() == 0 || place_in(done, k) { continue }
+            done.push(k.clone())
+            d.even()
+            // Every method that takes the same shares the list.
+            for c2 in list { for m2 in c2.methods { if list_key(m2) == k { d.set(proto_ids + place(protos, proto_key(types, m2)) * 12 + 8, d.at()) } } }
+            d.word(m.takes.len().to_u32())
+            for t in m.takes { d.half(place(types, t)) }
+            list_count += 1
+        }
+    }
+    for i in 0..list.len() {
+        let at = class_ids + i.to_u32() * 32
+        d.set(at, place(types, list[i].name))
+        // Public and final.
+        d.set(at + 4, 0x11)
+        d.set(at + 8, place(types, list[i].above))
+        d.set(at + 16, 0xFFFF_FFFF)
+        if list[i].promise.len() == 0 { continue }
+        d.even()
+        d.set(at + 12, d.at())
+        d.word(1)
+        d.half(place(types, list[i].promise))
+        list_count += 1
+    }
+
+    // The two bodies that are not Blood.
+    d.even()
+    let codes = d.at()
+    let begin: u32 = 0
+    let nothing: u32 = 0
+    for c in list {
+        for m in c.methods {
+            if m.body == .Begin {
+                begin = d.at()
+                // One register, `this`, which is handed on to the constructor above; then return.
+                for v in [1u32, 1, 1, 0] { d.half(v) }
+                d.word(0)
+                d.word(4)
+                for v in [0x1070u32, place(methods, key(place(types, c.above), place(strings, m.name))), 0, 0x0E] { d.half(v) }
+            }
+            if m.body == .Nothing {
+                nothing = d.at()
+                // A register for the answer, null, before `this` and what it takes.
+                for v in [3u32, 2, 0, 0] { d.half(v) }
+                d.word(0)
+                d.word(2)
+                for v in [0x0012u32, 0x0011] { d.half(v) }
+            }
+        }
+    }
+
+    let texts = d.at()
+    for i in 0..strings.len() {
+        d.set(string_ids + i.to_u32() * 4, d.at())
+        d.small(strings[i].len().to_u32())
+        for k in 0..strings[i].len() { d.b.push(strings[i].byte(k)) }
+        d.b.push(0)
+    }
+    let bodies = d.at()
+    for i in 0..list.len() {
+        d.set(class_ids + i.to_u32() * 32 + 24, d.at())
+        let c = list[i]
+        let me = place(types, c.name)
+        let direct = c.methods.fold(0u32) { n, m => if m.body == .Begin { n + 1 } else { n } }
+        for v in [if c.app { 1u32 } else { 0u32 }, if c.id { 1u32 } else { 0u32 }, direct, c.methods.len().to_u32() - direct] { d.small(v) }
+        if c.app {
+            d.small(place(fields, key(me, place(strings, "app"))))
+            d.small(9)
+        }
+        if c.id {
+            d.small(place(fields, key(me, place(strings, "id"))))
+            d.small(1)
+        }
+        // In the order of their numbers, each as its distance from the one before. The constructor stands alone.
+        let last: u32 = 0
+        let order: Vec<u32> = []
+        for m in c.methods { order.push(place(methods, key(me, place(strings, m.name)))) }
+        order.sort()
+        for number in order {
+            for m in c.methods {
+                if place(methods, key(me, place(strings, m.name))) != number { continue }
+                d.small(number - last)
+                last = if m.body == .Begin { 0 } else { number }
+                // Public; with "constructor", or with "native".
+                d.small(match m.body {
+                    .Begin => 0x10001
+                    .Nothing => 1
+                    .Blood => 0x101
+                })
+                d.small(match m.body {
+                    .Begin => begin
+                    .Nothing => nothing
+                    .Blood => 0
+                })
+            }
+        }
+    }
+    d.even()
+    let map = d.at()
+    let n = list.len().to_u32()
+    let parts: [(u32, u32, u32); 12] = [
+        (0, 1, 0), (1, strings.len().to_u32(), string_ids), (2, types.len().to_u32(), type_ids), (3, protos.len().to_u32(), proto_ids)
+        (4, fields.len().to_u32(), field_ids), (5, methods.len().to_u32(), method_ids), (6, n, class_ids), (0x1001, list_count, lists)
+        (0x2001, 2, codes), (0x2002, strings.len().to_u32(), texts), (0x2000, n, bodies), (0x1000, 1, map)
+    ]
+    d.word(12)
+    for p in parts {
+        d.half(p.0)
+        d.half(0)
+        d.word(p.1)
+        d.word(p.2)
+    }
+    let end = d.at()
+    let head: [u32; 6] = [end, 0x70, 0x1234_5678, 0, 0, map]
+    for i in 0u32..6u32 { d.set(32 + i * 4, head[i.to_u64()]) }
+    for i in 0u32..6u32 {
+        let p = parts[(i + 1).to_u64()]
+        d.set(56 + i * 8, p.1)
+        d.set(60 + i * 8, p.2)
+    }
+    d.set(104, end - data)
+    d.set(108, data)
+    // SHA-1 over all that follows it, then Adler-32 over all that follows that.
+    let sign = std.crypto.sha1(d.b[32..])
+    for i in 0u64..20u64 { d.b[12 + i] = sign[i] }
+    let a: u32 = 1
+    let b: u32 = 0
+    for i in 12..d.b.len() {
+        a = (a + d.b[i].to_u32()) % 65521
+        b = (b + a) % 65521
+    }
+    d.set(8, b << 16 | a)
+    d.b
+}
+
+/// A field or a method: its class, its type, its name. The type of a method is filled in later.
+fn Dex.known(mut d: Dex, k: str, kind: u32) {
+    let both: u32 = 0
+    for i in 0..k.len() { both = both * 10 + (k.byte(i) - 48).to_u32() }
+    d.half(both / 10000 - 1000)
+    d.half(kind)
+    d.word(both % 10000 - 1000)
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let to = std.os.args()
+    std.sys.Fs.write(to[0], write(all()))?
+}

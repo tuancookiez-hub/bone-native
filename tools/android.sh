@@ -14,6 +14,10 @@ blood pkg lock
 rm -rf "$out/$name"; mkdir -p "$out/$name/lib/arm64-v8a"
 # Built for size, like the iPhone app.
 blood build droid --release --opt=${BONE_OPT:-z} --lto=full --emit cdylib --target android-arm64 -o "$out/$name/lib/arm64-v8a/libapp.so"
+# The few Java classes that Android wants to find in an app. Blood writes them too.
+# That program runs here, so it needs a clang for this machine: the one of the NDK will do.
+if ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang | head -1)}; fi
+blood run tools/classes.blood -- "$out/$name/classes.dex"
 # The id and the name are in the app's Info.plist, for both phones.
 plist() { python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get(sys.argv[2]) or p["CFBundleName"])' "$app/Info.plist" "$1"; }
 sed -e "s/{id}/$(plist CFBundleIdentifier)/" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
@@ -27,7 +31,7 @@ if [ -f "$app/icon-192.png" ]; then
   extra+=("$out/$name.res.zip")
 fi
 "$tools/aapt2" link ${extra[@]+"${extra[@]}"} -I "$platform/android.jar" --manifest "$out/$name/AndroidManifest.xml" -o "$out/$name.raw"
-(cd "$out/$name" && zip -q0r "../$name.raw" lib)
+(cd "$out/$name" && zip -q0r "../$name.raw" lib classes.dex)
 "$tools/zipalign" -f -P 16 4 "$out/$name.raw" "$out/$name.apk"
 key=${BONE_KEY:-$out/debug.keystore}
 [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias bone -dname CN=debug -keyalg RSA -validity 10000 2>/dev/null

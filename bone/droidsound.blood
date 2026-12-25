@@ -1,4 +1,5 @@
 /// The same sound on Android, through AAudio, the phone's own audio system. Its library is opened when the first sound starts.
+/// When the sound may play is decided in `droidnight.blood`.
 namespace bone
 
 pub extern service Audio {
@@ -11,36 +12,47 @@ pub extern service Audio {
     @indirect fn tell(f: u64, stream: u64) -> i32;
 }
 
-/// `s.unit` is the stream. It is asked for 32-bit floats, left and right, 48,000 times a second.
-pub fn Sounder.call_droid(mut s: Sounder, method: str, n: Vec<f64>) -> bool needs { Audio, std.Unsafe } {
-    if s.shared == 0 { return false }
-    if method == "knob" { return s.knob(n) }
-    if method == "pause" {
-        s.playing = false
-        s.want(0.0)
-        return true
-    }
-    let lib = Audio.open_lib(c"libaaudio.so", 2)
-    if lib == 0 { return false }
-    if s.unit == 0 {
-        let b: u64 = 0
-        let stream: u64 = 0
-        if Audio.builder(Audio.find_in(lib, c"AAudio_createStreamBuilder"), mut b) != 0 { return false }
-        Audio.set(Audio.find_in(lib, c"AAudioStreamBuilder_setFormat"), b, 2)
-        Audio.set(Audio.find_in(lib, c"AAudioStreamBuilder_setChannelCount"), b, 2)
-        Audio.set(Audio.find_in(lib, c"AAudioStreamBuilder_setSampleRate"), b, 48000)
-        Audio.set_call(Audio.find_in(lib, c"AAudioStreamBuilder_setDataCallback"), b, s.call, s.shared)
-        let ok = Audio.open(Audio.find_in(lib, c"AAudioStreamBuilder_openStream"), b, mut stream) == 0
-        let _ = Audio.tell(Audio.find_in(lib, c"AAudioStreamBuilder_delete"), b)
-        if !ok { return false }
-        s.unit = stream
-    }
-    s.playing = true
-    s.want(1.0)
-    Audio.tell(Audio.find_in(lib, c"AAudioStream_requestStart"), s.unit) == 0
+priv fn aaudio(name: std.ffi.CStr) -> u64 needs { Audio } { Audio.find_in(Audio.open_lib(c"libaaudio.so", 2), name) }
+
+/// `s.unit` is the stream. It is asked for 32-bit floats, left and right, 48,000 times a second. Android calls `broken` with `at`
+/// when the speaker goes away, for example with the headphones.
+priv fn Sounder.open_droid(mut s: Sounder, broken: u64, at: u64) -> bool needs { Audio } {
+    if s.shared == 0 || Audio.open_lib(c"libaaudio.so", 2) == 0 { return false }
+    let b: u64 = 0
+    let stream: u64 = 0
+    if Audio.builder(aaudio(c"AAudio_createStreamBuilder"), mut b) != 0 { return false }
+    Audio.set(aaudio(c"AAudioStreamBuilder_setFormat"), b, 2)
+    Audio.set(aaudio(c"AAudioStreamBuilder_setChannelCount"), b, 2)
+    Audio.set(aaudio(c"AAudioStreamBuilder_setSampleRate"), b, 48000)
+    // To save the battery: large pieces, seldom.
+    Audio.set(aaudio(c"AAudioStreamBuilder_setPerformanceMode"), b, 11)
+    Audio.set_call(aaudio(c"AAudioStreamBuilder_setDataCallback"), b, s.call, s.shared)
+    Audio.set_call(aaudio(c"AAudioStreamBuilder_setErrorCallback"), b, broken, at)
+    let ok = Audio.open(aaudio(c"AAudioStreamBuilder_openStream"), b, mut stream) == 0
+    let _ = Audio.tell(aaudio(c"AAudioStreamBuilder_delete"), b)
+    if !ok { return false }
+    s.unit = stream
+    if Audio.tell(aaudio(c"AAudioStream_requestStart"), stream) == 0 { return true }
+    s.close_droid()
+    false
 }
 
-pub fn Sounder.rest_droid(s: Sounder) needs { Audio } {
-    if s.playing || s.unit == 0 { return }
-    let _ = Audio.tell(Audio.find_in(Audio.open_lib(c"libaaudio.so", 2), c"AAudioStream_requestPause"), s.unit)
+/// Whether the stream is starting, or started.
+pub fn Sounder.runs_droid(s: Sounder) -> bool needs { Audio } {
+    if s.unit == 0 { return false }
+    let state = Audio.tell(aaudio(c"AAudioStream_getState"), s.unit)
+    state == 3 || state == 4
+}
+
+/// Makes sure that a stream runs. A timer that came to its end has stopped the old one.
+pub fn Sounder.start_droid(mut s: Sounder, broken: u64, at: u64) -> bool needs { Audio, std.Unsafe } {
+    if s.over() || !s.runs_droid() { s.close_droid() }
+    s.fresh()
+    s.unit != 0 || s.open_droid(broken, at)
+}
+
+/// The phone's audio is really off after this.
+pub fn Sounder.close_droid(mut s: Sounder) needs { Audio } {
+    if s.unit != 0 { let _ = Audio.tell(aaudio(c"AAudioStream_close"), s.unit) }
+    s.unit = 0
 }

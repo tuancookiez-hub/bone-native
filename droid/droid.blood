@@ -6,8 +6,13 @@ extern service Calls {
     @c_symbol("bone_describe") fn describe() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_droid_resume") fn resume() -> std.ffi.CFn<fn(u64) -> ()>;
     @c_symbol("bone_droid_config") fn config() -> std.ffi.CFn<fn(u64) -> ()>;
-    @c_symbol("bone_droid_destroy") fn destroy() -> std.ffi.CFn<fn(u64) -> ()>;
     @c_symbol("bone_droid_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, i32) -> i32>;
+    @c_symbol("bone_droid_broken") fn broken() -> std.ffi.CFn<fn(u64, u64, i32) -> ()>;
+    @c_symbol("bone_droid_night") fn night() -> std.ffi.CFn<fn(u64, u64, u64, i32, i32) -> i32>;
+    @c_symbol("bone_droid_play") fn play() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_droid_pause") fn pause() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_droid_news") fn news() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    fn open_lib(name: std.ffi.CStr, how: i32) -> u64 = "dlopen";
 }
 
 struct Maker { sound: app.Sound }
@@ -19,31 +24,69 @@ pub fn start(activity: u64, saved: u64, size: u64) {
     provide { std.Unsafe } { provide { bone.Vm, Calls } {
         let env = std.ffi.MutPtr.from_raw<u64>(activity + 16).read()
         let d = bone.Droid { env, at: bone.Vm.room(bone.D_WORDS, 8) }
-        d.set(bone.D_ENV, env)
-        d.set(bone.D_ACTIVITY, d.hold(std.ffi.MutPtr.from_raw<u64>(activity + 24).read()))
-        d.set(bone.D_SDK, std.ffi.MutPtr.from_raw<u32>(activity + 48).read().to_u64())
-        if !d.teach(Calls.heard().raw(), Calls.describe().raw()) { return }
-        // What Android calls when the activity comes back, ends, or finds other settings. A listener for the layout hears neither
-        // a dark theme nor larger letters.
+        let page = d.hold(std.ffi.MutPtr.from_raw<u64>(activity + 24).read())
+        d.set(bone.D_ACTIVITY, page)
+        // The app itself lives as long as its process, which may see several activities: sound goes on when one is closed.
+        let before = d.before()
+        if before != 0 {
+            bone.Vm.give_back(d.at)
+            d = bone.Droid { env, at: before }
+            for word in [bone.D_ROOT, bone.D_ACTIVITY] { d.let_go(d.get(word)) }
+            d.set(bone.D_ACTIVITY, page)
+        } else if !begin(d, std.ffi.MutPtr.from_raw<u32>(activity + 48).read().to_u64()) {
+            return
+        }
+        // What Android calls when the activity comes back or finds other settings. A listener for the layout hears neither a dark
+        // theme nor larger letters.
         std.ffi.MutPtr.from_raw<u64>(activity + 56).write(d.at)
         let calls = std.ffi.MutPtr.from_raw<u64>(activity).read()
         std.ffi.MutPtr.from_raw<u64>(calls + 8).write(Calls.resume().raw())
-        std.ffi.MutPtr.from_raw<u64>(calls + 40).write(Calls.destroy().raw())
         std.ffi.MutPtr.from_raw<u64>(calls + 112).write(Calls.config().raw())
-        let shared = bone.Vm.room(1, bone.SHARED_BYTES)
-        bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
-        d.set(bone.D_APP, std.hot.box_new<App>(App { host: bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw()) }))
         d.open()
+        if before == 0 { return }
+        if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
+            it.host.again()
+            std.hot.box_put<App>(d.get(bone.D_APP), move it)
+        }
     } }
 }
 
-/// The app's memory, which `start` left with the activity.
-fn droid_of(activity: u64) -> bone.Droid needs { std.Unsafe } {
-    bone.Droid { env: std.ffi.MutPtr.from_raw<u64>(activity + 16).read(), at: std.ffi.MutPtr.from_raw<u64>(activity + 56).read() }
+/// The first activity of this process.
+fn begin(d: bone.Droid, sdk: u64) -> bool needs { bone.Vm, Calls, std.Unsafe } {
+    d.set(bone.D_ENV, d.env)
+    d.set(bone.D_SDK, sdk)
+    // The code must stay where it is when the activity goes.
+    let _ = Calls.open_lib(c"libapp.so", 0x1002)
+    let ok = d.teach(
+        bone.Behind { name: "invoke", types: "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;", call: Calls.heard().raw() }
+        bone.Behind { name: "onInitializeAccessibilityNodeInfo", types: "(Landroid/view/View;Landroid/view/accessibility/AccessibilityNodeInfo;)V", call: Calls.describe().raw() }
+        [
+            bone.Behind { name: "onPlay", types: "()V", call: Calls.play().raw() }, bone.Behind { name: "onPause", types: "()V", call: Calls.pause().raw() }
+            bone.Behind { name: "onStop", types: "()V", call: Calls.pause().raw() }
+        ]
+        bone.Behind { name: "onReceive", types: "(Landroid/content/Context;Landroid/content/Intent;)V", call: Calls.news().raw() }
+        bone.Behind { name: "onStartCommand", types: "(Landroid/content/Intent;II)I", call: Calls.night().raw() }
+    )
+    if !ok { return false }
+    let shared = bone.Vm.room(1, bone.SHARED_BYTES)
+    bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
+    d.set(bone.D_APP, std.hot.box_new<App>(App { host: bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw(), Calls.broken().raw()) }))
+    true
+}
+
+/// Hands news to the app. While it is busy with the last news, more of it is dropped, as on the iPhone.
+fn tell(d: bone.Droid, kind: u32, what: u64, args: u64) needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
+    d.frame()
+    let box = d.get(bone.D_APP)
+    if std.hot.try_box_take<App>(box) is .Some(it) {
+        it.host.event(kind, what, args, app.draw, app.on)
+        std.hot.box_put<App>(box, move it)
+    }
+    d.end_frame()
 }
 
 fn soon(activity: u64, kind: u32) needs { bone.Vm, std.Unsafe } {
-    let d = droid_of(activity)
+    let d = bone.Droid { env: std.ffi.MutPtr.from_raw<u64>(activity + 16).read(), at: std.ffi.MutPtr.from_raw<u64>(activity + 56).read() }
     d.frame()
     d.later(kind, 0, 0)
     d.end_frame()
@@ -55,13 +98,27 @@ pub fn on_resume(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } {
 @c_fn("bone_droid_config")
 pub fn on_config(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } { soon(activity, bone.AT_LAYOUT) } } }
 
-/// The app is taken out of its box for good, so whatever still calls finds nobody.
-@c_fn("bone_droid_destroy")
-pub fn on_destroy(activity: u64) {
-    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } {
-        if std.hot.try_box_take<App>(droid_of(activity).get(bone.D_APP)) is .Some(it) { it.host.end() }
-    } }
+/// The service has started. 2: when Android ends the app, it need not start the service again without it.
+@c_fn("bone_droid_night")
+pub fn on_night(env: u64, this: u64, intent: u64, flags: i32, id: i32) -> i32 {
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { tell(bone.Droid { env, at: bone.app_of(env) }, bone.AT_NIGHT, 0, this) } } }
+    2
 }
+
+/// Buttons outside the app: the lock screen, the notification, a headset.
+@c_fn("bone_droid_play")
+pub fn on_play(env: u64, this: u64) { provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { tell(bone.Droid { env, at: bone.app_of(env) }, bone.AT_PLAY, 0, 0) } } } }
+
+@c_fn("bone_droid_pause")
+pub fn on_pause(env: u64, this: u64) { provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { tell(bone.Droid { env, at: bone.app_of(env) }, bone.AT_PAUSE, 0, 0) } } } }
+
+@c_fn("bone_droid_news")
+pub fn on_news(env: u64, this: u64, context: u64, intent: u64) {
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { tell(bone.Droid { env, at: bone.app_of(env) }, bone.AT_NEWS, 0, intent) } } }
+}
+
+@c_fn("bone_droid_broken")
+pub fn on_broken(stream: u64, at: u64, why: i32) { provide { std.Unsafe } { provide { bone.Vm } { bone.broken(at) } } }
 
 @c_fn("bone_describe")
 pub fn describe(env: u64, this: u64, view: u64, info: u64) { provide { std.Unsafe } { provide { bone.Vm } { bone.describe(env, this, view, info) } } }
@@ -90,14 +147,7 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
             return 0
         }
         if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {
-            d.frame()
-            // While the app is busy with the last news, more of it is dropped, as on the iPhone.
-            let box = d.get(bone.D_APP)
-            if std.hot.try_box_take<App>(box) is .Some(it) {
-                it.host.event(e.kind, e.what, args, app.draw, app.on)
-                std.hot.box_put<App>(box, move it)
-            }
-            d.end_frame()
+            tell(d, e.kind, e.what, args)
         }
         if name == "run" || name == "doFrame" { e.done() }
         if name == "onApplyWindowInsets" { return d.item(args, 1) }
@@ -120,6 +170,8 @@ pub fn on_sound(stream: u64, shared: u64, out: u64, frames: i32) -> i32 {
             bone.put_sound(shared, out + i * 8, l, r)
         }
         std.hot.box_put<Maker>(box, move m)
-        0
+        // 1 stops the stream: after the end of the timer the phone may sleep, even if nobody looks.
+        let s = bone.Sounder { shared }
+        if s.over() { 1 } else { 0 }
     }
 }

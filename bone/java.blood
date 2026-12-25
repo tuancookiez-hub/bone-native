@@ -20,6 +20,9 @@ pub extern service Vm {
     @indirect fn text_part(f: u64, env: u64, s: u64, from: i32, n: i32, @ptr mut out: [u16]);
     @indirect fn floats(f: u64, env: u64, a: u64, from: i32, n: i32, @ptr v: [f32]);
     @indirect fn ints(f: u64, env: u64, a: u64, from: i32, n: i32, @ptr v: [i32]);
+    @indirect fn word0(f: u64, vm: u64) -> i32;
+    @indirect fn which(f: u64, env: u64, mut vm: u64) -> i32;
+    @indirect fn join(f: u64, vm: u64, mut env: u64, how: u64) -> i32;
     fn room(count: u64, size: u64) -> u64 = "calloc";
     fn give_back(p: u64) = "free";
 }
@@ -52,6 +55,10 @@ pub const D_ROLE_CLASS: u64 = 26
 /// One helper of the screen reader for each kind of view, five words.
 pub const D_ROLES: u64 = 27
 priv const FOUND: u64 = 32
+/// Our other classes, and Java itself, for threads that it does not know.
+pub const D_KEYS: u64 = 1000
+pub const D_NEWS: u64 = 1001
+pub const D_VM: u64 = 1002
 pub const D_WORDS: u64 = 1024
 
 /// Android as one thread sees it: the table of this thread, and the app's memory.
@@ -285,9 +292,7 @@ pub fn ji(v: i32) -> u64 { v.to_u32().to_u64() }
 pub fn jb(v: bool) -> u64 { if v { 1 } else { 0 } }
 
 pub const TO_STRING: Java = Java { at: 0, on: c"java/lang/Object", name: c"toString", sig: c"()Ljava/lang/String;" }
-priv const LOADER_OF: Java = Java { at: 1, on: c"java/lang/Class", name: c"getClassLoader", sig: c"()Ljava/lang/ClassLoader;" }
-priv const CLASS_OF: Java = Java { at: 2, on: c"java/lang/Object", name: c"getClass", sig: c"()Ljava/lang/Class;" }
-priv const NEW_LOADER: Java = Java { at: 3, on: c"dalvik/system/InMemoryDexClassLoader", name: c"<init>", sig: c"(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V" }
+priv const LOADER: Java = Java { at: 1, on: c"android/content/Context", name: c"getClassLoader", sig: c"()Ljava/lang/ClassLoader;" }
 priv const LOAD: Java = Java { at: 4, on: c"java/lang/ClassLoader", name: c"loadClass", sig: c"(Ljava/lang/String;)Ljava/lang/Class;" }
 priv const NEW_PROXY: Java = Java { at: 5, on: c"java/lang/reflect/Proxy", name: c"newProxyInstance", sig: c"(Ljava/lang/ClassLoader;[Ljava/lang/Class;Ljava/lang/reflect/InvocationHandler;)Ljava/lang/Object;" }
 pub const METHOD_NAME: Java = Java { at: 6, on: c"java/lang/reflect/Method", name: c"getName", sig: c"()Ljava/lang/String;" }
@@ -303,37 +308,59 @@ priv fn keep(s: str) -> u64 needs { Vm, std.Unsafe } {
     p
 }
 
-/// Teaches Android the classes from `dex.blood`. `call` is the Blood function behind the listener's one method, `speak` the one
-/// behind the method that a screen reader asks.
-pub fn Droid.teach(d: Droid, call: u64, speak: u64) -> bool needs { Vm, std.Unsafe } {
-    let (loader, class) = d.learn(bone_dex(), "Bone", "invoke", "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;", call)
+/// A method of one of our classes: its name, its types, and the Blood function behind it.
+pub struct Behind { pub name: str, pub types: str, pub call: u64 }
+
+/// Our classes in the app, which tools/classes.blood wrote: `Bone` hears all listeners, `Role` answers a screen reader, `Keys` and
+/// `News` hear the buttons outside the app and the headphones, `Night` keeps the sound alive.
+pub fn Droid.teach(d: Droid, move bone: Behind, move role: Behind, move keys: Vec<Behind>, move news: Behind, move night: Behind) -> bool needs { Vm, std.Unsafe } {
+    let loader = d.hold(d.obj(d.get(D_ACTIVITY), LOADER, [0]))
+    let class = d.learn(loader, "bone.Bone", [move bone])
     if class == 0 { return false }
     d.set(D_LOADER, loader)
     d.set(D_CLASS, class)
-    d.set(D_FIELD, Vm.member(d.f(94), d.env, class, c"id", c"J"))
-    // Without this one the app works, but a screen reader does not say what is a button.
-    let (_, role) = d.learn(role_dex(), "BoneRole", "onInitializeAccessibilityNodeInfo", "(Landroid/view/View;Landroid/view/accessibility/AccessibilityNodeInfo;)V", speak)
-    d.set(D_ROLE_CLASS, role)
-    true
+    d.set(D_ROLE_CLASS, d.learn(loader, "bone.Role", [move role]))
+    d.set(D_KEYS, d.learn(loader, "bone.Keys", keys))
+    d.set(D_NEWS, d.learn(loader, "bone.News", [move news]))
+    let _ = d.learn(loader, "bone.Night", [move night])
+    let vm: u64 = 0
+    let _ = Vm.which(d.f(219), d.env, mut vm)
+    d.set(D_VM, vm)
+    let field = Vm.member(d.f(144), d.env, class, c"app", c"J")
+    Vm.none3(d.f(160), d.env, class, field, d.at)
+    d.calm()
 }
 
-/// One class with one method in Blood. Returns what loaded it, and the class, both for good.
-priv fn Droid.learn(d: Droid, file: Vec<u8>, name: str, method: str, types: str, call: u64) -> (u64, u64) needs { Vm, std.Unsafe } {
-    let copy = Vm.room(1, file.len())
-    for i in 0..file.len() { std.ffi.MutPtr.from_raw<u8>(copy + i).write(file[i]) }
-    let buffer = Vm.word2(d.f(229), d.env, copy, file.len())
-    let parent = d.obj(d.obj(d.get(D_ACTIVITY), CLASS_OF, [0]), LOADER_OF, [0])
-    let loader = d.make(NEW_LOADER, [buffer, parent])
+/// One class, for good.
+priv fn Droid.learn(d: Droid, loader: u64, name: str, methods: Vec<Behind>) -> u64 needs { Vm, std.Unsafe } {
     let class = d.obj(loader, LOAD, [d.words(name)])
-    if class == 0 { return (0, 0) }
-    // A list of one: the name of the method, its types, and the function.
-    let one = Vm.room(3, 8)
-    std.ffi.MutPtr.from_raw<u64>(one).write(keep(method))
-    std.ffi.MutPtr.from_raw<u64>(one + 8).write(keep(types))
-    std.ffi.MutPtr.from_raw<u64>(one + 16).write(call)
-    let ok = Vm.word3(d.f(215), d.env, class, one, 1) & 0xFFFF_FFFF == 0
-    if d.calm() && ok { (d.hold(loader), d.hold(class)) } else { (0, 0) }
+    if class == 0 { return 0 }
+    // Three words for each: the name of the method, its types, and the function.
+    let list = Vm.room(methods.len() * 3, 8)
+    for i in 0..methods.len() {
+        let at = list + i * 24
+        std.ffi.MutPtr.from_raw<u64>(at).write(keep(methods[i].name))
+        std.ffi.MutPtr.from_raw<u64>(at + 8).write(keep(methods[i].types))
+        std.ffi.MutPtr.from_raw<u64>(at + 16).write(methods[i].call)
+    }
+    let ok = Vm.word3(d.f(215), d.env, class, list, methods.len()) & 0xFFFF_FFFF == 0
+    if d.calm() && ok { d.hold(class) } else { 0 }
 }
+
+/// The app's memory, if its process was here before. `d` needs only the activity in its own.
+pub fn Droid.before(d: Droid) -> u64 needs { Vm, std.Unsafe } { app_in(d.env, d.obj(d.obj(d.get(D_ACTIVITY), LOADER, [0]), LOAD, [d.words("bone.Bone")])) }
+
+/// The same inside a method of one of our classes, where Java finds them by itself.
+pub fn app_of(env: u64) -> u64 needs { Vm, std.Unsafe } { app_in(env, Vm.find(Droid { env, at: 0 }.f(6), env, c"bone/Bone")) }
+
+priv fn app_in(env: u64, class: u64) -> u64 needs { Vm, std.Unsafe } {
+    let d = Droid { env, at: 0 }
+    if class == 0 { return 0 }
+    Vm.word2(d.f(151), env, class, Vm.member(d.f(144), env, class, c"app", c"J"))
+}
+
+/// A Java text from one that is written in the code.
+pub fn Droid.plain(d: Droid, s: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } { Vm.find(d.f(167), d.env, s) }
 
 /// What a listener stands for: which kind of news, and about what.
 @derive(Copy)
