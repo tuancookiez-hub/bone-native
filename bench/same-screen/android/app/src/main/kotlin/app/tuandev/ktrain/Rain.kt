@@ -124,7 +124,8 @@ class Rain : Activity() {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
         for (m in TIMES) {
             val chip = text(if (m == 0) "No timer" else "$m min", 15f, MIST, 500).apply {
-                setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+                setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
+                maxLines = 1
                 setOnClickListener { minutes = m; plan(); show() }
             }
             chips += chip

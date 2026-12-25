@@ -39,6 +39,13 @@ build_rn() {
   grep -q '^hermesEnabled=true' android/gradle.properties
   (cd android && ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a)
   sign android/app/build/outputs/apk/release/app-release.apk react-native
+  # On an x86_64 emulator React Native looks for its libraries in lib/x86_64 of the APK and stops. It does find them when Android unpacks them
+  # while installing. This second APK is only for running there, its size does not count.
+  cp android/app/build.gradle $WORK/build.gradle.keep
+  echo 'android { packagingOptions { jniLibs { useLegacyPackaging = true } } }' >> android/app/build.gradle
+  (cd android && ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a)
+  mv $WORK/build.gradle.keep android/app/build.gradle
+  sign android/app/build/outputs/apk/release/app-release.apk react-native-unpacked
 }
 
 build_flutter() {
@@ -81,9 +88,13 @@ run() {
   adb="adb -s $1"
   cores=$($adb shell nproc | tr -d '\r')
   echo "device $($adb shell getprop ro.build.fingerprint | tr -d '\r') abis $($adb shell getprop ro.product.cpu.abilist | tr -d '\r') cores $cores"
+  rn=react-native
+  case $($adb shell getprop ro.product.cpu.abilist) in x86*) rn=react-native-unpacked;; esac
+  echo "react native runs from $rn.apk"
   for a in $apps; do
+    file=$a; [ $a = react-native ] && file=$rn
     $adb uninstall "$(part $a | cut -d/ -f1)" >/dev/null 2>&1 || true
-    $adb install --abi arm64-v8a "$WORK/apk/$a.apk" >/dev/null && echo "installed $a $($adb shell dumpsys package "$(part $a | cut -d/ -f1)" | grep -m1 primaryCpuAbi | tr -d ' \r')" || echo "FAILED to install $a"
+    $adb install --abi arm64-v8a "$WORK/apk/$file.apk" >/dev/null && echo "installed $a $($adb shell dumpsys package "$(part $a | cut -d/ -f1)" | grep -m1 primaryCpuAbi | tr -d ' \r')" || echo "FAILED to install $a"
   done
   set -- $apps
   for r in $(seq 0 10); do
