@@ -2,6 +2,7 @@
 ///
 /// The screen and that thread share a small piece of memory: 64 knobs that the app turns, whether it should play, and a timer
 /// that this thread counts itself, so that it also ends while the phone is locked. Each word has one writer.
+/// How each phone plays it is in `night.blood` and `droidsound.blood`.
 namespace bone
 
 pub const KNOBS: u64 = 64
@@ -77,53 +78,16 @@ pub fn Sounder.left(s: Sounder) -> f64 needs { std.Unsafe } {
 /// Before the sound plays: a timer that came to its end is gone. One that still counts goes on.
 pub fn Sounder.fresh(s: Sounder) needs { std.Unsafe } { if s.over() { let _ = s.end([0.0, 0.0]) } }
 
-pub fn Sounder.call(mut s: Sounder, method: str, n: Vec<f64>) -> bool needs { Kit, std.Unsafe } {
-    if s.shared == 0 { return false }
-    if method == "knob" { return s.knob(n) }
-    if method == "end" { return s.end(n) }
-    if method != "play" && method != "pause" { return false }
-    if method == "pause" {
-        s.playing = false
-        s.want(0.0)
-        return true
-    }
-    if s.unit == 0 && !s.open() { return false }
-    s.playing = true
-    s.want(1.0)
-    Kit.start(s.unit) == 0
-}
-
 pub fn Sounder.knob(s: Sounder, n: Vec<f64>) -> bool needs { std.Unsafe } {
     if n.len() != 2 || n[0] < 0.0 || n[0] >= KNOBS.to_f64() { return false }
     std.ffi.MutPtr.from_raw<f32>(s.shared + n[0].to_u64() * 4).write(n[1].to_f32())
     true
 }
 
-pub fn Sounder.rest(s: Sounder) needs { Kit } {
-    if !s.playing && s.unit != 0 { let _ = Kit.stop(s.unit) }
-}
-
-priv fn Sounder.open(mut s: Sounder) -> bool needs { Kit } {
-    // Cloud Macs have no speaker, and iOS waits for one forever. `BONE_MUTE=1` keeps the rest of the app testable there.
-    if Kit.setting(c"BONE_MUTE") != 0 { return false }
-    // "Playback" goes on when the phone is locked or set to silent.
-    let session = Kit.shared_instance(Kit.class(c"AVAudioSession"))
-    let _ = Kit.set_category(session, words("AVAudioSessionCategoryPlayback"), 0)
-    let _ = Kit.set_active(session, true, 0)
-    // "auou", "rioc", "appl": the phone's own output.
-    let part = Kit.find_part(0, AudioPart { kind: 0x6175_6F75, sub: 0x7269_6F63, maker: 0x6170_706C, flags: 0, mask: 0 })
-    let unit: u64 = 0
-    if part == 0 || Kit.open_part(part, mut unit) != 0 { return false }
-    // 48,000 times a second, left and right as 32-bit floats.
-    let format = AudioFormat {
-        rate: 48000.0, id: 0x6C70_636D, flags: 9, packet_bytes: 8, packet_frames: 1
-        frame_bytes: 8, channels: 2, bits: 32, reserved: 0
-    }
-    if Kit.set_format(unit, 8, 1, 0, format, 40) != 0 { return false }
-    if Kit.set_call(unit, 23, 1, 0, AudioCall { call: s.call, context: s.shared }, 16) != 0 { return false }
-    if Kit.ready(unit) != 0 { return false }
-    s.unit = unit
-    true
+/// Silence at once, so that the sound begins again from nothing. Only while the phone does not call the audio thread's function.
+pub fn Sounder.hush(s: Sounder) needs { std.Unsafe } {
+    s.want(0.0)
+    std.ffi.MutPtr.from_raw<f32>(s.shared + AT_FADE).write(0.0)
 }
 
 /// Puts the app's sound into the shared memory. Its box belongs to the audio thread from then on.

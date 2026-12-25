@@ -5,7 +5,7 @@ namespace app
 pub struct State { playing: bool = false, amount: f32 = 0.45, minutes: u32 = 0 }
 
 @derive(Copy, Eq)
-pub enum Msg { Toggle, Amount(f32), Sleep(u32), TimeUp }
+pub enum Msg { Toggle, Amount(f32), Sleep(u32), Started, Stopped }
 
 const NIGHT: bone.Color = bone.rgb(0x0B1020)
 const DEEP: bone.Color = bone.rgb(0x1B2B55)
@@ -18,23 +18,36 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
             s.playing = !s.playing
             cmds.haptic(.Medium)
             cmds.knob(0, s.amount)
-            if s.playing { cmds.play() } else { cmds.pause() }
+            cmds.sound_info("Rain", weather(s.amount))
+            if s.playing {
+                set_timer(s, mut cmds)
+                cmds.play()
+            } else {
+                cmds.pause()
+            }
         }
         .Amount(to) => {
             s.amount = to
             cmds.knob(0, to)
+            cmds.sound_info("Rain", weather(to))
         }
         .Sleep(minutes) => {
             s.minutes = minutes
             cmds.haptic(.Select)
+            set_timer(s, mut cmds)
         }
-        .TimeUp => {
-            s.playing = false
-            s.minutes = 0
-            cmds.pause()
+        // From the lock screen, or after a call. The phone plays already.
+        .Started => {
+            s.playing = true
+            set_timer(s, mut cmds)
         }
+        // The timer ended, a call came, or the headphones are out.
+        .Stopped => { s.playing = false }
     }
 }
+
+/// The choice stays, so each start counts anew. The last half minute grows softer and softer.
+fn set_timer(s: State, mut cmds: bone.Cmds<Msg>) { cmds.sound_end(s.minutes.to_f32() * 60.0, 30.0) }
 
 fn weather(amount: f32) -> str {
     if amount < 0.2 { "a drizzle" } else if amount < 0.45 { "light rain" } else if amount < 0.7 { "steady rain" } else if amount < 0.9 { "heavy rain" } else { "a storm" }
@@ -42,6 +55,7 @@ fn weather(amount: f32) -> str {
 
 pub fn draw(s: State, mut v: bone.View<Msg>) {
     v.status_bar(.Light)
+    v.on_sound(.Started, .Stopped)
     let page = bone.Style {
         flex: 1.0, background: NIGHT, gradient_to: DEEP, padding_x: 32.0, padding_top: v.env.top + 72.0, padding_bottom: v.env.bottom + 32.0
         justify: .Between, align: .Stretch
@@ -58,7 +72,6 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
                 for minutes in [0u32, 15u32, 30u32, 60u32] { choice(s, mut v, minutes) }
             }
         }
-        if s.playing && s.minutes > 0 { v.after("sleep-${s.minutes}", s.minutes.to_f32() * 60_000.0, .TimeUp) }
     }
 }
 

@@ -24,6 +24,7 @@ test "the timer ends the rain" {
     let t = open()
     t.tap("page/play/ring/button")
     t.tap("page/controls/sleep/m15")
-    t.wait(15.0 * 60_000.0)
+    assert t.called("sound", "end") == "[900.0,30.0]"
+    t.sound_news(false)
     assert t.text("page/play/ring/button/label") == "Play"
 }

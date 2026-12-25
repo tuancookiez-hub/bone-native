@@ -19,7 +19,7 @@ rm -rf "$out"; mkdir -p "$out"
 blood build entry --release --opt=${BONE_OPT:-z} --lto=full --emit staticlib --target $target -o build/$kind/libapp.a
 xcrun --sdk $sdk clang -target $triple -isysroot "$(xcrun --sdk $sdk --show-sdk-path)" build/$kind/libapp.a -o "$out/$name" \
   -Wl,-e,_bone_main -Wl,-dead_strip -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework CoreText \
-  -framework AudioToolbox -framework AVFAudio -lobjc
+  -framework AudioToolbox -framework AVFAudio -framework MediaPlayer -lobjc
 strip -x "$out/$name"
 cp "$app/Info.plist" "$out/Info.plist"
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
