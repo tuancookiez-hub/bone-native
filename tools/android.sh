@@ -2,8 +2,8 @@
 # Builds an app for Android: tools/android.sh examples/rain
 # Needs the Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME), Java for the signing tool, and Blood. The result is build/android/NAME.apk.
 set -euo pipefail
+app=$(cd "${1:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are, so it may be anywhere
 cd "$(dirname "$0")/.."
-app=${1:-examples/rain}
 short=$(basename "$app")
 name="$(echo "${short:0:1}" | tr a-z A-Z)${short:1}"
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)

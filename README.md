@@ -10,10 +10,10 @@
 **Bone Native makes iPhone and Android apps in the [Blood](https://blood-lang.org) language.** You describe the screen once, and it keeps the phone's own
 views in step with it. There is no Swift, Java, Kotlin or JavaScript file, neither in your app nor in the framework.
 
-Early work. Its first full app, [Dozewave](#a-whole-app), runs on a real iPhone through TestFlight. On Android it has only [run in the emulator](#limits) so far.
+Early work. A first full app made with it runs on a real iPhone, through TestFlight. On Android it has only [run in the emulator](#limits) so far.
 An independent project, not affiliated with the Blood team.
 
-[An app](#an-app) · [A whole app](#a-whole-app) · [What works](#what-works) · [Not yet](#not-yet) · [Size and speed](#size-and-speed) · [Build it](#build-it) · [Examples](#examples) · [How it works](#how-it-works) · [Limits](#limits) · [Credits](#credits)
+[An app](#an-app) · [What works](#what-works) · [Not yet](#not-yet) · [Size and speed](#size-and-speed) · [Build it](#build-it) · [Examples](#examples) · [How it works](#how-it-works) · [Limits](#limits) · [Credits](#credits)
 
 ## An app
 
@@ -71,22 +71,6 @@ test "a tap counts" {
 }
 ```
 
-## A whole app
-
-<img src="docs/assets/sleep.png" align="right" width="240" alt="Dozewave in the iPhone simulator. Rain and Fire are lit among eight round sound buttons. Below them each has a slider, then a link to save the mix, and at the bottom the sleep timer and a pause button.">
-
-**Dozewave** plays sounds to fall asleep to: rain, thunder, ocean, wind, fire, a summer night, a fan and plain noise.
-
-- **Mix them.** Every sound has its own slider, from drizzle to storm or from embers to a big fire. Six mixes are ready, and you can save your own.
-- **A sleep timer** fades the sound out over its last 30 seconds.
-- **There is not one recording in it.** The phone calculates every sound while you listen, so nothing repeats.
-- **No account, no ads, no internet.**
-
-It is **0.48 MB on the iPhone and 0.40 MB on Android**, icon included. That is 1,394 lines of Blood on a framework of 10,929, comments and tests counted.
-The code is in [`examples/sleep`](examples/sleep/app.blood).
-
-<br clear="right">
-
 ## What works
 
 <picture>
@@ -96,7 +80,7 @@ The code is in [`examples/sleep`](examples/sleep/app.blood).
   <img src="docs/assets/features.webp" width="100%" alt="Six moving samples made of bones. A name is typed on a bone keyboard. A request goes out and a picture of a skull comes back. A long list scrolls past row 500. A page slides in from the side and a sheet from below. A switch turns on and a skull springs larger, with a slider below. A sound wave made of ribs.">
 </picture>
 
-Seen in the iPhone simulator and in the Android emulator; the real iPhone has only run Dozewave. "Add-on" means React Native needs a separate package for it.
+Seen in the iPhone simulator and in the Android emulator; a real iPhone has run one app so far. "Add-on" means React Native needs a separate package for it.
 
 | | Bone Native | React Native |
 |---|---|---|
@@ -232,7 +216,15 @@ which translates arm64. The script signs with a test key it makes itself; set `B
 
 ### Your own app
 
-Copy `examples/hello`, change the names and the id in its `Info.plist`, and give the new folder to either script. Both phones take them from there.
+Copy `examples/hello` to a folder of your own, inside this one or anywhere else. Change the names and the id in its `Info.plist`: both phones take them from
+there. Then give the folder to either script:
+
+```sh
+tools/iphone.sh sim ../my-app
+tools/android.sh ../my-app
+python tools/names.py ../my-app && blood test              # its tests, without a phone
+```
+
 For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for Android.
 
 `blood check` and `blood test` need no phone tools and also work on Windows.
@@ -242,7 +234,6 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | | It shows |
 |---|---|
 | [`hello`](examples/hello/app.blood) | The counter above, with its test |
-| [`sleep`](examples/sleep/app.blood) | Dozewave, the whole app above: eight calculated sounds, mixes, saving, a sleep timer, drawn icons |
 | [`rain`](examples/rain/app.blood) | Rain to fall asleep to. There is no recording: [`rain.blood`](examples/rain/rain.blood) calculates every drop while it plays |
 | [`ink`](examples/ink/app.blood) | An SVG drawing, mixed text styles and a font of its own |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, a long list, questions, sharing, saving |
@@ -269,7 +260,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 |---|---|
 | `bone` | The framework. `kit`, `host`, `work` and `start` are the iPhone side; `java`, `dex` and the files that begin with `droid` are the Android side |
 | `entry`, `droid` | The functions that iOS and Android call, the same for every app |
-| `examples` | The five apps above |
+| `examples` | The four apps above |
 | `tools` | The scripts that build, and the one for TestFlight |
 | `bench` | The same screen in other frameworks, the measuring scripts and the robot |
 | `docs/art` | The pictures of this page, made with [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) |

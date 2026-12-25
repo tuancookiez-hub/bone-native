@@ -3,9 +3,9 @@
 #   tools/iphone.sh sim examples/rain        makes build/sim/Rain.app
 # The app folder holds the Blood code, an Info.plist, which also has the name, and perhaps a folder `assets`.
 set -eu
+app=$(cd "${2:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are, so it may be anywhere
 cd "$(dirname "$0")/.."
 kind=${1:-sim}
-app=${2:-examples/rain}
 name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 python3 tools/names.py "$app"
 blood pkg lock >/dev/null
