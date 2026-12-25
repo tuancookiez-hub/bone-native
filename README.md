@@ -96,6 +96,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Clipboard, saved data | yes | add-on |
 | Haptics | yes, but not yet checked on a phone | add-on |
 | Sound that the app calculates live | yes, heard on a real iPhone | add-on |
+| Sound at night on iPhone: a timer that fades out, back after a call, a pause without headphones, buttons on the lock screen | yes, but only tried in the simulator with made-up calls | add-on |
 | SVG drawings | yes | add-on |
 | Text with mixed styles, own fonts | yes | yes |
 | Pull to refresh, rotation, the phone's text size | yes | yes |
