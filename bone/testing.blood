@@ -99,6 +99,8 @@ priv fn Mirror.again(mut m: Mirror, slot: u32) -> u64 {
 }
 
 pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
+    // Only tests read names. The phone knows the numbers, so an app does not carry the list.
+    if m.names.is_empty() { for part in NAMES.split("\n") { m.names.push(part.clone()) } }
     let o = Ops {}
     while o.at < w.len() {
         let op = o.next(w) & 255

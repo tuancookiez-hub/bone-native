@@ -3,6 +3,6 @@ namespace numbers
 
 /// Megabytes of the finished iPhone app with the same screen.
 pub const SWIFTUI: f64 = 0.12
-pub const BONE: f64 = 0.52
+pub const BONE: f64 = 0.34
 pub const REACT: f64 = 11.7
 pub const FLUTTER: f64 = 14.2

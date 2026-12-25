@@ -163,9 +163,6 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
 }
 
 priv fn Runtime.start<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
-    r.out.word(OP_NAMES)
-    r.out.word(0)
-    r.out.str(NAMES)
     r.listen(E_TOUCH_START, "touches.length changedTouches.0.identifier changedTouches.0.pageX changedTouches.0.pageY")
     r.listen(E_TOUCH_MOVE, "touches.length changedTouches.0.identifier changedTouches.0.pageX changedTouches.0.pageY")
     r.listen(E_TOUCH_END, "touches.length changedTouches.0.identifier changedTouches.0.pageX changedTouches.0.pageY")

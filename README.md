@@ -10,7 +10,7 @@
 **Bone Native makes iPhone apps in the [Blood](https://blood-lang.org) language.** You describe the screen, it keeps real iOS views in step with it. Blood
 calls the iPhone directly: an app has no JavaScript, no Swift and no Xcode project.
 
-**The same screen is 0.52 MB here, 11.7 MB in React Native and 14.2 MB in Flutter.** Apple's own SwiftUI [is smaller still](#how-small-how-fast).
+**The same screen is 0.34 MB here, 11.7 MB in React Native and 14.2 MB in Flutter.** Apple's own SwiftUI [is smaller still](#how-small-how-fast).
 
 Early work: it runs in the iPhone simulator, and [cannot go to the App Store yet](#limits). An independent project, not affiliated with the Blood team.
 
@@ -20,15 +20,15 @@ Early work: it runs in the iPhone simulator, and [cannot go to the App Store yet
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/size-mobile.png">
-  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes, smaller is better. Bone Native 0.52 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
+  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes, smaller is better. Bone Native 0.34 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
 </picture>
 
 <!-- The numbers are here, in the text at the top and in docs/art/numbers.blood. Change all three, then draw size again. -->
 
 | The same screen | Bone Native | React Native | Flutter | SwiftUI |
 |---|---|---|---|---|
-| App on the iPhone | 0.52 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
-| The same, zipped | 0.24 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
+| App on the iPhone | 0.34 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
+| The same, zipped | 0.15 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
 | Memory | **12 MB** | 16 MB | - | 17 MB |
 | Start to first picture | 0.37 s | 0.40 s | - | 0.45 s |
 
@@ -42,11 +42,13 @@ Early work: it runs in the iPhone simulator, and [cannot go to the App Store yet
 - **The screen** is the rain app below: texts, a round button, a slider and four chips. Ours also calculates its rain sound, the others are silent.
   Their code is in [`bench/same-screen`](bench/same-screen).
 - **Versions:** Blood 0.0.22, React Native 0.89.1 without add-ons, Flutter 3.50.4, Xcode 27.0 RC.
-- **Size:** release builds for a real iPhone, without debug names and icon. The App Store packs apps a little differently.
+- **Size:** release builds for a real iPhone, without debug names and icon. Ours and SwiftUI are compiled for size, the other two with their usual
+  release settings. The App Store packs apps a little differently.
 - **Memory and start** come from the iOS 27 simulator on a cloud Mac, not from an iPhone. Memory is the middle of seven runs, start of ten, in turns.
   Start is what iOS itself logs; the runs went from 0.32 to 0.43 s here, 0.33 to 0.86 s in React Native and 0.35 to 0.91 s in SwiftUI.
+- **Start** was measured with an earlier build of ours, before it shrank from 0.52 MB. Size and memory are from the present one.
 - **Flutter** has no release builds for the simulator, so it has no numbers there.
-- An empty Bone Native app is 0.49 MB. How size grows in a large app has not been measured.
+- The counter below is 0.31 MB, so most of the size is there from the start. How size grows in a large app has not been measured.
 
 </details>
 
@@ -96,7 +98,7 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
 There is nothing to keep in step by hand. After each message `draw` runs again, and only what changed reaches the screen.
 
 The picture is [`examples/rain`](examples/rain/app.blood), rain to fall asleep to. It holds no recording: [`rain.blood`](examples/rain/rain.blood)
-calculates every drop while you listen. That is why a sound app fits in half a megabyte.
+calculates every drop while you listen. That is why a sound app fits in a third of a megabyte.
 
 Apps can be tested without a phone:
 
@@ -168,6 +170,8 @@ from a speaker are built but **not tried on a device or simulator yet**.
 | `examples` | A counter and the rain app |
 | `bench` | The same screen in other frameworks, the measuring scripts and the robot |
 | `docs/art` | The pictures of this page, made with [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) |
+
+Apps are built for size. If yours calculates a lot, `BONE_OPT=3 tools/iphone.sh …` makes it faster and larger.
 
 After adding a call to `kit.blood`, run `python tools/names.py`: Blood wants every outside name listed.
 

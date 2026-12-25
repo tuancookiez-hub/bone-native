@@ -1,0 +1,31 @@
+namespace bone
+
+test "numbers of a list" {
+    assert list_numbers("[]").len() == 0
+    assert list_numbers("[0,0.45]") == [0.0, 0.45]
+    assert list_numbers("[ -12.5 , true, false, 3 ]") == [-12.5, 1.0, 0.0, 3.0]
+    assert list_numbers("[1.5e-7,2e3,1E+2]") == [1.5e-7, 2000.0, 100.0]
+}
+
+test "numbers come back as they were written" {
+    for v in [0.0f32, 1.0, 0.1, 0.33333334, 123456.79, 0.000012345, 16777216.0, 1.0e20] {
+        assert list_numbers("[$v]")[0].to_f32() == v
+    }
+}
+
+test "texts of a list" {
+    assert list_words("[]").len() == 0
+    assert list_words("[\"a\", \"\", \"b,]c\"]") == ["a", "", "b,]c"]
+    assert list_words("[\"\\u0041\\u00e9\\u20ac\\ud83d\\ude00\\n\\/\"]") == ["Aé€😀\n/"]
+    for s in ["plain", "a \"quoted\" \\ word", "two\nlines\tand é € 😀"] {
+        let q = quoted(s)
+        assert list_words("[$q,$q]") == [s.clone(), s.clone()]
+    }
+}
+
+test "a broken list does no harm" {
+    for s in ["[\"open", "[\"\\", "[\"\\u12", "[-", "[1e", "\"", ""] {
+        let _ = list_words(s)
+        let _ = list_numbers(s)
+    }
+}

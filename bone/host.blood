@@ -529,19 +529,6 @@ pub fn Tree.attr_true(t: Tree, node: u32, key: u32) -> bool {
     at != NONE && t.attrs[at.to_u64()].kind == T_TRUE
 }
 
-/// The numbers of a small JSON list, `[1,0.5,true]`. A truth counts as one.
-pub fn list_numbers(args: str) -> Vec<f64> {
-    let out: Vec<f64> = []
-    for part in args.replace("[", "").replace("]", "").split(",") {
-        let p = part.trim()
-        out.push(if p == "true" { 1.0 } else { std.num.parse_f64(p) catch { _ => 0.0 } })
-    }
-    out
-}
-
-/// The texts of a small JSON list.
-pub fn list_words(args: str) -> Vec<str> { std.json.decode<Vec<str>>(args) catch { _ => [] } }
-
 priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) needs { Kit } {
     let o = Obj { raw: h.pieces[slot].obj }
     let n = list_numbers(args)
@@ -581,14 +568,15 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
 }
 
 priv fn feel(args: str) needs { Kit } {
-    let kind: i64 = if args.contains("success") { 0 } else if args.contains("warning") { 1 } else if args.contains("error") { 2 } else { -1 }
+    let select = args == "[\"select\"]" || args == "[\"selection\"]"
+    let kind: i64 = if args == "[\"success\"]" { 0 } else if args == "[\"warning\"]" { 1 } else if args == "[\"error\"]" { 2 } else { -1 }
     let o = if kind >= 0 {
         Kit.make(Kit.class(c"UINotificationFeedbackGenerator"))
-    } else if args.contains("select") {
+    } else if select {
         Kit.make(Kit.class(c"UISelectionFeedbackGenerator"))
     } else {
         Kit.make(Kit.class(c"UIImpactFeedbackGenerator"))
     }
-    if kind >= 0 { Kit.notify(o, kind) } else if args.contains("select") { Kit.tick(o) } else { Kit.bump(o) }
+    if kind >= 0 { Kit.notify(o, kind) } else if select { Kit.tick(o) } else { Kit.bump(o) }
     Kit.release(o)
 }
