@@ -80,8 +80,6 @@ test "a tap counts" {
   <img src="docs/assets/features.webp" width="100%" alt="Six moving samples made of bones. A name is typed on a bone keyboard. A request goes out and a picture of a skull comes back. A long list scrolls past row 500. A page slides in from the side and a sheet from below. A switch turns on and a skull springs larger, with a slider below. A sound wave made of ribs.">
 </picture>
 
-<!-- When something from "Not yet" works on both phones, move it up into a row. List only what has been seen working. -->
-
 Seen in the iPhone simulator and in the Android emulator. "Add-on" means React Native needs a separate package for it.
 
 | | Bone Native | React Native |
@@ -98,11 +96,12 @@ Seen in the iPhone simulator and in the Android emulator. "Add-on" means React N
 | Clipboard, saved data | yes | add-on |
 | Haptics | yes, but never felt on a phone | add-on |
 | Sound that the app calculates live | yes, but never heard on a phone | add-on |
-| SVG | not yet | add-on |
-| Text with mixed styles, own fonts | not yet | yes |
-| Pull to refresh, rotation | not yet | yes |
-| Screen reader, the phone's text size | not yet | yes |
-| Swiping back from the edge on iPhone | not yet | add-on |
+| SVG drawings | yes | add-on |
+| Text with mixed styles, own fonts | yes | yes |
+| Pull to refresh, rotation, the phone's text size | yes | yes |
+| Swiping back from the edge on iPhone, the back gesture on Android | yes | add-on |
+| Screen reader: names, roles and pressing | yes, but never tried with VoiceOver or TalkBack | yes |
+| Screen reader: whether your own switch is on, long press | not yet | yes |
 | Seeing a change without a new build | not yet | yes |
 | Released apps in the stores | not yet | yes |
 
@@ -121,20 +120,19 @@ If you need any of this today, take React Native.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/size-mobile.png">
-  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes on the iPhone, smaller is better. Bone Native 0.34 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
+  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes on the iPhone, smaller is better. Bone Native 0.39 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
 </picture>
 
-<!-- The numbers are here and in docs/art/numbers.blood. Change both, then draw size and size-mobile again.
-     TODO(lead): measure Bone Native again. 0.34, 0.15 and 12 are from the build before the Android work. Then change the note below the table. -->
+<!-- The numbers are here and in docs/art/numbers.blood. Change both, then draw the charts again. -->
 
 | The same screen | Bone Native | React Native | Flutter | SwiftUI |
 |---|---|---|---|---|
-| App on the iPhone | 0.34 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
-| The same, zipped | 0.15 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
+| App on the iPhone | 0.39 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
+| The same, zipped | 0.19 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
 | Memory | **12 MB** | 16 MB | - | 17 MB |
 | Start to first picture | 0.37 s | 0.40 s | - | 0.45 s |
 
-Our column is from an earlier build. The framework has grown since then, and will be measured again.
+Our sizes are from the present build. Our memory and start are from an earlier, smaller one.
 
 - **It is much smaller than React Native and Flutter.** Both put their own engine into every app, and React Native a JavaScript engine too.
 - **SwiftUI is smaller still,** because its engine is part of iOS. If you only need an iPhone app and like Swift, take it.
@@ -142,10 +140,19 @@ Our column is from an earlier build. The framework has grown since then, and wil
 
 ### Android
 
-<!-- ANDROID-SIZES: TODO(lead). Fill the four ANDROID_ values in docs/art/numbers.blood, draw size-android and size-android-mobile, then put the
-     picture and the table here. Keep plain Kotlin in both, also when it is smaller. -->
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/assets/size-android-mobile.png">
+  <img src="docs/assets/size-android.png" width="100%" alt="Bar chart of app sizes on Android, smaller is better. Bone Native 0.37 megabytes, React Native 15.0, Flutter 14.5, plain Kotlin 0.03.">
+</picture>
 
-Not measured yet.
+| The same screen | Bone Native | React Native | Flutter | Kotlin |
+|---|---|---|---|---|
+| APK file | 0.37 MB | 15.0 MB | 14.5 MB | **0.03 MB** |
+| Unpacked | 0.35 MB | 16.3 MB | 14.9 MB | **0.07 MB** |
+| Memory | 35 MB | - | 142 MB | **30 MB** |
+
+- **Plain Kotlin is smaller still,** for the same reason as SwiftUI: its views and its runtime are part of Android.
+- **We give no start times.** The emulator was too busy for a fair result.
 
 <details>
 <summary><b>How this was measured</b></summary>
@@ -159,6 +166,10 @@ Not measured yet.
   Start is what iOS itself logs; the runs went from 0.32 to 0.43 s here, 0.33 to 0.86 s in React Native and 0.35 to 0.91 s in SwiftUI.
 - **Start** was measured with a still older build of ours, of 0.52 MB.
 - **Flutter** has no release builds for the simulator, so it has no memory or start here.
+- **Size on Android:** release builds for arm64 only, signed with one test key, no icon. React Native has Hermes and R8 on, Flutter splits by processor and
+  leaves out debug names, Kotlin has R8 on and no libraries.
+- **Memory on Android** is the middle of five runs in an x86 emulator that translates arm64 code, which adds memory to ours and Flutter but not to Kotlin.
+  Ours is from a slightly earlier build. React Native's APK did not run there. All raw numbers: [`bench/android-results.md`](bench/android-results.md).
 - How size grows in a large app has not been measured.
 
 </details>
@@ -201,7 +212,7 @@ adb install build/android/Rain.apk                         # an emulator that is
 adb shell am start -n app.tuandev.bonerain/android.app.NativeActivity
 ```
 
-The app is for arm64 only and asks for Android 9 or newer. We ran it on Android 15, in an x86 emulator with Google's `google_apis` system image,
+The app is for arm64 only and asks for Android 9 or newer. We ran it on Android 15 and 11, in an x86 emulator with Google's `google_apis` system image,
 which translates arm64. The script signs with a test key it makes itself; set `BONE_KEY` and `BONE_KEY_PASS` for your own.
 
 ### Your own app
@@ -217,6 +228,7 @@ its id is set in `tools/android.sh`.
 |---|---|
 | [`hello`](examples/hello/app.blood) | The counter above, with its test |
 | [`rain`](examples/rain/app.blood) | Rain to fall asleep to. There is no recording: [`rain.blood`](examples/rain/rain.blood) calculates every drop while it plays |
+| [`ink`](examples/ink/app.blood) | An SVG drawing, mixed text styles and a font of its own |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, a long list, questions, sharing, saving |
 
 ## How it works
@@ -241,7 +253,7 @@ its id is set in `tools/android.sh`.
 |---|---|
 | `bone` | The framework. `kit`, `host`, `work` and `start` are the iPhone side; `java`, `dex` and the files that begin with `droid` are the Android side |
 | `entry`, `droid` | The functions that iOS and Android call, the same for every app |
-| `examples` | The three apps above |
+| `examples` | The four apps above |
 | `tools` | The build scripts |
 | `bench` | The same screen in other frameworks, the measuring scripts and the robot |
 | `docs/art` | The pictures of this page, made with [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) |
@@ -256,7 +268,8 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
 - **Nobody has heard its sound from a phone yet.**
 - **The App Store may refuse it.** Programs from Blood 0.0.22 contain two private Apple calls (`___ulock_wait`, `___ulock_wake`). The fix
   in Blood came after that release.
-- **Android builds are arm64 only.**
+- **Android builds are arm64 only.** When Android closes the app and opens it again, it starts fresh unless you saved your data.
+- On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
 - It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.
 
 ## Credits

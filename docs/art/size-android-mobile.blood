@@ -6,7 +6,7 @@ pub fn draw(f: bf.Frame) -> bf.Svg { tall().draw() }
 
 fn tall() -> size.Chart {
     size.Chart {
-        width: 720, height: 726, left: 28.0, x: 28.0, scale: 36.0, text: 28.0, big: 42.0, bar: 54.0, step: 130.0, tall: true
+        width: 720, height: 726, left: 28.0, x: 28.0, scale: 31.7, text: 28.0, big: 42.0, bar: 54.0, step: 130.0, tall: true
         title: "MEGABYTES ON ANDROID", notes: ["smaller is better. the same screen in", "each, built for release, arm64."]
         bars: size_android.android()
     }

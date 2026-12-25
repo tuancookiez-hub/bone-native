@@ -4,14 +4,13 @@ namespace numbers
 
 /// Megabytes of the finished iPhone app with the same screen.
 pub const SWIFTUI: f64 = 0.12
-/// TODO(lead): measure again at the end. This is from the build before the Android work, and the framework has grown since.
-pub const BONE: f64 = 0.34
+pub const BONE: f64 = 0.39
 pub const REACT: f64 = 11.7
 pub const FLUTTER: f64 = 14.2
 
 /// Megabytes of the finished Android app with the same screen.
-/// TODO(lead): not measured yet. Zero means missing, and the Android charts refuse to draw until all four are filled in.
-pub const ANDROID_BONE: f64 = 0.0
-pub const ANDROID_REACT: f64 = 0.0
-pub const ANDROID_FLUTTER: f64 = 0.0
-pub const ANDROID_KOTLIN: f64 = 0.0
+/// Zero means missing, and the charts then refuse to draw.
+pub const ANDROID_BONE: f64 = 0.37
+pub const ANDROID_REACT: f64 = 15.0
+pub const ANDROID_FLUTTER: f64 = 14.5
+pub const ANDROID_KOTLIN: f64 = 0.03
