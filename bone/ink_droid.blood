@@ -123,6 +123,11 @@ priv fn thinner(c: Color, by: f32) -> u64 { c.fade((c.argb >> 24).to_f32() / 255
 /// Rounds each corner of a background as the style asks.
 pub fn Droid.round(d: Droid, shape: u64, s: Style, k: f32) needs { Vm, std.Unsafe } {
     let c = s.corners()
+    // Before Android 13 only a shape with four equal corners can cut off what is inside it.
+    if c[0] == c[1] && c[1] == c[2] && c[2] == c[3] {
+        d.run(shape, SHAPE_RADIUS, [jf(c[0] * k)])
+        return
+    }
     d.run(shape, SHAPE_CORNERS, [d.floats([c[0] * k, c[0] * k, c[1] * k, c[1] * k, c[2] * k, c[2] * k, c[3] * k, c[3] * k])])
 }
 

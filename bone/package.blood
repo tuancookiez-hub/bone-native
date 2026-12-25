@@ -173,6 +173,7 @@ Package {
             "setContentOffset:animated:"
             "setContentSize:"
             "setContentsScale:"
+            "setCornerCurve:"
             "setCornerRadius:"
             "setDelegate:"
             "setDisableActions:"

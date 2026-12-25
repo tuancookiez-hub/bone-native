@@ -144,6 +144,7 @@ pub extern service Kit {
     // Layers.
     @objc("layer") fn layer(o: Obj) -> Obj;
     @objc("setCornerRadius:") fn set_radius(o: Obj, r: f64);
+    @objc("setCornerCurve:") fn set_curve(o: Obj, name: Obj);
     @objc("setBorderWidth:") fn set_border(o: Obj, w: f64);
     @objc("setBorderColor:") fn set_border_color(o: Obj, c: Obj);
     @objc("setShadowColor:") fn set_shadow_color(o: Obj, c: Obj);

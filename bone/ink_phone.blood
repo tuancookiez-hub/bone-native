@@ -75,6 +75,8 @@ pub fn Style.round(s: Style, layer: Obj) needs { Kit } {
     let most: f32 = 0.0
     for v in c { most = std.num.max(most, v) }
     Kit.set_radius(layer, most.to_f64())
+    // Quarters of a circle, as on Android. The other curve pinches the ends of a pill, and corners inside corners do not run side by side.
+    if most > 0.0 { Kit.set_curve(layer, words("circular")) }
     // Bottom left comes before bottom right here.
     let bits: [u64; 4] = [1, 2, 8, 4]
     let which: u64 = 0
