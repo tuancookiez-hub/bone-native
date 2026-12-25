@@ -216,7 +216,7 @@ fn alarm_class() -> Class {
                 """)
             // Gives the alarm to Android, which forgets it when the phone restarts, and must not keep it when the clock or the time zone
             // changes. One that was due in the last hour, while the phone was off, rings now. Later than that it waits for the next day.
-            step("plan", "void", ["Context"], 12, """
+            step("plan", "void", ["Context"], 13, """
                 static p0 : Alarm.box(Context) Prefs to v0
                 text v1 hour
                 int v2 -1
@@ -613,7 +613,10 @@ fn Method.places(m: Method) -> u32 { m.takes.fold(if m.still { 0u32 } else { 1u3
 fn register(m: Method, w: str) -> i64 {
     if w.len() < 2 || w.byte(1) < 48 || w.byte(1) > 57 { return -1 }
     let n = whole(w.replace("v", "").replace("p", ""))
-    if w.starts_with("v") { return n }
+    if w.starts_with("v") {
+        assert n < m.room.to_i64()
+        return n
+    }
     if w.starts_with("p") { m.room.to_i64() + n } else { -1 }
 }
 
@@ -772,6 +775,8 @@ fn assemble(n: Names, m: Method) -> Vec<u32> {
                 out.push(high)
             }
         } else if l.op == "long" {
+            // It takes two places.
+            assert l.regs[0] + 1 < m.room
             out.push(0x17 | a)
             out.push(low)
             out.push(high)
