@@ -1,0 +1,26 @@
+/// The Android size chart in the README, from the numbers in numbers.blood.
+namespace size_android
+
+pub fn film() -> bf.Film { wide().film() }
+pub fn draw(f: bf.Frame) -> bf.Svg { wide().draw() }
+
+fn wide() -> size.Chart {
+    size.Chart {
+        width: 1280, height: 432, left: 48.0, x: 260.0, scale: SCALE_WIDE, text: 25.0, big: 38.0, bar: 50.0, step: 72.0, tall: false
+        title: "MEGABYTES ON ANDROID, SMALLER IS BETTER", notes: ["the same screen in each, built for release, arm64."]
+        bars: android()
+    }
+}
+
+/// How long a megabyte is. The longest bar has to leave room for its number.
+const SCALE_WIDE: f64 = 56.0
+
+/// What the chart of Android compares.
+pub fn android() -> Vec<size.Bar> {
+    [
+        size.Bar { name: "Bone Native", size: numbers.ANDROID_BONE, digits: 2, ours: true }
+        size.Bar { name: "React Native", size: numbers.ANDROID_REACT }
+        size.Bar { name: "Flutter", size: numbers.ANDROID_FLUTTER }
+        size.Bar { name: "Kotlin", size: numbers.ANDROID_KOTLIN, digits: 2 }
+    ]
+}

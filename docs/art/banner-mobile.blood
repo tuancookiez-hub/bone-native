@@ -6,17 +6,13 @@ pub fn draw(f: bf.Frame) -> bf.Svg { narrow().draw(f) }
 
 fn narrow() -> banner.Layout {
     banner.Layout {
-        width: 720, height: 1130, size: 196.0
+        width: 720, height: 1330, size: 196.0
         lines: [banner.Line { words: "BONE", x: 46.0, y: 236.0, wide: 128.0, gap: 40.0 }, banner.Line { words: "NATIVE", x: 46.0, y: 468.0, wide: 86.0, gap: 34.0 }]
-        text: 36.0, left: 46.0
+        text: 38.0, left: 46.0
         tagline: [
-            banner.Tagline { y: 560.0, parts: [banner.Words { text: "iPhone" }] }
-            banner.Tagline { y: 612.0, parts: [banner.Words { text: "apps," }] }
-            banner.Tagline { y: 676.0, parts: [banner.Words { text: "BLOOD", key: true }] }
-            banner.Tagline { y: 740.0, parts: [banner.Words { text: "to the bone." }] }
-            banner.Tagline { y: 828.0, parts: [banner.Words { text: "nothing in" }] }
-            banner.Tagline { y: 880.0, parts: [banner.Words { text: "between." }] }
+            banner.Tagline { y: 564.0, parts: [banner.Words { text: "iPhone and Android apps," }] }
+            banner.Tagline { y: 626.0, parts: [banner.Words { text: "BLOOD", key: true }, banner.Words { text: " to the bone." }] }
         ]
-        x: 392.0, y: 520.0, high: 580.0, thick: 0.072
+        x: 60.0, y: 690.0, step: 316.0, high: 568.0, names: 32.0, thick: 0.072
     }
 }

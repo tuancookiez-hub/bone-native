@@ -1,4 +1,4 @@
-/// The diagram in the README: what stands between an app and the iPhone. Four seconds, without a jump.
+/// The diagram in the README: what stands between an app and the two phones. Four seconds, without a jump.
 namespace how
 
 pub fn film() -> bf.Film { wide().film() }
@@ -15,25 +15,28 @@ const LOOP: f64 = 4.0
 
 fn wide() -> Layout {
     Layout {
-        width: 1280, height: 360, text: 25.0
+        width: 1280, height: 440, text: 25.0
         stops: [
-            Stop { name: "app.blood", x: 40.0, y: 70.0, width: 190.0, height: 84.0 }
-            Stop { name: "changes", x: 372.0, y: 70.0, width: 190.0, height: 84.0 }
-            Stop { name: "layout", x: 704.0, y: 70.0, width: 190.0, height: 84.0 }
-            Stop { name: "UIKit", x: 1036.0, y: 70.0, width: 204.0, height: 84.0, ours: false }
+            Stop { name: "app.blood", x: 40.0, y: 122.0, width: 190.0, height: 84.0 }
+            Stop { name: "changes", x: 372.0, y: 122.0, width: 190.0, height: 84.0 }
+            Stop { name: "layout", x: 704.0, y: 122.0, width: 190.0, height: 84.0 }
+            Stop { name: "UIKit", x: 1036.0, y: 62.0, width: 204.0, height: 78.0, ours: false }
+            Stop { name: "Android", x: 1036.0, y: 188.0, width: 204.0, height: 78.0, ours: false }
         ]
         links: [
-            Link { from: (246.0, 112.0), to: (356.0, 112.0), begins: 0.0, ends: 0.18 }
-            Link { from: (578.0, 112.0), to: (688.0, 112.0), begins: 0.2, ends: 0.38 }
-            Link { from: (910.0, 112.0), to: (1020.0, 112.0), begins: 0.4, ends: 0.58 }
-            Link { from: (1138.0, 262.0), to: (135.0, 262.0), begins: 0.64, ends: 0.98 }
+            Link { from: (246.0, 164.0), to: (356.0, 164.0), begins: 0.0, ends: 0.18 }
+            Link { from: (578.0, 164.0), to: (688.0, 164.0), begins: 0.2, ends: 0.38 }
+            Link { from: (912.0, 146.0), to: (1018.0, 104.0), begins: 0.4, ends: 0.58 }
+            Link { from: (912.0, 182.0), to: (1018.0, 224.0), begins: 0.4, ends: 0.58 }
+            Link { from: (1138.0, 350.0), to: (135.0, 350.0), begins: 0.64, ends: 0.98 }
         ]
         notes: [
-            Note { words: "you write this", x: 135.0, y: 48.0 }
-            Note { words: "only what is new", x: 467.0, y: 48.0 }
-            Note { words: "flexbox, in Blood", x: 799.0, y: 48.0 }
-            Note { words: "real iOS views", x: 1138.0, y: 48.0 }
-            Note { words: "a tap, a slide, a timer", x: 640.0, y: 322.0 }
+            Note { words: "you write this", x: 135.0, y: 100.0 }
+            Note { words: "only what is new", x: 467.0, y: 100.0 }
+            Note { words: "flexbox, in Blood", x: 799.0, y: 100.0 }
+            Note { words: "real iOS views", x: 1138.0, y: 42.0 }
+            Note { words: "real Android views", x: 1138.0, y: 298.0 }
+            Note { words: "a tap, a slide, a timer", x: 640.0, y: 406.0 }
         ]
     }
 }

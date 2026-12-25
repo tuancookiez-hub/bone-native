@@ -1,4 +1,4 @@
-/// The README banner: a name made of bones, and a phone whose screen falls into place bone by bone. Eight seconds, without a jump.
+/// The README banner: a name made of bones, and two phones whose screens fall into place bone by bone. Eight seconds, without a jump.
 namespace banner
 
 pub fn film() -> bf.Film { wide().film() }
@@ -12,8 +12,10 @@ pub struct Tagline { pub y: f64, pub parts: Vec<Words> }
 pub struct Layout {
     pub width: u64, pub height: u64, pub size: f64, pub lines: Vec<Line>
     pub text: f64, pub left: f64, pub tagline: Vec<Tagline>
-    /// The phone: its corner and its height.
-    pub x: f64, pub y: f64, pub high: f64
+    /// The iPhone's corner, how far to the right the Android phone stands, and the height of both.
+    pub x: f64, pub y: f64, pub step: f64, pub high: f64
+    /// The size of the names below the phones.
+    pub names: f64
     /// Half as thick as the bones of the letters, as a part of `size`.
     pub thick: f64 = 0.094
 }
@@ -22,11 +24,11 @@ const LOOP: f64 = 8.0
 
 fn wide() -> Layout {
     Layout {
-        width: 1280, height: 620, size: 214.0
-        lines: [Line { words: "BONE", x: 40.0, y: 252.0, wide: 160.0, gap: 50.0 }, Line { words: "NATIVE", x: 40.0, y: 500.0, wide: 114.0, gap: 40.0 }]
+        width: 1280, height: 580, size: 186.0
+        lines: [Line { words: "BONE", x: 40.0, y: 218.0, wide: 138.0, gap: 44.0 }, Line { words: "NATIVE", x: 40.0, y: 434.0, wide: 98.0, gap: 35.0 }]
         text: 29.0, left: 42.0
-        tagline: [Tagline { y: 578.0, parts: [Words { text: "iPhone apps, " }, Words { text: "BLOOD", key: true }, Words { text: " to the bone. nothing in between." }] }]
-        x: 958.0, y: 30.0, high: 560.0
+        tagline: [Tagline { y: 538.0, parts: [Words { text: "iPhone and Android apps, " }, Words { text: "BLOOD", key: true }, Words { text: " to the bone. nothing in between." }] }]
+        x: 806.0, y: 28.0, step: 226.0, high: 412.0, names: 22.0
     }
 }
 
@@ -77,12 +79,12 @@ pub fn Layout.draw_at(l: Layout, t: f64) -> bf.Svg {
             }
         }
     }
-    bf.svg"${blood.wet(soft: 6.0, dots: 4.0)}${bones.dry(p, l.size * 0.07)}${l.phone(t)}$words"
+    bf.svg"${blood.wet(soft: 6.0, dots: 4.0)}${bones.dry(p, l.size * 0.07)}${l.phone(t, false)}${l.phone(t, true)}$words"
 }
 
-/// A phone. Its title, button, slider and chips are bones.
-fn Layout.phone(l: Layout, t: f64) -> bf.Svg {
-    let (k, x, y) = (l.high / 560.0, l.x, l.y)
+/// A phone. Its title, button, slider and chips are bones. An iPhone has an island at the top, an Android phone a round camera.
+fn Layout.phone(l: Layout, t: f64, android: bool) -> bf.Svg {
+    let (k, x, y) = (l.high / 560.0, l.x + (if android { l.step } else { 0.0 }), l.y)
     let (wide, m) = (280.0 * k, x + 140.0 * k)
     let p = brand.pool(x, y, wide, l.high, 2.5)
     let far = l.high
@@ -104,16 +106,21 @@ fn Layout.phone(l: Layout, t: f64) -> bf.Svg {
     let blood = brand.pool(x, y, wide, l.high, 2.5)
     // Rain, more of it when the slider goes up. Each drop falls a whole number of times in the loop.
     for n in 0u64..46 {
-        let c = n.to_f64()
+        let c = n.to_f64() + (if android { 100.0 } else { 0.0 })
         if brand.chance(c + 70.0) > (amount - 0.1) * 1.25 || play < 0.02 { continue }
         let way = (t / LOOP * (9.0 + (brand.chance(c + 5.0) * 5.0).floor()) + brand.chance(c)) % 1.0
         blood.ball(x + wide * (0.05 + 0.9 * brand.chance(c + 31.0)), y + l.high * (way * 1.1 - 0.05), (3.0 + 1.6 * brand.chance(c + 12.0)) * k * play, 3.4, 2.0)
     }
-    let (px, py, round, inner) = (x + 3.0, y + 3.0, 42.0 * k, 36.0 * k)
+    let (px, py, round, inner): (f64, f64, f64, f64) = (x + 3.0, y + 3.0, (if android { 26.0 } else { 42.0 }) * k, (if android { 20.0 } else { 36.0 }) * k)
+    let screen = if android { "screen-android" } else { "screen-iphone" }
+    let eye = if android { bf.svg"<circle cx='$m' cy='${y + 28.0 * k}' r='${8.0 * k}' fill='#d9ccac'/>" } else {
+        bf.svg"<rect x='${m - 34.0 * k}' y='${y + 20.0 * k}' width='${68.0 * k}' height='${17.0 * k}' rx='${8.5 * k}' fill='#d9ccac'/>"
+    }
+    let name = brand.mono(if android { "Android" } else { "iPhone" }, m, y + l.high + l.names * 1.5, size: l.names, fill: brand.QUIET, anchor: .Middle)
     bf.svg"""
-        <defs><clipPath id='screen'><rect x='${x + 10.0}' y='${y + 10.0}' width='${wide - 20.0}' height='${l.high - 20.0}' rx='$inner'/></clipPath></defs>
-        <g clip-path='url(#screen)'>${brand.hatched(x, y, wide, l.high, line: "#242322", border: "")}${blood.wet(soft: 6.0, dots: 4.0)}${bones.dry(p, 10.0 * k)}${knob.wet(soft: 10.0, dots: 4.0)}</g>
+        <defs><clipPath id='$screen'><rect x='${x + 10.0}' y='${y + 10.0}' width='${wide - 20.0}' height='${l.high - 20.0}' rx='$inner'/></clipPath></defs>
+        <g clip-path='url(#$screen)'>${brand.hatched(x, y, wide, l.high, line: "#242322", border: "")}${blood.wet(soft: 6.0, dots: 4.0)}${bones.dry(p, 10.0 * k)}${knob.wet(soft: 10.0, dots: 4.0)}</g>
         <rect x='$px' y='$py' width='${wide - 6.0}' height='${l.high - 6.0}' rx='$round' fill='none' stroke='#d9ccac' stroke-width='${5.0 * k}'/>
-        <rect x='${m - 34.0 * k}' y='${y + 20.0 * k}' width='${68.0 * k}' height='${17.0 * k}' rx='${8.5 * k}' fill='#d9ccac'/>
+        $eye$name
         """
 }
