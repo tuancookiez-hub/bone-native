@@ -29,13 +29,21 @@ xcrun --sdk $sdk clang -target $triple -isysroot "$(xcrun --sdk $sdk --show-sdk-
   -framework AudioToolbox -framework AVFAudio -framework MediaPlayer -lobjc
 strip -x "$out/$name"
 cp "$app/Info.plist" "$out/Info.plist"
+# An iPad app says UIDeviceFamily 1 and 2 in its Info.plist. Apple then wants it to turn in all four directions on the iPad, so that it can share
+# the screen. When the app does not say anything about the iPad, that is added here; the iPhone keeps what the app says.
+devices=(--target-device iphone)
+if [[ " $(plutil -extract UIDeviceFamily json -o - "$app/Info.plist" 2>/dev/null | tr -c '0-9' ' ') " == *" 2 "* ]]; then
+  devices+=(--target-device ipad)
+  plutil -extract 'UISupportedInterfaceOrientations~ipad' json -o - "$app/Info.plist" >/dev/null 2>&1 || plutil -insert 'UISupportedInterfaceOrientations~ipad' \
+    -json '["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]' "$out/Info.plist"
+fi
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
 if [ -d "$app/assets" ]; then cp -R "$app/assets/." "$out/"; fi
 # The icon, when the app folder has an icon.png of 1024 by 1024.
 if [ -f "$app/icon.png" ]; then
   set_=build/$kind/Icon.xcassets/AppIcon.appiconset; rm -rf build/$kind/Icon.xcassets; mkdir -p $set_; cp "$app/icon.png" $set_/icon.png
   echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > $set_/Contents.json
-  xcrun actool build/$kind/Icon.xcassets --compile "$out" --platform $sdk --minimum-deployment-target 17.4 --target-device iphone --app-icon AppIcon \
+  xcrun actool build/$kind/Icon.xcassets --compile "$out" --platform $sdk --minimum-deployment-target 17.4 ${devices[@]} --app-icon AppIcon \
     --output-partial-info-plist build/$kind/icon.plist >/dev/null
   /usr/libexec/PlistBuddy -c "Merge build/$kind/icon.plist" "$out/Info.plist"
 fi

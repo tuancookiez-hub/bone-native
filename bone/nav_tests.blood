@@ -101,3 +101,15 @@ test "scrolling to the top goes to zero on both phones" {
         assert t.screen.commands[0].ends_with("scrollTo [0.0,0.0,true]")
     }
 }
+
+test "a sheet is not wider than it should be, and a phone's is as wide as the phone" {
+    // width, height, and what is left free at each side
+    for (width, height, beside) in [(393.0f32, 852.0f32, 0.0f32), (956.0, 440.0, 0.0), (1032.0, 1376.0, 226.0), (1376.0, 1032.0, 398.0), (507.0, 1032.0, 0.0)] {
+        let t = Test.open_in<Nav, NavMsg>(Nav { look: .Sheet }, Env { width, height }, draw_nav, on_nav)
+        t.wait(1500.0)
+        assert t.prop("nav/top/~page", "left") == "$beside" && t.prop("nav/top/~page", "right") == "$beside"
+        assert t.prop("nav/top/~grabber", "left") == "${width / 2.0 - beside - 16.0}"
+        t.tap("nav/top/~shade")
+        assert !t.has("nav/top")
+    }
+}

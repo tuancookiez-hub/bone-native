@@ -68,12 +68,15 @@ pub fn DroidHost.alarm_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args:
         // One that rings says by itself that it was stopped.
         if !h.wake.rings { say_news(mut w, "alarm off") }
     } else {
-        let n = list_numbers(args)
-        let t = list_words(args)
-        if method != "set" || n.len() < 2 || t.len() != 1 { return false }
-        h.wake.hour = n[0].to_i32()
-        h.wake.minute = n[1].to_i32()
-        h.wake.title = t[0].clone()
+        if method != "set" { return false }
+        if read_alarm(args) is .Some((hour, minute, title)) {
+            h.wake.hour = hour.to_i32()
+            h.wake.minute = minute.to_i32()
+            h.wake.title = title.clone()
+        } else {
+            // A time that makes no sense takes the old alarm away too, as any other fault.
+            h.wake.hour = -1
+        }
         if d.get(D_SDK) >= 33 && !d.may(MAY_NOTIFY) {
             // The page is covered by the question, and comes back with the answer.
             h.wake.asks = true
@@ -99,8 +102,7 @@ priv fn Droid.alarm_exact(d: Droid) -> bool needs { Vm, std.Unsafe } { d.get(D_S
 priv fn DroidHost.alarm_make<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
     let d = h.d
     let ok = d.alarm_allowed()
-    let right = h.wake.hour >= 0 && h.wake.hour < 24 && h.wake.minute >= 0 && h.wake.minute < 60
-    if ok && right && d.still_long(ALARM_SET, [d.whole(), ji(h.wake.hour), ji(h.wake.minute), d.words(h.wake.title)]) != 0 {
+    if ok && h.wake.hour >= 0 && d.still_long(ALARM_SET, [d.whole(), ji(h.wake.hour), ji(h.wake.minute), d.words(h.wake.title)]) != 0 {
         say_news(mut w, "alarm set")
         return
     }
@@ -119,9 +121,13 @@ pub fn DroidHost.alarm_open<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs
     if !d.alarm_exact() && d.alarm_word("hour", -1) >= 0 {
         d.still_run(ALARM_STOP, [d.whole()])
         say_news(mut w, "alarm denied")
+        return
     }
     d.still_run(ALARM_PLAN, [d.whole()])
+    let told = d.alarm_word("told", 0)
     h.alarm_look(mut w)
+    // How things stand, because a new process knows nothing of the last one.
+    if told == 0 { say_news(mut w, if d.alarm_word("hour", -1) >= 0 { "alarm set" } else { "alarm off" }) }
 }
 
 /// It rings, or it was stopped, perhaps while nobody listened. The sleep sound ends for good then. Android also takes the speaker away

@@ -36,6 +36,9 @@ pub struct Host<S, Msg> {
     last: f64 = 0.0
     sound: Sounder = Sounder {}
     night: Night = Night {}
+    shine: Shine = Shine {}
+    /// The slot that a finger touched last.
+    hand: u32 = NONE
     serial: u64 = 0
     keyboard: f32 = 0.0
     /// The function that hears the answer to a question.
@@ -90,9 +93,10 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
 ) needs { Kit, std.Unsafe } {
     let w = Wire {}
     if what == AT_KEYS {
-        // How much of the page the keyboard covers.
         let r = Kit.rect(Obj { raw: Kit.at_key(Obj { raw: Kit.info(Obj { raw: a }) }, words("UIKeyboardFrameEndUserInfoKey")) })
-        h.keyboard = std.num.max(Kit.bounds(Obj { raw: h.root }).d - r.b, 0.0).to_f32()
+        let root = Obj { raw: h.root }
+        let window = Kit.window(root)
+        if window != 0 { h.keyboard = keyboard_part(Kit.bounds(root), Kit.from_space(root, r, Kit.space(Obj { raw: Kit.screen(Obj { raw: window }) }))) }
     }
     if what == AT_LAYOUT || what == AT_KEYS {
         if h.moving && h.link == 0 { h.want_frame() }
@@ -101,7 +105,12 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.env = env
         w.word(if h.started { EV_ENV } else { EV_START })
         env.write(mut w)
-        h.started = true
+        if !h.started {
+            h.started = true
+            h.send(move w, draw, on)
+            h.ready()
+            return
+        }
     } else if !h.started {
         return
     } else if what >= AT_TOUCH && what <= AT_CANCEL {
@@ -204,7 +213,7 @@ priv fn Host.send<S: std.Storable, Msg: std.Clone + std.Storable>(
 priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
     let root = Obj { raw: h.root }
     let r = Kit.bounds(root)
-    let safe = Kit.insets(root)
+    let safe = safe_edges(root)
     let window = Obj { raw: Kit.window(root) }
     let scale: f64 = if window.raw == 0 { 3.0 } else { Kit.scale(Obj { raw: Kit.screen(window) }) }
     Env {
@@ -240,6 +249,7 @@ pub fn numbers(mut w: Wire, list: [f64]) {
 priv fn Host.touch<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, touches: u64, event: u64) needs { Kit } {
     let t = Obj { raw: Kit.any(Obj { raw: touches }) }
     let p = Kit.place(t, Obj { raw: h.root })
+    if what == AT_TOUCH { h.hand = slot_of(Obj { raw: Kit.touched(t) }) }
     let all = Kit.count(Kit.touches(Obj { raw: event }))
     let down = if what == AT_LIFT || what == AT_CANCEL { all - std.num.min(all, Kit.count(Obj { raw: touches })) } else { all }
     w.word(EV_NATIVE)
@@ -708,6 +718,10 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         feel_kind(haptic_kind(args))
     } else if module == "sound" {
         ok = h.sound_call(method, args)
+    } else if module == "screen" {
+        ok = h.screen_call(method, args)
+    } else if module == "alarm" {
+        ok = h.alarm_call(method, args)
     } else if module == "http" {
         h.jobs += 1
         begin_work(h.root, token, 0, 0, list_words(args))
@@ -731,8 +745,7 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         }
     } else {
         // A part of the app that is not Blood may know it: see `ios/build.sh` in `tools/iphone.sh`.
-        let extra = Kit.class_if(c"BoneAddon")
-        ok = module == "statusbar" || extra != 0 && Kit.addon(Obj { raw: extra }, words(module), words(method), words(args))
+        ok = module == "statusbar" || addon_call(module, method, args)
     }
     if token == 0 { return }
     h.replies.word(EV_REPLY)
@@ -761,6 +774,7 @@ priv fn Host.pass_on<S, Msg>(h: Host<S, Msg>, module: str, text: str) needs { Ki
     } else if module == "share" {
         let items = Kit.array(Kit.class(c"NSArray"), [words(text)], 1)
         let sheet = Kit.share_of(Kit.alloc(Kit.class(c"UIActivityViewController")), items, 0)
+        h.point_at(sheet)
         Kit.present(h.top(), sheet, true, 0)
         Kit.release(sheet)
     } else {

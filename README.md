@@ -94,6 +94,9 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Pages with a header and back, sheets | yes | add-on |
 | Questions (alerts), share sheet, links | yes | yes |
 | Clipboard, saved data | yes | add-on |
+| iPad: turning, windows of any size, sheets in the middle | yes, tried in the simulator; not beside a second app | yes |
+| A screen that stays on or gets dark, on iPhone | yes, but no real screen has got dark yet | add-on |
+| An alarm that rings, on iPhone | only the way to it: your app brings the alarm itself, in Swift | add-on |
 | Haptics | yes, but not yet checked on a phone | add-on |
 | Sound that the app calculates live | yes, heard on a real iPhone | add-on |
 | Sound at night on iPhone: a timer that fades out, back after a call, a pause without headphones, buttons on the lock screen | yes, but only tried in the simulator with made-up calls | add-on |
@@ -113,7 +116,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 - Everything marked "not yet" above.
 - Camera, maps, location, notifications, video, WebSockets and purchases. React Native has packages for these. Here you would add the calls yourself, in Blood.
 - Lists whose rows have different heights.
-- iPad, web and desktop.
+- Web and desktop.
 
 If you need any of this today, take React Native.
 
@@ -229,7 +232,9 @@ python tools/names.py ../my-app && blood test              # its tests, without 
 ```
 
 An app that sets an alarm (`cmds.alarm_set`) says so in its `Info.plist` with `<key>BoneAlarm</key><true/>`. Only then does the Android app get the permissions,
-the two classes and the sound that this needs, about 60 KB. On the iPhone the alarm comes from the app's own add-on. `v.on_news` tells whether the phone took it.
+the two classes and the sound that this needs, about 40 KB. On the iPhone the alarm comes from the app's own add-on. `v.on_news` tells whether the phone took it.
+
+For the iPad, add 2 to `UIDeviceFamily` in the `Info.plist`; the script adds the icons and that the app turns in all directions there, which Apple wants.
 
 For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for Android.
 
@@ -263,7 +268,9 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
   the app: Android's alarm clock starts our own sound, softly, and a minute later a second alarm checks that it plays. If not, a notification rings instead.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
 - **Some things Apple offers to Swift only,** such as Live Activities. Bone Native has none of that, but an app may bring its own `ios/build.sh`:
-  [`tools/iphone.sh`](tools/iphone.sh) runs it and links what it makes. Calls of a module that Bone Native does not know go to the app's class `BoneAddon`.
+  [`tools/iphone.sh`](tools/iphone.sh) runs it and links what it makes. Calls of a module that Bone Native does not know go to the app's class `BoneAddon`, and so does the alarm of `cmds.alarm_set`.
+  It answers by posting the notification `BoneNews` with a text, which `v.on_news` hears, once the framework has called its module `app` with `ready`
+  and posted `BoneReady`. After its alarm rang, sound that the alarm cut off stays off; after a call it comes back.
 - **Sound has a thread of its own.** The screen passes it 64 numbers and never makes it wait.
 
 | Folder | What is in it |

@@ -299,6 +299,28 @@ pub extern service Kit {
     @objc("setShowsHorizontalScrollIndicator:") fn show_bar_h(o: Obj, on: bool);
     @objc("setShowsVerticalScrollIndicator:") fn show_bar_v(o: Obj, on: bool);
 
+    // The screen at night, the alarm, and the iPad.
+    @objc("setIdleTimerDisabled:") fn set_awake(o: Obj, on: bool);
+    @objc("brightness") fn brightness(o: Obj) -> f64;
+    @objc("setBrightness:") fn set_brightness(o: Obj, level: f64);
+    @objc("currentCalendar") fn calendar(class: Obj) -> Obj;
+    @objc("date") fn date(class: Obj) -> Obj;
+    @objc("nextDateAfterDate:matchingHour:minute:second:options:")
+    fn next_date(o: Obj, after: Obj, hour: i64, minute: i64, second: i64, options: u64) -> u64;
+    @objc("timeIntervalSinceReferenceDate") fn moment(o: Obj) -> f64;
+    @objc("postNotificationName:object:") fn post(o: Obj, name: Obj, about: u64);
+    @objc("object") fn about(o: Obj) -> u64;
+    @objc("isKindOfClass:") fn is_a(o: Obj, class: Obj) -> bool;
+    @objc("userInterfaceIdiom") fn idiom(o: Obj) -> i64;
+    @objc("popoverPresentationController") fn popover(o: Obj) -> u64;
+    @objc("setSourceView:") fn set_source(o: Obj, v: Obj);
+    @objc("setSourceRect:") fn set_source_rect(o: Obj, move r: Four);
+    @objc("setPermittedArrowDirections:") fn set_arrows(o: Obj, which: u64);
+    @objc("safeAreaLayoutRegionWithCornerAdaptation:") fn safe_region(class: Obj, axis: u64) -> Obj;
+    @objc("edgeInsetsForLayoutRegion:") fn insets_for(o: Obj, part: Obj) -> Four;
+    @objc("coordinateSpace") fn space(o: Obj) -> Obj;
+    @objc("convertRect:fromCoordinateSpace:") fn from_space(o: Obj, move r: Four, space: Obj) -> Four;
+
     // Time, feeling and memory.
     @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:")
     fn later(class: Obj, seconds: f64, target: Obj, sel: Sel, info: Obj, again: bool) -> Obj;

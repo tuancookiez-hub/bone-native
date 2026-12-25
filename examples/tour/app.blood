@@ -5,11 +5,12 @@ pub struct State {
     name: str = "", secret: str = "", on: bool = true, presses: u32 = 0
     loading: bool = false, status: u32 = 0, body: str = "", picked: str = "nothing yet", saved: str = "", long: bool = false, open: u32 = 0
     pulling: bool = false, pulls: u32 = 0, ticks: u32 = 0
+    awake: bool = false, dim: f32 = -1.0, playing: bool = false, news: str = ""
 }
 
 @derive(Eq)
 pub enum Msg {
-    Name(str), Secret(str), Submit, Flip(bool), Press, Long, Load, Loaded(u32, str), Ask, Picked(str), Share, Copy, Link, Save, Restore(str), Open(u32), Pull, Pulled, Tick, Feel(bone.Haptic)
+    Name(str), Secret(str), Submit, Flip(bool), Press, Long, Load, Loaded(u32, str), Ask, Picked(str), Share, Copy, Link, Save, Restore(str), Open(u32), Pull, Pulled, Tick, Feel(bone.Haptic), Awake, Dim(f32), Alarm, NoAlarm, News(str), Play, Playing, Silent
 }
 
 const BONE: bone.Color = bone.rgb(0xEFE6CF)
@@ -51,6 +52,27 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
         }
         .Tick => { s.ticks += 1 }
         .Feel(kind) => cmds.haptic(kind)
+        .Awake => {
+            s.awake = !s.awake
+            cmds.keep_awake(s.awake)
+        }
+        .Dim(to) => {
+            s.dim = to
+            cmds.dim(to)
+        }
+        .Alarm => {
+            let next = cmds.clock()
+            let minute = next.hour * 60 + next.minute + 1
+            cmds.alarm_set(minute / 60 % 24, minute % 60, "Up, \"bones\"")
+        }
+        .NoAlarm => cmds.alarm_off()
+        .News(t) => { s.news = if s.news.is_empty() { t } else { "${s.news}, $t" } }
+        .Play => {
+            s.playing = !s.playing
+            if s.playing { cmds.play() } else { cmds.pause() }
+        }
+        .Playing => { s.playing = true }
+        .Silent => { s.playing = false }
     }
 }
 
@@ -82,6 +104,8 @@ fn about(v: bone.View<Msg>) -> str {
 pub fn draw(s: State, mut v: bone.View<Msg>) {
     v.status_bar(.Auto)
     v.every("tick", 5000.0, .Tick)
+    v.on_news { move t => .News(move t) }
+    v.on_sound(.Playing, .Silent)
     if s.pulling { v.after("pulled", 1500.0, .Pulled) }
     let (paper, ink) = (paper(v), ink(v))
     v.stack("nav") { mut v =>
@@ -146,6 +170,16 @@ fn home(s: State, mut v: bone.View<Msg>) {
             button(mut v, "no", "Buzz no", .Feel(.Error))
         }
         v.text("saved", "saved: ${s.saved}", line)
+        head(mut v, "h7", "WAKING UP")
+        v.row("wake", bone.Style { gap: 8.0, wrap: true }) { mut v =>
+            button(mut v, "awake", if s.awake { "Stays on" } else { "Stay on" }, .Awake)
+            button(mut v, "dark", "Dark", .Dim(0.05))
+            button(mut v, "bright", "As it was", .Dim(-1.0))
+            button(mut v, "alarm", "Alarm", .Alarm)
+            button(mut v, "noalarm", "No alarm", .NoAlarm)
+            button(mut v, "play", if s.playing { "Pause" } else { "Play" }, .Play)
+        }
+        v.text("news", "news: ${s.news}", line)
         head(mut v, "h5", "SIDEWAYS")
         v.strip("strip", bone.Style { gap: 8.0, height: 60.0 }, bone.ScrollOptions { bars: false }) { mut v =>
             for i in 0u32..20u32 {
@@ -159,7 +193,7 @@ fn home(s: State, mut v: bone.View<Msg>) {
     }
 }
 
-/// This app is silent.
+/// This app plays silence.
 pub struct Sound {}
 pub fn Sound.new() -> Sound { Sound {} }
 pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

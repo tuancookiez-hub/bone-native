@@ -17,7 +17,8 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
         w.word(slot_of(Obj { raw: a }))
         w.word(0)
     } else if what == AT_PRESS {
-        press_news(mut w, slot_of(Obj { raw: a }))
+        h.hand = slot_of(Obj { raw: a })
+        press_news(mut w, h.hand)
     } else if what == AT_EDGE {
         // Only when the finger went far enough, or fast enough.
         let g = Obj { raw: a }
@@ -29,13 +30,20 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
         w.word(EV_BACK)
     } else if what == AT_RESUME {
         h.end_stay()
+        h.shine_again()
         let _ = h.wake_sound(mut w)
         // The time went on, and the settings may be others.
         w.word(EV_REDRAW)
     } else if what == AT_SLEEP {
         // iOS stops an app a moment after it leaves the screen. Requests on their way may finish first.
         if h.jobs > 0 { h.begin_stay() }
+        h.shine_sleep()
         return false
+    } else if what == AT_REST {
+        h.shine_rest()
+        return false
+    } else if what == AT_WORDS {
+        h.outside_news(mut w, Kit.utf8(Obj { raw: a }) ?? "")
     } else if what == AT_NIGHT {
         return h.night_news(mut w, Kit.number_of(Obj { raw: a }))
     } else {

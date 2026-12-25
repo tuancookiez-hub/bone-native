@@ -25,11 +25,13 @@ Package {
             "bone_look"
             "bone_main"
             "bone_move"
+            "bone_news"
             "bone_night"
             "bone_pick"
             "bone_press"
             "bone_refresh"
             "bone_remote"
+            "bone_rest"
             "bone_resume"
             "bone_scene"
             "bone_scroll"
@@ -40,6 +42,7 @@ Package {
             "bone_timer"
             "bone_touch"
             "bone_type"
+            "bone_words"
             "bone_work"
         ]
     }

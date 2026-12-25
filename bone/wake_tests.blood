@@ -75,3 +75,33 @@ test "an app that does not listen to news is not disturbed" {
     t.news("alarm rings")
     assert t.app.state.news.is_empty()
 }
+
+test "after our own alarm the sound stays off, after a call it comes back" {
+    // Seconds: when the alarm is due, when the sound was cut, and now.
+    assert alarm_was_ours(1000.0, 1000.5, 1000.5)
+    // iOS may be a little early or late.
+    assert alarm_was_ours(1000.0, 998.0, 998.0) && alarm_was_ours(1000.0, 1040.0, 1300.0)
+    // A call long before it that is over before it, and one during which it rang.
+    assert !alarm_was_ours(1000.0, 400.0, 700.0)
+    assert alarm_was_ours(1000.0, 400.0, 1100.0)
+    // A call after it, although nobody told us that it rang, and no alarm at all.
+    assert !alarm_was_ours(1000.0, 5000.0, 5060.0)
+    assert !alarm_was_ours(0.0, 50.0, 60.0)
+}
+
+test "an alarm that makes no sense is refused" {
+    assert read_alarm("[6,45,\"At 7 or 8\"]") == .Some((6i64, 45i64, "At 7 or 8"))
+    assert read_alarm("[0,0,\"\"]") == .Some((0i64, 0i64, ""))
+    for bad in ["[24,0,\"a\"]", "[7,60,\"a\"]", "[-1,5,\"a\"]", "[7,\"a\"]", "[7,5]", "[]"] { assert read_alarm(bad) == .None }
+}
+
+test "what a keyboard covers" {
+    let page = Four { a: 0.0, b: 0.0, c: 400.0, d: 800.0 }
+    assert keyboard_part(page, Four { a: 0.0, b: 500.0, c: 400.0, d: 300.0 }) == 300.0
+    // Gone below the edge, floating, and an iPad that names no place at all.
+    assert keyboard_part(page, Four { a: 0.0, b: 800.0, c: 400.0, d: 300.0 }) == 0.0
+    assert keyboard_part(page, Four { a: 50.0, b: 300.0, c: 300.0, d: 250.0 }) == 0.0
+    assert keyboard_part(page, Four { a: 0.0, b: 0.0, c: 0.0, d: 0.0 }) == 0.0
+    // A window in the middle of the screen: the keyboard begins further up than it ends.
+    assert keyboard_part(page, Four { a: -100.0, b: 700.0, c: 1000.0, d: 400.0 }) == 100.0
+}
