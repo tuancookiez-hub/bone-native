@@ -1,0 +1,73 @@
+/// Work that may take long on Android: the internet, and pictures from there. Each piece has its own thread, and the result comes
+/// back to the main thread as news.
+namespace bone
+
+pub const AT_WORK: u32 = 21
+pub const AT_DONE: u32 = 22
+
+/// One piece of work. `token` waits for a reply, or else `slot` waits for a picture. `words` is a Java list of texts.
+@repr(C) @derive(Copy)
+pub struct Job { pub token: u64, pub slot: u64, pub serial: u64, pub words: u64, pub count: u64, pub status: u64, pub result: u64 }
+
+pub fn Droid.begin_job(d: Droid, token: u32, slot: u64, serial: u64, texts: Vec<str>) needs { Vm, std.Unsafe } {
+    let list: Vec<u64> = []
+    for s in texts { list.push(d.words(s)) }
+    let words = d.hold(d.list(c"java/lang/String", list))
+    let at = Vm.room(7, 8)
+    std.ffi.MutPtr.from_raw<Job>(at).write(Job { token: token.to_u64(), slot, serial, words, count: list.len(), status: 0, result: 0 })
+    d.run(d.make(NEW_THREAD, [d.listener(c"java/lang/Runnable", AT_WORK, at)]), THREAD_GO, [0])
+}
+
+pub fn job_at(at: u64) -> Job needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Job>(at).read() }
+
+pub fn Droid.end_job(d: Droid, at: u64) needs { Vm, std.Unsafe } {
+    let j = job_at(at)
+    d.let_go(j.words)
+    d.let_go(j.result)
+    Vm.give_back(at)
+}
+
+/// On the thread of the job. The words are: address, "method", its name, perhaps "body" and its text, "headers", then pairs of
+/// name and value.
+pub fn Droid.work(d: Droid, at: u64) needs { Vm, std.Unsafe } {
+    let j = job_at(at)
+    d.frame()
+    let link = d.obj(d.make(NEW_URL, [d.item(j.words, 0)]), URL_OPEN, [0])
+    if link != 0 {
+        d.run(link, HTTP_WAIT, [ji(15000)])
+        d.run(link, HTTP_READ_WAIT, [ji(30000)])
+        if j.count > 2 { d.run(link, HTTP_METHOD, [d.item(j.words, 2)]) }
+        let i: u64 = 3
+        let body: u64 = 0
+        if j.count > 4 && d.str(d.item(j.words, 3)) == "body" {
+            body = d.item(j.words, 4)
+            i = 5
+        }
+        // Past the word "headers".
+        i += 1
+        while i + 1 < j.count {
+            d.run(link, HTTP_HEADER, [d.item(j.words, i), d.item(j.words, i + 1)])
+            i += 2
+        }
+        if body != 0 {
+            d.run(link, HTTP_OUT, [1])
+            let out = d.obj(link, HTTP_BODY, [0])
+            d.run(out, OUT_WRITE, [d.obj(body, TEXT_BYTES, [0])])
+            d.run(out, OUT_CLOSE, [0])
+        }
+        j.status = d.int(link, HTTP_STATUS, [0]).to_u32().to_u64()
+        let from = if j.status >= 400 { d.obj(link, HTTP_ERR, [0]) } else if j.status > 0 { d.obj(link, HTTP_IN, [0]) } else { 0 }
+        if from != 0 {
+            if j.token == 0 {
+                j.result = d.hold(d.still(DECODE, [from]))
+            } else {
+                // The whole text at once: "\A" is the beginning, which comes only once.
+                let scan = d.obj(d.make(NEW_SCANNER, [from, d.words("UTF-8")]), SCAN_BY, [d.words("\\A")])
+                if d.yes(scan, SCAN_MORE, [0]) { j.result = d.hold(d.obj(scan, SCAN_NEXT, [0])) }
+            }
+        }
+    }
+    std.ffi.MutPtr.from_raw<Job>(at).write(j)
+    let _ = d.yes(d.get(D_HANDLER), POST_LATER, [d.listener(c"java/lang/Runnable", AT_DONE, at), 0])
+    d.end_frame()
+}

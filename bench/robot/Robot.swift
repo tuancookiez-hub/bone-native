@@ -40,4 +40,30 @@ final class Robot: XCTestCase {
         a.buttons["One more"].tap()
         XCTAssertTrue(a.staticTexts["2"].waitForExistence(timeout: 5))
     }
+
+    /// Everything a bone app can do, touched once.
+    func testTour() {
+        let app = XCUIApplication(bundleIdentifier: "app.tuandev.bonetour")
+        app.launch()
+        func shot(_ name: String) {
+            let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
+        }
+        func has(_ words: String) -> Bool { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 6) }
+        XCTAssert(app.textFields.firstMatch.waitForExistence(timeout: 10))
+        shot("tour1")
+        app.textFields.firstMatch.tap(); app.textFields.firstMatch.typeText("Blood"); shot("tour2")
+        XCTAssert(has("name Blood"), "typing")
+        app.textFields.firstMatch.typeText("\n"); XCTAssert(has("sent Blood"), "return key")
+        app.switches.firstMatch.tap(); XCTAssert(has("off"), "switch")
+        app.buttons["Load"].tap(); XCTAssert(has("bytes"), "internet"); sleep(4); shot("tour3")
+        XCTAssertFalse(has("status 0,"), "internet answer")
+        app.buttons["Save"].tap()
+        app.buttons["Ask"].tap(); sleep(1); shot("tour4"); app.alerts.buttons["Keep"].tap(); XCTAssert(has("keep"), "question")
+        app.buttons["Sheet"].tap(); sleep(1); shot("tour5"); app.buttons["Close"].tap()
+        app.buttons["Open a second page"].tap(); sleep(1); shot("tour6")
+        app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); sleep(1); shot("tour7")
+        app.buttons["Back"].tap(); XCTAssert(app.buttons["Load"].waitForExistence(timeout: 5), "back")
+        app.buttons["Share"].tap(); sleep(3); shot("tour8")
+        app.terminate(); app.launch(); XCTAssert(has("saved: Blood"), "saved data")
+    }
 }

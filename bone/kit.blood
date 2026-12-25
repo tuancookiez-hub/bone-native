@@ -32,6 +32,8 @@ pub struct AudioFormat {
 @repr(C) @derive(Copy)
 pub struct AudioCall { call: u64, context: u64 }
 
+/// Blood stops the app when a call answers nothing where an `Obj` was promised, or is given nothing for one. So every call that
+/// may answer nothing promises only a number, and 0 is nothing.
 pub const NIL: Obj = Obj { raw: 0 }
 
 pub fn Obj.at(raw: u64) -> Obj { Obj { raw } }
@@ -77,7 +79,8 @@ pub extern service Kit {
     @objc("numberWithUnsignedInt:") fn number(class: Obj, n: u32) -> Obj;
     @objc("unsignedIntValue") fn number_of(o: Obj) -> u32;
     @objc("count") fn count(o: Obj) -> u64;
-    @objc("anyObject") fn any(o: Obj) -> Obj;
+    @objc("objectAtIndex:") fn item(o: Obj, i: u64) -> Obj;
+    @objc("anyObject") fn any(o: Obj) -> u64;
     @objc("arrayWithObjects:count:") fn array(class: Obj, @ptr items: [Obj], n: u64) -> Obj;
 
     // Windows and screens.
@@ -85,8 +88,8 @@ pub extern service Kit {
     @objc("setRootViewController:") fn set_root(o: Obj, c: Obj);
     @objc("makeKeyAndVisible") fn show(o: Obj);
     @objc("setView:") fn set_view(o: Obj, v: Obj);
-    @objc("window") fn window(o: Obj) -> Obj;
-    @objc("screen") fn screen(o: Obj) -> Obj;
+    @objc("window") fn window(o: Obj) -> u64;
+    @objc("screen") fn screen(o: Obj) -> u64;
     @objc("scale") fn scale(o: Obj) -> f64;
     @objc("safeAreaInsets") fn insets(o: Obj) -> Four;
     @objc("traitCollection") fn traits(o: Obj) -> Obj;
@@ -152,6 +155,7 @@ pub extern service Kit {
     @objc("setOn:") fn set_on(o: Obj, on: bool);
     @objc("setOn:animated:") fn slide_on(o: Obj, on: bool, animated: bool);
     @objc("setOnTintColor:") fn set_on_color(o: Obj, c: Obj);
+    @objc("setColor:") fn set_spin_color(o: Obj, c: Obj);
     @objc("startAnimating") fn spin(o: Obj);
 
     // Scrolling and touches.
@@ -159,18 +163,85 @@ pub extern service Kit {
     @objc("contentSize") fn content(o: Obj) -> Pair;
     @objc("contentOffset") fn offset(o: Obj) -> Pair;
     @objc("setContentOffset:animated:") fn scroll_to(o: Obj, move p: Pair, animated: bool);
+    @objc("delegate") fn delegate(o: Obj) -> u64;
     @objc("setDelegate:") fn set_delegate(o: Obj, d: Obj);
     @objc("setAlwaysBounceVertical:") fn set_bounce(o: Obj, on: bool);
     @objc("setContentInsetAdjustmentBehavior:") fn set_adjust(o: Obj, how: i64);
-    @objc("view") fn touched(o: Obj) -> Obj;
+    @objc("view") fn touched(o: Obj) -> u64;
     @objc("locationInView:") fn place(o: Obj, view: Obj) -> Pair;
     @objc("allTouches") fn touches(o: Obj) -> Obj;
+
+    // Typing.
+    @objc("setPlaceholder:") fn set_hint(o: Obj, s: Obj);
+    @objc("setAttributedPlaceholder:") fn set_hint_look(o: Obj, s: Obj);
+    @objc("alloc") fn alloc(class: Obj) -> Obj;
+    @objc("initWithString:attributes:") fn styled(o: Obj, s: Obj, looks: Obj) -> Obj;
+    @objc("dictionaryWithObject:forKey:") fn pair(class: Obj, value: Obj, key: Obj) -> Obj;
+    @objc("text") fn text(o: Obj) -> u64;
+    @objc("setSecureTextEntry:") fn set_secret(o: Obj, on: bool);
+    @objc("setKeyboardType:") fn set_keys(o: Obj, kind: i64);
+    @objc("setReturnKeyType:") fn set_return(o: Obj, kind: i64);
+    @objc("setAutocapitalizationType:") fn set_caps(o: Obj, kind: i64);
+    @objc("setAutocorrectionType:") fn set_correct(o: Obj, kind: i64);
+    @objc("setEnabled:") fn set_enabled(o: Obj, on: bool);
+    @objc("setEditable:") fn set_editable(o: Obj, on: bool);
+    @objc("setTintColor:") fn set_tint(o: Obj, c: Obj);
+    @objc("setLeftView:") fn set_left(o: Obj, v: Obj);
+    @objc("setLeftViewMode:") fn set_left_mode(o: Obj, mode: i64);
+    @objc("setTextContainerInset:") fn set_insides(o: Obj, move r: Four);
+    @objc("becomeFirstResponder") fn focus(o: Obj) -> bool;
+    @objc("resignFirstResponder") fn blur(o: Obj) -> bool;
+    @objc("defaultCenter") fn center(class: Obj) -> Obj;
+    @objc("addObserver:selector:name:object:") fn listen(o: Obj, who: Obj, sel: Sel, name: Obj, from: u64);
+    @objc("objectForKey:") fn at_key(o: Obj, key: Obj) -> u64;
+    @objc("CGRectValue") fn rect(o: Obj) -> Four;
+
+    // Pictures and the internet.
+    @objc("setImage:") fn set_image(o: Obj, image: Obj);
+    @objc("imageNamed:") fn image_named(class: Obj, name: Obj) -> u64;
+    @objc("imageWithData:") fn image_of(class: Obj, data: Obj) -> u64;
+    @objc("setContentMode:") fn set_mode(o: Obj, mode: i64);
+    @objc("detachNewThreadSelector:toTarget:withObject:") fn detach(class: Obj, sel: Sel, target: Obj, with: Obj);
+    @objc("performSelectorOnMainThread:withObject:waitUntilDone:") fn on_main(o: Obj, sel: Sel, with: Obj, wait: bool);
+    @objc("numberWithUnsignedLongLong:") fn big_number(class: Obj, n: u64) -> Obj;
+    @objc("unsignedLongLongValue") fn big_number_of(o: Obj) -> u64;
+    @objc("URLWithString:") fn url(class: Obj, s: Obj) -> u64;
+    @objc("requestWithURL:") fn request(class: Obj, url: Obj) -> Obj;
+    @objc("setHTTPMethod:") fn set_method(o: Obj, s: Obj);
+    @objc("setHTTPBody:") fn set_body(o: Obj, data: Obj);
+    @objc("setValue:forHTTPHeaderField:") fn set_header(o: Obj, value: Obj, name: Obj);
+    @objc("dataUsingEncoding:") fn data_of(o: Obj, how: u64) -> u64;
+    @objc("sendSynchronousRequest:returningResponse:error:") fn fetch_now(class: Obj, request: Obj, mut answer: u64, error: u64) -> u64;
+    @objc("statusCode") fn status(o: Obj) -> i64;
+    @objc("initWithData:encoding:") fn text_of(o: Obj, data: Obj, how: u64) -> u64;
+    fn hold(o: Obj) -> Obj = "objc_retain";
+    fn pool() -> u64 = "objc_autoreleasePoolPush";
+    fn end_pool(p: u64) = "objc_autoreleasePoolPop";
+    fn give_back(p: u64) = "free";
+    fn symbol(lib: i64, name: std.ffi.CStr) -> u64 = "dlsym";
+
+    // Questions, and other parts of the phone.
+    @objc("alertControllerWithTitle:message:preferredStyle:") fn alert(class: Obj, title: Obj, text: Obj, style: i64) -> Obj;
+    @objc("actionWithTitle:style:handler:") fn action(class: Obj, title: Obj, style: i64, block: u64) -> Obj;
+    @objc("addAction:") fn add_action(o: Obj, action: Obj);
+    @objc("rootViewController") fn root_of(o: Obj) -> u64;
+    @objc("presentedViewController") fn presented(o: Obj) -> u64;
+    @objc("presentViewController:animated:completion:") fn present(o: Obj, what: Obj, animated: bool, block: u64);
+    @objc("initWithActivityItems:applicationActivities:") fn share_of(o: Obj, items: Obj, more: u64) -> Obj;
+    @objc("sharedApplication") fn phone(class: Obj) -> Obj;
+    @objc("dictionary") fn nothing(class: Obj) -> Obj;
+    @objc("openURL:options:completionHandler:") fn open_url(o: Obj, url: Obj, options: Obj, block: u64);
+    @objc("generalPasteboard") fn board(class: Obj) -> Obj;
+    @objc("setString:") fn set_string(o: Obj, s: Obj);
+    @objc("setShowsHorizontalScrollIndicator:") fn show_bar_h(o: Obj, on: bool);
+    @objc("setShowsVerticalScrollIndicator:") fn show_bar_v(o: Obj, on: bool);
 
     // Time, feeling and memory.
     @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:")
     fn later(class: Obj, seconds: f64, target: Obj, sel: Sel, info: Obj, again: bool) -> Obj;
-    @objc("userInfo") fn info(o: Obj) -> Obj;
+    @objc("userInfo") fn info(o: Obj) -> u64;
     @objc("displayLinkWithTarget:selector:") fn link(class: Obj, target: Obj, sel: Sel) -> Obj;
+    @objc("windowScene") fn scene_of(o: Obj) -> u64;
     @objc("addToRunLoop:forMode:") fn join(o: Obj, loops: Obj, mode: Obj);
     @objc("mainRunLoop") fn main_loop(class: Obj) -> Obj;
     @objc("setPaused:") fn set_paused(o: Obj, on: bool);
@@ -179,7 +250,7 @@ pub extern service Kit {
     @objc("selectionChanged") fn tick(o: Obj);
     @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj;
     @objc("setObject:forKey:") fn save(o: Obj, value: Obj, key: Obj);
-    @objc("stringForKey:") fn load(o: Obj, key: Obj) -> Obj;
+    @objc("stringForKey:") fn load(o: Obj, key: Obj) -> u64;
 }
 
 /// A text for Objective-C. It lives until the end of the event.

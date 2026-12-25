@@ -1,0 +1,76 @@
+/// Work that may take long on the iPhone: the internet, and pictures from there. Each piece has its own thread, and the result
+/// comes back to the main thread as news. `Job` is the same as on Android.
+namespace bone
+
+priv const UTF8: u64 = 4
+
+pub fn begin_work(root: u64, token: u32, slot: u64, serial: u64, texts: Vec<str>) needs { Kit, std.Unsafe } {
+    let list: Vec<Obj> = []
+    for s in texts { list.push(words(s)) }
+    let held = Kit.hold(Kit.array(Kit.class(c"NSArray"), list, list.len()))
+    let at = Kit.memory(7, 8)
+    std.ffi.MutPtr.from_raw<Job>(at).write(Job { token: token.to_u64(), slot, serial, words: held.raw, count: list.len(), status: 0, result: 0 })
+    Kit.detach(Kit.class(c"NSThread"), Kit.sel(c"boneWork:"), Obj { raw: root }, Kit.big_number(Kit.class(c"NSNumber"), at))
+}
+
+pub fn end_work(at: u64) needs { Kit, std.Unsafe } {
+    let j = job_at(at)
+    Kit.release(Obj { raw: j.words })
+    if j.result != 0 { Kit.release(Obj { raw: j.result }) }
+    Kit.give_back(at)
+}
+
+/// On the thread of the job. `note` holds its address.
+pub fn do_work(root: u64, note: u64) needs { Kit, std.Unsafe } {
+    let pool = Kit.pool()
+    let at = Kit.big_number_of(Obj { raw: note })
+    let j = job_at(at)
+    let list = Obj { raw: j.words }
+    let url = Obj { raw: Kit.url(Kit.class(c"NSURL"), Kit.item(list, 0)) }
+    if url.raw != 0 {
+        let ask = Kit.request(Kit.class(c"NSMutableURLRequest"), url)
+        if j.count > 2 { Kit.set_method(ask, Kit.item(list, 2)) }
+        let i: u64 = 3
+        if j.count > 4 && (Kit.utf8(Kit.item(list, 3)) ?? "") == "body" {
+            Kit.set_body(ask, Obj { raw: Kit.data_of(Kit.item(list, 4), UTF8) })
+            i = 5
+        }
+        // Past the word "headers".
+        i += 1
+        while i + 1 < j.count {
+            Kit.set_header(ask, Kit.item(list, i + 1), Kit.item(list, i))
+            i += 2
+        }
+        let answer: u64 = 0
+        let data = Obj { raw: Kit.fetch_now(Kit.class(c"NSURLConnection"), ask, mut answer, 0) }
+        if data.raw != 0 && answer != 0 {
+            j.status = Kit.status(Obj { raw: answer }).to_u64()
+            let picture = if j.token == 0 { Kit.image_of(Kit.class(c"UIImage"), data) } else { 0 }
+            j.result = if picture != 0 { Kit.hold(Obj { raw: picture }).raw } else if j.token == 0 { 0 } else { Obj { raw: Kit.text_of(Kit.alloc(Kit.class(c"NSString")), data, UTF8) }.raw }
+        }
+    }
+    std.ffi.MutPtr.from_raw<Job>(at).write(j)
+    Kit.on_main(Obj { raw: root }, Kit.sel(c"boneDone:"), Obj { raw: note }, false)
+    Kit.end_pool(pool)
+}
+
+/// What UIKit calls when an answer is chosen: a block of Objective-C, written by hand. After the five words that every block has
+/// come the page and the answer. It is marked as one that lives forever, so nobody copies or frees it.
+pub fn answer_block(root: u64, call: u64, token: u32, pick: u64) -> u64 needs { Kit, std.Unsafe } {
+    let b = Kit.memory(8, 8)
+    let word = [Kit.symbol(-2, c"_NSConcreteGlobalBlock"), 1u64 << 28, call, b + 48, root, pick << 32 | token.to_u64(), 0, 48]
+    for i in 0u64..8u64 { std.ffi.MutPtr.from_raw<u64>(b + i * 8).write(word[i]) }
+    b
+}
+
+pub fn answered(block: u64) needs { Kit, std.Unsafe } {
+    let root = std.ffi.MutPtr.from_raw<u64>(block + 32).read()
+    let what = std.ffi.MutPtr.from_raw<u64>(block + 40).read()
+    Kit.on_main(Obj { raw: root }, Kit.sel(c"bonePick:"), Kit.big_number(Kit.class(c"NSNumber"), what), false)
+}
+
+/// The keyboard tells when it moves.
+pub fn listen_keys(root: u64) needs { Kit } {
+    let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+    Kit.listen(from, Obj { raw: root }, Kit.sel(c"boneKeys:"), words("UIKeyboardWillChangeFrameNotification"), 0)
+}

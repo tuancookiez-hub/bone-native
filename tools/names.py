@@ -17,6 +17,8 @@ def names(folder):
     found += re.findall(r'^\s*fn .*= "([^"]+)";', text, re.M)
     found += re.findall(r'@c_symbol\("([^"]+)"\)', text)
     found += re.findall(r'@export\("([^"]+)"\)', text)
+    if "@indirect" in text:
+        found.append("@indirect")
     return sorted(set(found))
 
 
@@ -27,9 +29,11 @@ def ffi(folder):
 
 write("bone/package.blood", 
     'Package {\n    name: "bone"\n    version: "0.1.0"\n' + ffi("bone") + "}\n")
-write("workspace.blood", f'Workspace {{ members: ["bone", "entry", "{app}"] }}\n')
-write("entry/package.blood", 
-    'Package {\n    name: "entry"\n    version: "0.1.0"\n    deps: [\n'
-    '        Dep { name: "bone", source: .Path { path: "../bone" }, allow_ffi: true }\n'
-    '        Dep { name: "app", source: .Path { path: "../' + app + '" }, allow_ffi: true, caps: [.Fs] }\n    ]\n' + ffi("entry") + "}\n")
-print(len(names("bone")), "names for bone,", len(names("entry")), "for entry")
+write("workspace.blood", f'Workspace {{ members: ["bone", "entry", "droid", "{app}"] }}\n')
+# One front door for each phone.
+for door in ("entry", "droid"):
+    write(f"{door}/package.blood",
+        'Package {\n    name: "' + door + '"\n    version: "0.1.0"\n    deps: [\n'
+        '        Dep { name: "bone", source: .Path { path: "../bone" }, allow_ffi: true }\n'
+        '        Dep { name: "app", source: .Path { path: "../' + app + '" }, allow_ffi: true, caps: [.Fs] }\n    ]\n' + ffi(door) + "}\n")
+print(len(names("bone")), "names for bone")

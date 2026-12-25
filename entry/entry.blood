@@ -16,6 +16,15 @@ extern service Calls {
     @c_symbol("bone_frame") fn frame() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_scroll") fn scroll() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_drag") fn drag() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_type") fn on_type() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_enter") fn on_enter() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_leave") fn on_leave() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_submit") fn on_submit() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick") fn on_pick() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_done") fn on_done() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_keys") fn on_keys() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_work") fn work() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_answer") fn answer() -> std.ffi.CFn<fn(u64, u64) -> ()>;
     @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
 }
 
@@ -26,7 +35,9 @@ struct Maker { sound: app.Sound }
 /// UIKit may call back while the app is still busy with the last call. Those are dropped: nothing is lost, because every one of
 /// them only says that something can be read.
 fn tell(this: u64, what: u32, a: u64, b: u64) needs { bone.Kit, std.Unsafe } {
-    let box = bone.owner(this)
+    let page = bone.page_of(this)
+    if page == 0 { return }
+    let box = bone.owner(page)
     let .Some(it) = std.hot.try_box_take<App>(box) else { return }
     it.host.event(what, a, b, app.draw, app.on)
     std.hot.box_put<App>(box, move it)
@@ -37,10 +48,11 @@ pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
     provide { bone.Kit, Calls, std.Unsafe } {
         let root = bone.new_root()
         let shared = bone.Kit.memory(1, bone.SHARED_BYTES)
-        bone.share_sound(shared, std.hot.box_new<Maker>(Maker { sound: app.Sound.new() }))
-        let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw())
+        bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
+        let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw())
         bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
         bone.open_window(scene, root)
+        bone.listen_keys(root)
     }
 }
 
@@ -80,6 +92,34 @@ pub fn on_scroll(this: u64, cmd: u64, view: u64) { provide { bone.Kit, std.Unsaf
 @c_fn("bone_drag")
 pub fn on_drag(this: u64, cmd: u64, view: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_DRAG, view, 0) } }
 
+@c_fn("bone_type")
+pub fn hear_type(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_TYPE, a, 0) } }
+
+@c_fn("bone_enter")
+pub fn hear_enter(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_ENTER, a, 0) } }
+
+@c_fn("bone_leave")
+pub fn hear_leave(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_LEAVE, a, 0) } }
+
+@c_fn("bone_submit")
+pub fn hear_submit(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_SUBMIT, a, 0) } }
+
+@c_fn("bone_pick")
+pub fn hear_pick(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_PICK, a, 0) } }
+
+@c_fn("bone_done")
+pub fn hear_done(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_DONE, a, 0) } }
+
+@c_fn("bone_keys")
+pub fn hear_keys(this: u64, cmd: u64, a: u64) { provide { bone.Kit, std.Unsafe } { tell(this, bone.AT_KEYS, a, 0) } }
+
+/// On a thread of its own: it must not touch the app.
+@c_fn("bone_work")
+pub fn on_work(this: u64, cmd: u64, note: u64) { provide { bone.Kit, std.Unsafe } { bone.do_work(this, note) } }
+
+@c_fn("bone_answer")
+pub fn on_answer(block: u64, action: u64) { provide { bone.Kit, std.Unsafe } { bone.answered(block) } }
+
 /// The audio thread. It never waits: it takes no lock that the screen could hold and asks for no memory.
 @c_fn("bone_sound")
 pub fn on_sound(shared: u64, flags: u64, time: u64, bus: u32, frames: u32, buffers: u64) -> i32 {
@@ -100,18 +140,30 @@ pub fn on_sound(shared: u64, flags: u64, time: u64, bus: u32, frames: u32, buffe
 pub fn run(argc: i32, argv: u64) -> i32 {
     provide { bone.Kit, Calls } {
         bone.begin(argc, argv, bone.Method { name: c"scene:willConnectToSession:options:", call: Calls.scene().raw(), types: c"v@:@@@" }, [
-            bone.Method { name: c"layoutSubviews", call: Calls.layout().raw(), types: c"v@:" }
-            bone.Method { name: c"traitCollectionDidChange:", call: Calls.look().raw(), types: c"v@:@" }
             bone.Method { name: c"touchesBegan:withEvent:", call: Calls.touch().raw(), types: c"v@:@@" }
             bone.Method { name: c"touchesMoved:withEvent:", call: Calls.moved().raw(), types: c"v@:@@" }
             bone.Method { name: c"touchesEnded:withEvent:", call: Calls.lift().raw(), types: c"v@:@@" }
             bone.Method { name: c"touchesCancelled:withEvent:", call: Calls.cancel().raw(), types: c"v@:@@" }
+        ], [
+            bone.Method { name: c"layoutSubviews", call: Calls.layout().raw(), types: c"v@:" }
+            bone.Method { name: c"traitCollectionDidChange:", call: Calls.look().raw(), types: c"v@:@" }
             bone.Method { name: c"boneSlide:", call: Calls.slide().raw(), types: c"v@:@" }
             bone.Method { name: c"boneFlip:", call: Calls.flip().raw(), types: c"v@:@" }
             bone.Method { name: c"boneTimer:", call: Calls.timer().raw(), types: c"v@:@" }
             bone.Method { name: c"boneFrame:", call: Calls.frame().raw(), types: c"v@:@" }
             bone.Method { name: c"scrollViewDidScroll:", call: Calls.scroll().raw(), types: c"v@:@" }
             bone.Method { name: c"scrollViewWillBeginDragging:", call: Calls.drag().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneType:", call: Calls.on_type().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneEnter:", call: Calls.on_enter().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneLeave:", call: Calls.on_leave().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneSubmit:", call: Calls.on_submit().raw(), types: c"v@:@" }
+            bone.Method { name: c"bonePick:", call: Calls.on_pick().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneDone:", call: Calls.on_done().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneKeys:", call: Calls.on_keys().raw(), types: c"v@:@" }
+            bone.Method { name: c"textViewDidChange:", call: Calls.on_type().raw(), types: c"v@:@" }
+            bone.Method { name: c"textViewDidBeginEditing:", call: Calls.on_enter().raw(), types: c"v@:@" }
+            bone.Method { name: c"textViewDidEndEditing:", call: Calls.on_leave().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneWork:", call: Calls.work().raw(), types: c"v@:@" }
         ])
     }
 }

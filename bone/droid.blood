@@ -1,0 +1,789 @@
+/// The Android side: the twin of `host.blood`. It keeps one real Android view for each node and tells the app what the person does.
+/// All functions run on the main thread.
+namespace bone
+
+/// The Android view of one slot. `note` is its address for the ruler: the view, and the app's memory.
+@derive(Copy)
+priv struct Part {
+    obj: u64 = 0
+    note: u64 = 0
+    view: u32 = 0
+    frame: Frame = Frame {}
+    changed: bool = false
+    hears: bool = false
+    /// The picture it waits for, and what it was last told.
+    serial: u64 = 0
+    told: u64 = 0
+}
+
+pub struct DroidHost<S, Msg> {
+    app: Runtime<S, Msg>
+    d: Droid
+    parts: Vec<Part> = []
+    nodes: Vec<u32> = []
+    layout: Layout = Layout {}
+    replies: Wire = Wire {}
+    env: Env = Env {}
+    started: bool = false
+    last: f64 = 0.0
+    waiting: bool = false
+    sound: Sounder = Sounder {}
+    serial: u64 = 0
+}
+
+/// News that only Android has.
+pub const AT_LAID: u32 = 20
+pub const AT_TYPE: u32 = 23
+pub const AT_SUBMIT: u32 = 24
+pub const AT_FOCUS: u32 = 25
+pub const AT_PICK: u32 = 26
+pub const AT_PICK_ROW: u32 = 27
+pub const AT_BACK: u32 = 28
+
+priv fn px(v: f32, scale: f32) -> i32 { (v * scale).round().to_i32() }
+
+/// Lets Android measure texts and controls.
+pub layer DroidRuler: Ruler needs { Vm, std.Unsafe } {
+    fn size(piece: u64, room: f32) -> (f32, f32) {
+        if piece == 0 { return (0.0, 0.0) }
+        let o = std.ffi.MutPtr.from_raw<u64>(piece).read()
+        let at = std.ffi.MutPtr.from_raw<u64>(piece + 8).read()
+        let d = Droid { env: std.ffi.MutPtr.from_raw<u64>(at).read(), at }
+        let scale = std.f32.from_bits(d.get(D_SCALE).to_u32())
+        // At most this wide, or as wide as it likes.
+        let wide: u64 = if room >= 20000.0 { 0 } else { 0x8000_0000 | (room * scale).round().to_u64() }
+        d.run(o, MEASURE, [wide, 0])
+        // The layout adds the padding itself.
+        let wide_now = d.int(o, MEASURED_W, [0]) - d.int(o, PAD_L, [0]) - d.int(o, PAD_R, [0])
+        let high_now = d.int(o, MEASURED_H, [0]) - d.int(o, PAD_T, [0]) - d.int(o, PAD_B, [0])
+        (std.num.min(wide_now.to_f32() / scale, room), high_now.to_f32() / scale)
+    }
+}
+
+pub fn DroidHost.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, d: Droid, shared: u64, call: u64) -> DroidHost<S, Msg> {
+    DroidHost<S, Msg> { app: Runtime.new<S, Msg>(move state), d, sound: Sounder { shared, call } }
+}
+
+/// Builds the empty page and asks Android for news about its size.
+pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
+    let me = d.get(D_ACTIVITY)
+    let window = d.obj(me, WINDOW, [0])
+    // A native activity expects to paint everything itself. bone wants ordinary views.
+    d.run(window, TAKE_SURFACE, [0])
+    d.run(window, TAKE_INPUT, [0])
+    d.run(window, WINDOW_FORMAT, [ji(-3)])
+    d.run(window, BAR_COLOR, [0])
+    d.run(window, NAV_COLOR, [0])
+    let metrics = d.obj(d.obj(me, CONTEXT_RES, [0]), RES_METRICS, [0])
+    d.set(D_SCALE, jf(d.float_field(metrics, c"android/util/DisplayMetrics", c"density")))
+    d.set(D_HANDLER, d.hold(d.make(NEW_HANDLER, [d.still(MAIN_LOOPER, [0])])))
+    let root = d.hold(d.make(NEW_BOX, [me]))
+    d.set(D_ROOT, root)
+    d.run(root, SYSTEM_UI, [ji(0x700)])
+    d.run(root, ON_LAYOUT, [d.listener(c"android/view/View$$OnLayoutChangeListener", AT_LAID, 0)])
+    d.run(me, SET_CONTENT, [root])
+}
+
+/// Takes the phone's back gesture only while a screen can go back. Otherwise it leaves the app, as everywhere.
+priv fn Droid.hear_back(d: Droid, on: bool) needs { Vm, std.Unsafe } {
+    let calls = d.obj(d.get(D_ACTIVITY), BACK_CALLS, [0])
+    let old = d.get(D_BACK)
+    if on && old == 0 {
+        let call = d.hold(d.listener(c"android/window/OnBackInvokedCallback", AT_BACK, 0))
+        d.set(D_BACK, call)
+        d.run(calls, ON_BACK, [0, call])
+    }
+    if !on && old != 0 {
+        d.run(calls, OFF_BACK, [old])
+        d.let_go(old)
+        d.set(D_BACK, 0)
+    }
+}
+
+/// Calls back after `ms`.
+priv fn Droid.later(d: Droid, kind: u32, what: u64, ms: i64) needs { Vm, std.Unsafe } {
+    let _ = d.yes(d.get(D_HANDLER), POST_LATER, [d.listener(c"java/lang/Runnable", kind, what), ms.to_u64()])
+}
+
+/// Something happened. `args` are what Android sent along. The answer is what Android expects back.
+pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: DroidHost<S, Msg>, what: u32, about: u64, args: u64, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Audio, Ruler, Vm, std.Unsafe } {
+    let d = h.d
+    let slot = (about & 0xFFFF_FFFF).to_u32()
+    let w = Wire {}
+    if what == AT_LAID {
+        // Views must not change while Android lays them out, so this waits for the next turn.
+        d.later(AT_LAYOUT, 0, 0)
+        return
+    }
+    if what == AT_LAYOUT {
+        let env = h.read_env()
+        if env.width <= 0.0 || h.started && env == h.env { return }
+        h.env = env
+        // Dark icons on a light page.
+        d.run(d.get(D_ROOT), SYSTEM_UI, [ji(if env.dark { 0x700 } else { 0x2710 })])
+        w.word(if h.started { EV_ENV } else { EV_START })
+        env.write(mut w)
+        h.started = true
+    } else if !h.started {
+        return
+    } else if what == AT_TOUCH {
+        h.touch(mut w, slot, d.item(args, 1))
+    } else if what == AT_SLIDE {
+        // Only the person's own moves count.
+        if !d.yes(d.item(args, 2), TRUTH, [0]) { return }
+        h.changed(mut w, slot, d.int(d.item(args, 1), NUMBER, [0]).to_f32() / 10000.0)
+    } else if what == AT_FLIP {
+        h.changed(mut w, slot, if d.yes(d.item(args, 0), IS_ON, [0]) { 1.0 } else { 0.0 })
+    } else if what == AT_TIMER {
+        if slot == QUIET {
+            h.sound.rest_droid()
+            return
+        }
+        w.word(EV_TIMER)
+        w.word(slot)
+    } else if what == AT_FRAME {
+        h.waiting = false
+        let now = d.still_long(UPTIME, [0]).to_f64()
+        let ms = if h.last > 0.0 { now - h.last } else { 16.0 }
+        h.last = now
+        w.word(EV_FRAME)
+        w.num(ms.to_f32())
+    } else if what == AT_SCROLL {
+        let o = d.item(args, 0)
+        let k = h.env.scale
+        w.word(EV_NATIVE)
+        w.word(E_SCROLL)
+        w.word(slot)
+        numbers(mut w, [
+            (d.int(o, SCROLL_X, [0]).to_f32() / k).to_f64(), (d.int(o, SCROLL_Y, [0]).to_f32() / k).to_f64()
+            (d.int(o, WIDTH, [0]).to_f32() / k).to_f64(), (d.int(o, HEIGHT, [0]).to_f32() / k).to_f64()
+            (d.int(d.obj(o, CHILD_AT, [0]), HEIGHT, [0]).to_f32() / k).to_f64()
+        ])
+    } else if what == AT_TYPE {
+        w.word(EV_NATIVE)
+        w.word(E_CHANGE)
+        w.word(slot)
+        w.word(2)
+        w.word(1)
+        w.num(0.0)
+        w.word(2)
+        w.str(d.str(d.item(args, 0)))
+    } else if what == AT_SUBMIT || what == AT_FOCUS {
+        w.word(EV_NATIVE)
+        w.word(if what == AT_SUBMIT { E_SUBMIT_EDITING } else if d.yes(d.item(args, 1), TRUTH, [0]) { E_FOCUS } else { E_BLUR })
+        w.word(slot)
+        w.word(0)
+    } else if what == AT_PICK || what == AT_PICK_ROW {
+        w.word(EV_REPLY)
+        w.word(slot)
+        w.word(1)
+        w.word(if what == AT_PICK { (about >> 32).to_u32() } else { d.int(d.item(args, 1), NUMBER, [0]).to_u32() })
+        w.str("")
+    } else if what == AT_BACK {
+        w.word(EV_BACK)
+    } else if what == AT_DONE {
+        let j = job_at(about)
+        if j.token == 0 {
+            let at = j.slot
+            if at < h.parts.len() && h.parts[at].serial == j.serial { d.run(h.parts[at].obj, SET_BITMAP, [j.result]) }
+            d.end_job(about)
+            return
+        }
+        w.word(EV_REPLY)
+        w.word(j.token.to_u32())
+        w.word(if j.status > 0 { 1 } else { 0 })
+        w.word(j.status.to_u32())
+        w.str(d.str(j.result))
+        d.end_job(about)
+    }
+    h.send(move w, draw, on)
+    if what == AT_FRAME && !h.waiting { h.last = 0.0 }
+}
+
+priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: DroidHost<S, Msg>, move news: Wire, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Audio, Ruler, Vm, std.Unsafe } {
+    let w = move news
+    let turns: u32 = 0
+    while !w.words.is_empty() && turns < 8 {
+        turns += 1
+        let now = h.d.still_long(CLOCK, [0])
+        let bytes = std.bytes.Bytes.with_capacity(w.words.len() * 4 + 12)
+        bytes.push_u32_le((now & 0xFFFF_FFFF).to_u32())
+        bytes.push_u32_le((now >> 32).to_u32())
+        bytes.push_u32_le(0u32)
+        for word in w.words { bytes.push_u32_le(word) }
+        h.app.step(bytes.view_of(), draw, on)
+        h.replies.words.clear()
+        h.apply()
+        w = std.mem.replace(mut h.replies, Wire {})
+    }
+}
+
+priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.Unsafe } {
+    let d = h.d
+    let root = d.get(D_ROOT)
+    let scale = std.f32.from_bits(d.get(D_SCALE).to_u32())
+    let config = d.obj(d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0]), RES_CONFIG, [0])
+    let safe = d.obj(root, INSETS, [0])
+    let low = d.int(safe, STABLE_B, [0])
+    let bottom = d.int(safe, INSET_B, [0])
+    Env {
+        platform: .Android
+        width: d.int(root, WIDTH, [0]).to_f32() / scale
+        height: d.int(root, HEIGHT, [0]).to_f32() / scale
+        scale
+        font_scale: d.float_field(config, c"android/content/res/Configuration", c"fontScale")
+        dark: d.int_field(config, c"android/content/res/Configuration", c"uiMode") & 48 == 32
+        top: d.int(safe, INSET_T, [0]).to_f32() / scale
+        right: d.int(safe, INSET_R, [0]).to_f32() / scale
+        bottom: std.num.min(low, bottom).to_f32() / scale
+        keyboard: std.num.max(bottom - low, 0).to_f32() / scale
+        left: d.int(safe, INSET_L, [0]).to_f32() / scale
+    }
+}
+
+priv fn DroidHost.touch<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let act = d.int(e, ACTION, [0])
+    let lift = act == 1 || act == 6
+    let all = d.int(e, FINGERS, [0])
+    let finger = d.int(e, FINGER, [ji(d.int(e, ACTION_INDEX, [0]))])
+    let down = if act == 3 { 0 } else if lift { all - 1 } else { all }
+    w.word(EV_NATIVE)
+    w.word(if act == 0 || act == 5 { E_TOUCH_START } else if act == 2 { E_TOUCH_MOVE } else if lift { E_TOUCH_END } else { E_TOUCH_CANCEL })
+    w.word(slot)
+    numbers(mut w, [down.to_f64(), finger.to_f64(), (d.float(e, RAW_X, [0]) / h.env.scale).to_f64(), (d.float(e, RAW_Y, [0]) / h.env.scale).to_f64()])
+}
+
+priv fn DroidHost.changed<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, slot: u32, value: f32) {
+    w.word(EV_NATIVE)
+    w.word(E_CHANGE)
+    w.word(slot)
+    w.word(2)
+    w.word(0)
+    w.word(1)
+    w.num(value)
+}
+
+priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: DroidHost<S, Msg>) needs { Audio, Ruler, Vm, std.Unsafe } {
+    let w = std.mem.take(mut h.app.out.words)
+    if w.is_empty() { return }
+    h.nodes.clear()
+    for i in 0..h.app.view.tree.nodes.len() {
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        while h.nodes.len() <= slot { h.nodes.push(NONE) }
+        h.nodes[slot] = i.to_u32()
+    }
+    while h.parts.len() < h.nodes.len() { h.parts.push(Part {}) }
+    let c = Cut {}
+    let drawn = false
+    let frames = false
+    while c.at < w.len() {
+        let op = c.next(w) & 255
+        if op == OP_CREATE {
+            let slot = c.next(w).to_u64()
+            h.make(slot, c.next(w))
+            c.skip_props(w)
+            h.adopt(mut c, w, slot)
+        } else if op == OP_PROPS || op == OP_CHILDREN || op == OP_BOTH {
+            let slot = c.next(w).to_u64()
+            h.parts[slot].changed = true
+            if op != OP_CHILDREN { c.skip_props(w) }
+            if op != OP_PROPS { h.adopt(mut c, w, slot) }
+        } else if op == OP_ROOT {
+            let slot = c.next(w).to_u64()
+            if !drawn { h.dress_all() }
+            drawn = true
+            h.put(h.d.get(D_ROOT), h.parts[slot].obj, 0)
+        } else if op == OP_DROP {
+            h.drop(c.next(w).to_u64())
+        } else if op == OP_COMMAND {
+            let slot = c.next(w).to_u64()
+            let name = c.next(w)
+            let args = c.str(w)
+            h.command(slot, name, args)
+        } else if op == OP_TIMER {
+            let token = c.next(w)
+            h.d.later(AT_TIMER, token.to_u64(), std.f32.from_bits(c.next(w)).to_i64())
+        } else if op == OP_FRAME {
+            frames = true
+        } else if op == OP_CALL {
+            let token = c.next(w)
+            let module = c.str(w)
+            let method = c.str(w)
+            let args = c.str(w)
+            h.call(token, module, method, args)
+        } else if op == OP_NAMES || op == OP_LISTEN {
+            let _ = c.next(w)
+            let _ = c.str(w)
+        } else if op == OP_ANIMATE {
+            c.at += 2
+        } else if op == OP_BACK {
+            h.d.hear_back(c.next(w) == 1)
+        } else if op == OP_CLEAR_TIMER || op == OP_CANCEL {
+            c.at += 1
+        } else if op == OP_MEASURE {
+            h.measure(c.next(w))
+        } else {
+            break
+        }
+    }
+    if frames && !h.waiting {
+        h.waiting = true
+        h.d.run(h.d.still(CHOREO, [0]), NEXT_FRAME, [h.d.listener(c"android/view/Choreographer$$FrameCallback", AT_FRAME, 0)])
+    }
+}
+
+priv fn DroidHost.measure<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32) needs { Vm, std.Unsafe } {
+    let i = h.nodes[slot.to_u64()]
+    if i == NONE { return }
+    let o = h.parts[slot.to_u64()].obj
+    let f = h.layout.frames[i.to_u64()]
+    let spot = h.d.ints([0, 0])
+    h.d.run(o, ON_SCREEN, [spot])
+    let (x, y) = h.d.two(spot)
+    h.replies.word(EV_RECT)
+    h.replies.word(slot)
+    h.replies.num(x.to_f32() / h.env.scale)
+    h.replies.num(y.to_f32() / h.env.scale)
+    h.replies.num(f.w)
+    h.replies.num(f.h)
+}
+
+priv fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+    if view == V_RAW_TEXT || view == V_SPAN {
+        h.parts[slot] = Part { view }
+        return
+    }
+    let d = h.d
+    let me = d.get(D_ACTIVITY)
+    let o = d.hold(d.make(match view {
+        V_TEXT => NEW_TEXT
+        V_SCROLL => NEW_SCROLL
+        V_HSCROLL_ANDROID => NEW_STRIP
+        V_SLIDER => NEW_SEEK
+        V_SWITCH_ANDROID => NEW_SWITCH
+        V_SPINNER_ANDROID => NEW_SPINNER
+        V_INPUT_ANDROID => NEW_FIELD
+        V_IMAGE => NEW_IMAGE
+        _ => NEW_BOX
+    }, [me]))
+    if view == V_TEXT { d.run(o, TEXT_PADDING, [0]) }
+    if view == V_SLIDER {
+        d.run(o, SEEK_MAX, [ji(10000)])
+        d.run(o, ON_SEEK, [d.listener(c"android/widget/SeekBar$$OnSeekBarChangeListener", AT_SLIDE, slot)])
+    }
+    if view == V_SWITCH_ANDROID { d.run(o, ON_CLICK, [d.listener(c"android/view/View$$OnClickListener", AT_FLIP, slot)]) }
+    if view == V_SCROLL || view == V_HSCROLL_ANDROID { d.run(o, ON_SCROLL, [d.listener(c"android/view/View$$OnScrollChangeListener", AT_SCROLL, slot)]) }
+    if view == V_INPUT_ANDROID {
+        d.run(o, TEXT_PADDING, [0])
+        d.run(o, ON_TYPE, [d.listener(c"android/text/TextWatcher", AT_TYPE, slot)])
+        d.run(o, ON_SUBMIT, [d.listener(c"android/widget/TextView$$OnEditorActionListener", AT_SUBMIT, slot)])
+        d.run(o, ON_FOCUS, [d.listener(c"android/view/View$$OnFocusChangeListener", AT_FOCUS, slot)])
+    }
+    let note = Vm.room(2, 8)
+    std.ffi.MutPtr.from_raw<u64>(note).write(o)
+    std.ffi.MutPtr.from_raw<u64>(note + 8).write(d.at)
+    h.parts[slot] = Part { obj: o, note, view, changed: true }
+}
+
+/// Puts a view in its place among the others. One that is there already stays untouched: taking it away would end the touch of a
+/// finger that is on it.
+priv fn DroidHost.put<S, Msg>(h: DroidHost<S, Msg>, o: u64, child: u64, place: i32) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if o == 0 || child == 0 || d.same(d.obj(o, CHILD_AT, [ji(place)]), child) { return }
+    // Android refuses a view that still has another parent.
+    d.run(d.obj(child, PARENT, [0]), REMOVE, [child])
+    d.run(o, ADD_AT, [child, ji(std.num.min(place, d.int(o, COUNT, [0])))])
+}
+
+priv fn DroidHost.adopt<S, Msg>(mut h: DroidHost<S, Msg>, mut c: Cut, w: Vec<u32>, slot: u64) needs { Vm, std.Unsafe } {
+    let count = c.next(w)
+    let place: i32 = 0
+    for _ in 0..count {
+        let child = h.parts[c.next(w).to_u64()].obj
+        h.put(h.parts[slot].obj, child, place)
+        if child != 0 { place += 1 }
+    }
+}
+
+priv fn DroidHost.drop<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) needs { Vm, std.Unsafe } {
+    let p = h.parts[slot]
+    h.parts[slot] = Part {}
+    if p.obj == 0 { return }
+    h.d.run(h.d.obj(p.obj, PARENT, [0]), REMOVE, [p.obj])
+    h.d.let_go(p.obj)
+    Vm.give_back(p.note)
+}
+
+priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Ruler, Vm, std.Unsafe } {
+    let d = h.d
+    let k = h.env.scale
+    let n = h.app.view.tree.nodes.len()
+    h.layout.pieces.clear()
+    for i in 0..n {
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        h.layout.pieces.push(h.parts[slot].note)
+        if h.parts[slot].changed {
+            h.parts[slot].changed = false
+            if h.parts[slot].obj != 0 { h.dress(i, slot) }
+        }
+    }
+    h.layout.run(h.app.view.tree, h.env.width, h.env.height)
+    for i in 0..n {
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        let o = h.parts[slot].obj
+        let f = h.layout.frames[i]
+        if o == 0 || f == h.parts[slot].frame { continue }
+        h.parts[slot].frame = f
+        // From the top left corner, both edges rounded, so that neighbours still touch.
+        let x = px(f.x, k)
+        let y = px(f.y, k)
+        // Letters need all the room they asked for, or the last one moves to a new line.
+        let least = if is_measured(h.parts[slot].view) { (f.w * k - 0.01).ceil().to_i32() } else { 0 }
+        let place = d.make(NEW_PLACE, [ji(std.num.max(px(f.x + f.w, k) - x, least)), ji(px(f.y + f.h, k) - y), ji(51)])
+        d.run(place, SET_MARGINS, [ji(x), ji(y), 0, 0])
+        d.run(o, SET_PLACE, [place])
+        // The page inside a scroll view keeps its full height, with the space below the last row.
+        if i > 0 && h.app.view.tree.nodes[i - 1].view == V_SCROLL { d.run(o, SET_MIN_H, [ji(px(f.h, k))]) }
+    }
+}
+
+priv fn or(v: f32, other: f32) -> f32 { if v == UNSET { other } else { v } }
+
+priv fn argb(c: Color) -> u64 { c.argb.to_u64() }
+
+priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let k = h.env.scale
+    let o = h.parts[slot].obj
+    let s = h.app.view.tree.nodes[i].style
+    let view = h.parts[slot].view
+    let node = i.to_u32()
+    if view != V_SLIDER && view != V_SWITCH_ANDROID && view != V_SPINNER_ANDROID {
+        let border = or(s.border_width, 0.0)
+        if s.background.argb != 0 || s.gradient_to.argb != 0 || border > 0.0 || s.radius != UNSET {
+            let shape = d.make(NEW_SHAPE, [0])
+            if s.gradient_to.argb != 0 {
+                d.run(shape, SHAPE_ANGLE, [d.constant(c"android/graphics/drawable/GradientDrawable$$Orientation", direction(s.gradient_angle), c"Landroid/graphics/drawable/GradientDrawable$$Orientation;")])
+                d.run(shape, SHAPE_COLORS, [d.ints([s.background.argb.to_i32(), s.gradient_to.argb.to_i32()])])
+            } else {
+                d.run(shape, SHAPE_COLOR, [argb(s.background)])
+            }
+            d.run(shape, SHAPE_RADIUS, [jf(or(s.radius, 0.0) * k)])
+            if border > 0.0 { d.run(shape, SHAPE_STROKE, [ji(px(border, k)), argb(s.border_color)]) }
+            d.run(o, SET_BACK, [shape])
+        } else {
+            d.run(o, SET_BACK, [0])
+        }
+        let clips = view == V_SCROLL || view == V_HSCROLL_ANDROID || s.overflow is .Hidden
+        d.run(o, SET_CLIP, [jb(clips)])
+        if view != V_TEXT && view != V_INPUT_ANDROID && view != V_IMAGE { d.run(o, CLIP_CHILDREN, [jb(clips)]) }
+    }
+    d.run(o, SET_ALPHA, [jf(or(s.opacity, 1.0))])
+    d.run(o, SET_ROTATE, [jf(s.rotate)])
+    d.run(o, SET_SCALE_X, [jf(s.scale)])
+    d.run(o, SET_SCALE_Y, [jf(s.scale)])
+    d.run(o, SET_MOVE_X, [jf(s.move_x * k)])
+    d.run(o, SET_MOVE_Y, [jf(s.move_y * k)])
+    d.run(o, SET_ELEVATION, [jf(if s.shadow_color.argb != 0 { s.shadow_blur * k / 2.0 } else { 0.0 })])
+    if s.shadow_color.argb != 0 { d.run(o, SET_SHADOW, [argb(s.shadow_color)]) }
+    // A page keeps touches away from the page below it.
+    if h.app.view.tree.nodes[i].flags & F_SCREEN != 0 { d.run(o, SET_CLICKABLE, [1]) }
+    let name = h.app.view.tree.attr_str(node, K_ACCESSIBILITY_LABEL)
+    if name.len() > 0 { d.run(o, SET_LABEL, [d.words(name)]) }
+    if h.app.view.tree.nodes[i].flags & F_PRESS != 0 {
+        if !h.parts[slot].hears {
+            h.parts[slot].hears = true
+            d.run(o, ON_TOUCH, [d.listener(c"android/view/View$$OnTouchListener", AT_TOUCH, slot)])
+            d.run(o, SET_CLICKABLE, [1])
+        }
+        if name.len() == 0 { d.run(o, SET_LABEL, [d.words(h.app.view.tree.words_in(i))]) }
+    }
+    if view == V_TEXT { h.dress_text(o, i, s) }
+    if view == V_SLIDER {
+        let v = (h.app.view.tree.attr_num(node, K_VALUE) * 10000.0).round().to_i32()
+        if d.int(o, SEEK_GET, [0]) != v { d.run(o, SEEK_SET, [ji(v)]) }
+        let tint = h.app.view.tree.attr_bits(node, K_TINT_COLOR)
+        if tint != 0 {
+            let color = d.still(ONE_COLOR, [tint.to_u64()])
+            d.run(o, SEEK_TINT, [color])
+            d.run(o, SEEK_THUMB, [color])
+        }
+    }
+    if view == V_SWITCH_ANDROID {
+        let on = h.app.view.tree.attr_true(node, K_ON)
+        if d.yes(o, IS_ON, [0]) != on { d.run(o, SET_ON, [jb(on)]) }
+        let track = h.app.view.tree.attr_bits(node, K_TRACK_TINT_COLOR)
+        if track != 0 { d.run(o, SWITCH_TINT, [d.still(ONE_COLOR, [track.to_u64()])]) }
+        let thumb = h.app.view.tree.attr_bits(node, K_THUMB_TINT_COLOR)
+        if thumb != 0 { d.run(o, SWITCH_THUMB, [d.still(ONE_COLOR, [thumb.to_u64()])]) }
+    }
+    if view == V_SPINNER_ANDROID {
+        let tint = h.app.view.tree.attr_bits(node, K_COLOR)
+        if tint != 0 { d.run(o, SPIN_TINT, [d.still(ONE_COLOR, [tint.to_u64()])]) }
+    }
+    if view == V_SCROLL { d.run(o, BAR_V, [jb(!h.app.view.tree.attr_false(node, K_SHOWS_VERTICAL_SCROLL_INDICATOR))]) }
+    if view == V_HSCROLL_ANDROID { d.run(o, BAR_H, [jb(!h.app.view.tree.attr_false(node, K_SHOWS_HORIZONTAL_SCROLL_INDICATOR))]) }
+    if view == V_INPUT_ANDROID { h.dress_field(o, slot, i, s) }
+    if view == V_IMAGE { h.dress_image(o, slot, node) }
+}
+
+priv fn DroidHost.dress_field<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, i: u64, s: Style) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = h.app.view.tree
+    let node = i.to_u32()
+    let many = t.attr_true(node, K_MULTILINE)
+    let caps: i32 = match t.attr_bits(node, K_AUTO_CAPITALIZE) {
+        S_SENTENCES => 0x4000
+        S_WORDS => 0x2000
+        S_CHARACTERS => 0x1000
+        _ => 0
+    }
+    let kind: i32 = match t.attr_bits(node, K_KEYBOARD_TYPE) {
+        S_EMAIL_ADDRESS => 0x21
+        S_URL => 0x11
+        S_NUMBER_PAD => 2
+        S_DECIMAL_PAD => 0x2002
+        S_PHONE_PAD => 3
+        _ => 1 | caps | (if t.attr_true(node, K_AUTO_CORRECT) { 0x8000 } else { 0x80000 }) | (if many { 0x20000 } else { 0 })
+    }
+    if t.attr_true(node, K_SECURE_TEXT_ENTRY) { kind = if kind & 15 == 2 { 0x12 } else { 0x81 } }
+    let button: i32 = match t.attr_bits(node, K_RETURN_KEY_TYPE) {
+        S_DONE => 6
+        S_GO => 2
+        S_NEXT => 5
+        S_SEARCH => 3
+        S_SEND => 4
+        _ => 0
+    }
+    let fresh = h.parts[slot].told == 0
+    // A keyboard that is open would restart, so it is told only what is new.
+    let told = (1 + kind.to_u32().to_u64()) << 8 | button.to_u32().to_u64()
+    if told != h.parts[slot].told {
+        h.parts[slot].told = told
+        d.run(o, INPUT_KIND, [ji(kind)])
+        d.run(o, IME, [ji(button)])
+    }
+    d.run(o, HINT, [d.words(t.attr_str(node, K_PLACEHOLDER))])
+    d.run(o, HINT_COLOR, [t.attr_bits(node, K_PLACEHOLDER_TEXT_COLOR).to_u64()])
+    d.run(o, ENABLED, [jb(t.attr_true(node, K_EDITABLE))])
+    let k = h.env.scale
+    let (left, top, right, bottom) = s.insides()
+    d.run(o, PADDING, [ji(px(left, k)), ji(px(top, k)), ji(px(right, k)), ji(px(bottom, k))])
+    let look = if s.text_align is .Auto { 0x800003 } else if s.text_align is .Center { 1 } else if s.text_align is .Right { 5 } else { 3 }
+    h.dress_letters(o, s)
+    d.run(o, TEXT_ALIGN, [ji(look | (if many { 0x30 } else { 0x10 }))])
+    if fresh {
+        d.run(o, SET_TEXT, [d.words(t.attr_str(node, K_TEXT))])
+        if t.attr_true(node, K_AUTO_FOCUS) { let _ = d.yes(o, FOCUS, [0]) }
+    }
+}
+
+priv fn DroidHost.dress_image<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, node: u32) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = h.app.view.tree
+    let how = match t.attr_bits(node, K_RESIZE_MODE) {
+        S_CONTAIN => c"FIT_CENTER"
+        S_STRETCH => c"FIT_XY"
+        S_CENTER => c"CENTER"
+        _ => c"CENTER_CROP"
+    }
+    d.run(o, SCALE_TYPE, [d.constant(c"android/widget/ImageView$$ScaleType", how, c"Landroid/widget/ImageView$$ScaleType;")])
+    let source = t.attr_str(node, K_SOURCE)
+    let told = std.hash.fnv1a(source)
+    if told == h.parts[slot].told { return }
+    h.parts[slot].told = told
+    h.serial += 1
+    h.parts[slot].serial = h.serial
+    if source.starts_with("[") {
+        let texts = list_words(source)
+        if texts.len() == 2 { d.begin_job(0, slot, h.serial, [texts[1].clone()]) }
+    } else {
+        let file = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(source)])
+        if file != 0 { d.run(o, SET_BITMAP, [d.still(DECODE, [file])]) }
+    }
+}
+
+/// Left, top, right and bottom, inside the border.
+pub fn Style.insides(s: Style) -> (f32, f32, f32, f32) {
+    let edge = or(s.border_width, 0.0)
+    let x = or(s.padding_x, or(s.padding, 0.0))
+    let y = or(s.padding_y, or(s.padding, 0.0))
+    (or(s.padding_left, x) + edge, or(s.padding_top, y) + edge, or(s.padding_right, x) + edge, or(s.padding_bottom, y) + edge)
+}
+
+/// Android knows eight directions.
+priv fn direction(angle: f32) -> std.ffi.CStr {
+    let eighth = ((angle / 45.0).round().to_i32() % 8 + 8) % 8
+    match eighth {
+        0 => c"BOTTOM_TOP"
+        1 => c"BL_TR"
+        2 => c"LEFT_RIGHT"
+        3 => c"TL_BR"
+        4 => c"TOP_BOTTOM"
+        5 => c"TR_BL"
+        6 => c"RIGHT_LEFT"
+        _ => c"BR_TL"
+    }
+}
+
+priv fn DroidHost.dress_letters<S, Msg>(h: DroidHost<S, Msg>, o: u64, s: Style) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let weight: i32 = match s.weight {
+        .Light => 300
+        .Medium => 500
+        .Semibold => 600
+        .Bold => 700
+        .Heavy => 800
+        .Black => 900
+        _ => 400
+    }
+    let family = match s.font {
+        .Serif => "serif"
+        .Mono => "monospace"
+        .Condensed => "sans-serif-condensed"
+        _ => "sans-serif"
+    }
+    let face = d.still(FACE, [d.words(family), 0])
+    d.run(o, TEXT_FACE, [d.still(FACE_WEIGHT, [face, ji(weight), jb(s.italic)])])
+    d.run(o, TEXT_FEATURES, [if s.tabular { d.words("tnum") } else { 0 }])
+    d.run(o, TEXT_SIZE, [ji(1), jf(or(s.font_size, 14.0))])
+    d.run(o, TEXT_COLOR, [argb(s.color)])
+}
+
+priv fn DroidHost.dress_text<S, Msg>(h: DroidHost<S, Msg>, o: u64, i: u64, s: Style) needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.dress_letters(o, s)
+    let align: i32 = match s.text_align {
+        .Center => 1
+        .Right => 5
+        .Left => 3
+        .Auto => 0x800003
+    }
+    d.run(o, TEXT_ALIGN, [ji(align | 0x30)])
+    let lines = h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i32()
+    d.run(o, TEXT_LINES, [ji(if lines > 0 { lines } else { 0x7FFF_FFFF })])
+    d.run(o, SET_TEXT, [d.words(h.app.view.tree.words_in(i))])
+}
+
+priv fn DroidHost.command<S, Msg>(h: DroidHost<S, Msg>, slot: u64, name: u32, args: str) needs { Vm, std.Unsafe } {
+    let o = h.parts[slot].obj
+    let n = list_numbers(args)
+    if name == C_SCROLL_TO && n.len() == 3 {
+        h.d.run(o, if n[2] == 1.0 { GLIDE_TO } else { SCROLL_TO }, [ji(px(n[0].to_f32(), h.env.scale)), ji(px(n[1].to_f32(), h.env.scale))])
+    }
+    if name == C_SET_NATIVE_VALUE && n.len() == 1 { h.d.run(o, SET_ON, [jb(n[0] == 1.0)]) }
+    let keys = h.d.obj(h.d.get(D_ACTIVITY), SERVICE, [h.d.words("input_method")])
+    if name == C_FOCUS {
+        let _ = h.d.yes(o, FOCUS, [0])
+        let _ = h.d.yes(keys, KEYS_SHOW, [o, 0])
+    }
+    if name == C_BLUR {
+        h.d.run(o, BLUR, [0])
+        let _ = h.d.yes(keys, KEYS_HIDE, [h.d.obj(o, TOKEN, [0]), 0])
+    }
+    if name == C_SET_TEXT_AND_SELECTION {
+        let texts = list_words(args)
+        if texts.len() == 1 {
+            h.d.run(o, SET_TEXT, [h.d.words(texts[0])])
+            let long: i32 = 0
+            for c: u32 in texts[0].chars() { long += if c >= 0x10000 { 2 } else { 1 } }
+            h.d.run(o, SELECT, [ji(long)])
+        }
+    }
+}
+
+priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) needs { Audio, Vm, std.Unsafe } {
+    let d = h.d
+    let answer = ""
+    let ok = true
+    if module == "haptics" {
+        let _ = d.yes(d.get(D_ROOT), HAPTIC, [ji(1)])
+    } else if module == "sound" {
+        ok = h.sound.call_droid(method, list_numbers(args))
+        if method == "pause" { d.later(AT_TIMER, QUIET.to_u64(), 500) }
+    } else if module == "statusbar" {
+        // The icons are light on a dark page: the app says so, or the phone's theme does.
+        let dark = args == "[\"light\"]" || args != "[\"dark\"]" && h.env.dark
+        d.run(d.get(D_ROOT), SYSTEM_UI, [ji(if dark { 0x700 } else { 0x2710 })])
+    } else if module == "http" {
+        d.begin_job(token, 0, 0, list_words(args))
+        return
+    } else if module == "alert" {
+        h.ask(token, list_words(args))
+        return
+    } else if module == "linking" || module == "share" || module == "clipboard" || module == "console" {
+        let texts = list_words(args)
+        ok = texts.len() == 1
+        if ok { d.pass_on(module, texts[0]) }
+    } else if module == "storage" {
+        let texts = list_words(args)
+        let store = d.obj(d.get(D_ACTIVITY), PREFS, [d.words("bone"), 0])
+        if method == "set" && texts.len() == 2 {
+            let edit = d.obj(store, PREF_EDIT, [0])
+            let _ = d.obj(edit, PREF_PUT, [d.words(texts[0]), d.words(texts[1])])
+            d.run(edit, PREF_SAVE, [0])
+        } else if texts.len() == 1 {
+            let saved = d.obj(store, PREF_GET, [d.words(texts[0]), 0])
+            ok = saved != 0
+            answer = d.str(saved)
+        }
+    } else {
+        ok = false
+    }
+    if token == 0 { return }
+    h.replies.word(EV_REPLY)
+    h.replies.word(token)
+    h.replies.word(if ok { 1 } else { 0 })
+    h.replies.word(if ok { 200 } else { 0 })
+    h.replies.str(answer)
+}
+
+/// Gives a text to another part of the phone.
+priv fn Droid.pass_on(d: Droid, module: str, text: str) needs { Vm, std.Unsafe } {
+    let me = d.get(D_ACTIVITY)
+    let words = d.words(text)
+    if module == "linking" {
+        let go = d.make(NEW_INTENT, [d.words("android.intent.action.VIEW")])
+        d.run(me, GO, [d.obj(go, INTENT_DATA, [d.still(URI, [words])])])
+    } else if module == "share" {
+        let go = d.make(NEW_INTENT, [d.words("android.intent.action.SEND")])
+        let _ = d.obj(go, INTENT_TYPE, [d.words("text/plain")])
+        let _ = d.obj(go, INTENT_EXTRA, [d.words("android.intent.extra.TEXT"), words])
+        d.run(me, GO, [d.still(CHOOSER, [go, 0])])
+    } else if module == "clipboard" {
+        d.run(d.obj(me, SERVICE, [d.words("clipboard")]), CLIP_SET, [d.still(CLIP, [words, words])])
+    } else {
+        let _ = d.still_int(LOG, [d.words("bone"), words])
+    }
+}
+
+/// A question with up to two answers has buttons, one with more has a list. `t` is the title, the message, then pairs of an
+/// answer and its kind.
+priv fn DroidHost.ask<S, Msg>(h: DroidHost<S, Msg>, token: u32, t: Vec<str>) needs { Vm, std.Unsafe } {
+    if t.len() < 4 { return }
+    let d = h.d
+    let face = c"android/content/DialogInterface$$OnClickListener"
+    let box = d.make(NEW_ALERT, [d.get(D_ACTIVITY)])
+    let count = (t.len() - 2) / 2
+    let _ = d.obj(box, ALERT_FIRM, [0])
+    if count > 2 {
+        let _ = d.obj(box, ALERT_TITLE, [d.words(if t[1].len() > 0 { "${t[0]}\n${t[1]}" } else { t[0].clone() })])
+        let rows: Vec<u64> = []
+        for i in 0..count { rows.push(d.words(t[2 + i * 2])) }
+        let _ = d.obj(box, ALERT_LIST, [d.list(c"java/lang/CharSequence", rows), d.listener(face, AT_PICK_ROW, token.to_u64())])
+    } else {
+        let _ = d.obj(box, ALERT_TITLE, [d.words(t[0])])
+        let _ = d.obj(box, ALERT_TEXT, [d.words(t[1])])
+        let cancel = if count == 2 && t[3] == "cancel" { 0u64 } else { 1u64 }
+        for i in 0..count {
+            let button = if count == 2 && i == cancel { ALERT_NO } else { ALERT_YES }
+            let _ = d.obj(box, button, [d.words(t[2 + i * 2]), d.listener(face, AT_PICK, i << 32 | token.to_u64())])
+        }
+    }
+    let _ = d.obj(box, ALERT_SHOW, [0])
+}

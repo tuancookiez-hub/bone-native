@@ -1,0 +1,73 @@
+/// The front door of every bone app on Android: the function that Android calls first, and the one that hears all news.
+namespace droid
+
+extern service Calls {
+    @c_symbol("bone_heard") fn heard() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_droid_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, i32) -> i32>;
+}
+
+struct Maker { sound: app.Sound }
+
+struct App { host: bone.DroidHost<app.State, app.Msg> }
+
+@export("ANativeActivity_onCreate")
+pub fn start(activity: u64, saved: u64, size: u64) {
+    provide { std.Unsafe } { provide { bone.Vm, Calls } {
+        let env = std.ffi.MutPtr.from_raw<u64>(activity + 16).read()
+        let d = bone.Droid { env, at: bone.Vm.room(bone.D_WORDS, 8) }
+        d.set(bone.D_ENV, env)
+        d.set(bone.D_ACTIVITY, d.hold(std.ffi.MutPtr.from_raw<u64>(activity + 24).read()))
+        if !d.teach(Calls.heard().raw()) { return }
+        let shared = bone.Vm.room(1, bone.SHARED_BYTES)
+        bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
+        d.set(bone.D_APP, std.hot.box_new<App>(App { host: bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw()) }))
+        d.open()
+    } }
+}
+
+@c_fn("bone_heard")
+pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } {
+        let e = bone.ear_of(env, this)
+        let d = bone.Droid { env, at: e.at }
+        let name = d.str(d.obj(method, bone.METHOD_NAME, [0]))
+        // Every Java object answers these three.
+        if name == "hashCode" { return d.box_int(1) }
+        if name == "equals" { return d.box_bool(d.same(proxy, d.item(args, 0))) }
+        if name == "toString" { return d.words("Bone") }
+        // On a thread of its own: it must not touch the app.
+        if e.kind == bone.AT_WORK {
+            d.work(e.what)
+            e.done()
+            return 0
+        }
+        if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {
+            d.frame()
+            // While the app is busy with the last news, more of it is dropped, as on the iPhone.
+            let box = d.get(bone.D_APP)
+            if std.hot.try_box_take<App>(box) is .Some(it) {
+                it.host.event(e.kind, e.what, args, app.draw, app.on)
+                std.hot.box_put<App>(box, move it)
+            }
+            d.end_frame()
+        }
+        if name == "run" || name == "doFrame" { e.done() }
+        if name == "onTouch" { d.box_bool(true) } else if name == "onEditorAction" { d.box_bool(false) } else { 0 }
+    } } }
+}
+
+/// The audio thread. It never waits for the screen and asks for no memory.
+@c_fn("bone_droid_sound")
+pub fn on_sound(stream: u64, shared: u64, out: u64, frames: i32) -> i32 {
+    provide { std.Unsafe } {
+        let box = bone.shared_box(shared)
+        let .Some(m) = std.hot.try_box_take<Maker>(box) else { return 1 }
+        let knobs = bone.shared_knobs(shared)
+        for i in 0..frames.to_u64() {
+            let (l, r) = m.sound.step(knobs)
+            bone.put_sound(shared, out + i * 8, l, r)
+        }
+        std.hot.box_put<Maker>(box, move m)
+        0
+    }
+}

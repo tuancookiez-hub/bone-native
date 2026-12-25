@@ -1,0 +1,132 @@
+/// A tour of everything a bone app can do. It is also what the robots test on both phones.
+namespace app
+
+pub struct State {
+    name: str = "", secret: str = "", on: bool = true, presses: u32 = 0
+    loading: bool = false, status: u32 = 0, body: str = "", picked: str = "nothing yet", saved: str = "", long: bool = false, open: u32 = 0
+}
+
+@derive(Eq)
+pub enum Msg {
+    Name(str), Secret(str), Submit, Flip(bool), Press, Long, Load, Loaded(u32, str), Ask, Picked(str), Share, Copy, Link, Save, Restore(str), Open(u32)
+}
+
+const BONE: bone.Color = bone.rgb(0xEFE6CF)
+const INK: bone.Color = bone.rgb(0x14100C)
+const BLOOD: bone.Color = bone.rgb(0xDC1F3A)
+const DIM: bone.Color = bone.rgb(0x7D6C4E)
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Name(t) => { s.name = move t }
+        .Secret(t) => { s.secret = move t }
+        .Submit => {
+            s.picked = "sent ${s.name}"
+            cmds.blur()
+        }
+        .Flip(to) => { s.on = to }
+        .Press => { s.presses += 1 }
+        .Long => { s.long = true }
+        .Load => { s.loading = true }
+        .Loaded(status, body) => {
+            s.loading = false
+            s.status = status
+            s.body = move body
+        }
+        .Ask => cmds.ask("Keep the bones?", "They are very old.", [
+            bone.Choice<Msg> { label: "Cancel", msg: .Picked("cancel"), cancel: true }, bone.Choice<Msg> { label: "Keep", msg: .Picked("keep") }
+        ])
+        .Picked(t) => { s.picked = move t }
+        .Share => cmds.share("Hello from Blood")
+        .Copy => cmds.copy_text("Copied from Blood")
+        .Link => cmds.open_url("https://example.com")
+        .Save => cmds.save("name", s.name)
+        .Restore(t) => { s.saved = move t }
+        .Open(n) => { s.open = n }
+    }
+}
+
+fn button(mut v: bone.View<Msg>, key: str, label: str, move msg: Msg) {
+    v.button(key, label, move msg, bone.Style { background: BLOOD, color: bone.WHITE, padding_x: 16.0, padding_y: 11.0, radius: 10.0, font_size: 15.0, weight: .Semibold, press_opacity: 0.6 })
+}
+
+fn head(mut v: bone.View<Msg>, key: str, text: str) { v.text(key, text, bone.Style { font_size: 13.0, weight: .Bold, color: DIM, margin_top: 8.0 }) }
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.status_bar(.Dark)
+    v.stack("nav") { mut v =>
+        v.screen("home", bone.Screen { title: "Bone tour", right: "Sheet", tint: BLOOD, background: BONE, title_color: INK }) { mut v =>
+            v.on_right(.Open(2))
+            home(s, mut v)
+        }
+        if s.open == 1 {
+            v.screen("more", bone.Screen { title: "A second page", tint: BLOOD, background: BONE, title_color: INK }) { mut v =>
+                v.on_back(.Open(0))
+                v.list("list", 1000, 48.0, bone.Style { padding_x: 20.0 }) { mut v, i => v.text("row", "Bone number $i of 1000", bone.Style { font_size: 16.0, color: INK }) }
+            }
+        }
+        if s.open == 2 {
+            v.screen("sheet", bone.Screen { presentation: .Sheet, half: true, background: bone.WHITE }) { mut v =>
+                v.on_back(.Open(0))
+                v.col("in", bone.Style { padding: 24.0, gap: 14.0 }) { mut v =>
+                    v.text("title", "A sheet", bone.Style { font_size: 24.0, weight: .Bold, color: INK })
+                    button(mut v, "close", "Close", .Open(0))
+                }
+            }
+        }
+    }
+    if s.loading { v.fetch("get", bone.Request { url: "https://api.github.com/zen", headers: [("User-Agent", "bone")] }) { move r => .Loaded(r.status, r.body.clone()) } }
+    v.call("restore", "storage", "get", "[\"name\"]") { move r => .Restore(r.body.clone()) }
+}
+
+fn home(s: State, mut v: bone.View<Msg>) {
+    let field = bone.Style { background: bone.WHITE, color: INK, radius: 10.0, border_width: 1.0, border_color: DIM, padding_x: 12.0, padding_y: 12.0, font_size: 16.0 }
+    let line = bone.Style { font_size: 15.0, color: INK }
+    let base = bone.Style { padding_x: 20.0, padding_top: 12.0, padding_bottom: v.env.bottom + v.env.keyboard + 24.0, gap: 10.0 }
+    v.scroll("all", base) { mut v =>
+        button(mut v, "open", "Open a second page", .Open(1))
+        head(mut v, "h1", "TYPING")
+        v.field("name", s.name, bone.Field { placeholder: "Your name", return_key: .Send, capitalize: .Words }, field) { move t => .Name(move t) }
+        v.on_submit(.Submit)
+        v.field("secret", s.secret, bone.Field { placeholder: "A secret", secure: true }, field) { move t => .Secret(move t) }
+        v.text("typed", "name ${s.name}, secret ${s.secret.len()} long, ${s.picked}", line)
+        head(mut v, "h2", "CONTROLS")
+        v.row("row", bone.Style { gap: 14.0, align: .Center }) { mut v =>
+            v.switch("switch", s.on, BLOOD) { to => .Flip(to) }
+            v.text("state", if s.on { "on" } else { "off" }, line)
+            v.spinner("spinner", BLOOD)
+            button(mut v, "press", "Pressed ${s.presses}", .Press)
+        }
+        head(mut v, "h3", "INTERNET AND PICTURES")
+        v.row("net", bone.Style { gap: 14.0, align: .Center }) { mut v =>
+            button(mut v, "load", if s.loading { "Loading" } else { "Load" }, .Load)
+            v.image("pic", "https://raw.githubusercontent.com/tuancookiez-hub/bone-native/main/docs/assets/social.png", .Cover, bone.Style { width: 120.0, height: 60.0, radius: 10.0 })
+        }
+        v.lines("answer", "status ${s.status}, ${s.body.len()} bytes: ${s.body}", 2, line)
+        head(mut v, "h4", "THE PHONE")
+        v.row("phone", bone.Style { gap: 8.0, wrap: true }) { mut v =>
+            button(mut v, "ask", "Ask", .Ask)
+            button(mut v, "share", "Share", .Share)
+            button(mut v, "copy", "Copy", .Copy)
+            button(mut v, "link", "Link", .Link)
+            button(mut v, "save", "Save", .Save)
+        }
+        v.text("saved", "saved: ${s.saved}", line)
+        head(mut v, "h5", "SIDEWAYS")
+        v.strip("strip", bone.Style { gap: 8.0, height: 60.0 }, bone.ScrollOptions { bars: false }) { mut v =>
+            for i in 0u32..20u32 {
+                v.col("card$i", bone.Style { width: 90.0, height: 60.0, radius: 10.0, background: if i % 2 == 0 { DIM } else { INK }, align: .Center, justify: .Center }) { mut v =>
+                    v.text("n", "$i", bone.Style { color: BONE, font_size: 18.0, weight: .Bold })
+                }
+            }
+        }
+        head(mut v, "h6", "ROWS")
+        for i in 0u32..15u32 { v.text("r$i", "Row $i", line) }
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 16]) -> (f32, f32) { (0.0, 0.0) }
+

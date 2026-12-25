@@ -1,0 +1,36 @@
+/// Reads the list of changes that `Runtime` writes. Both phones use it.
+namespace bone
+
+pub struct Cut { at: u64 = 0 }
+
+pub fn Cut.next(mut c: Cut, w: Vec<u32>) -> u32 {
+    c.at += 1
+    w[c.at - 1]
+}
+
+pub fn Cut.str(mut c: Cut, w: Vec<u32>) -> str {
+    let len = c.next(w).to_u64()
+    let out = std.bytes.Bytes.new()
+    for i in 0..len { out.push_byte(((w[c.at + i / 4] >> ((i % 4) * 8).to_u32()) & 255).to_u8()) }
+    c.at += (len + 3) / 4
+    out.into_str_lossy()
+}
+
+/// The values themselves are read from the tree, so here they are only stepped over.
+pub fn Cut.skip_props(mut c: Cut, w: Vec<u32>) {
+    let count = c.next(w)
+    for _ in 0..count {
+        let kind = c.next(w) >> 16
+        if kind == T_STR || kind == T_JSON || kind == T_ASSET {
+            c.at += (w[c.at].to_u64() + 3) / 4 + 1
+        } else if kind == T_TRANSFORM {
+            c.at += 4
+        } else if kind == T_SHADOW || kind == T_GRADIENT {
+            c.at += 3
+        } else if kind == T_NAME_LIST {
+            c.at += w[c.at].to_u64() + 1
+        } else if kind == T_NUM || kind == T_PCT || kind == T_NAME || kind == T_COLOR || kind == T_COLORS || kind == T_BRUSH {
+            c.at += 1
+        }
+    }
+}

@@ -7,21 +7,30 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
+            "bone_answer"
             "bone_cancel"
+            "bone_done"
             "bone_drag"
+            "bone_enter"
             "bone_flip"
             "bone_frame"
+            "bone_keys"
             "bone_layout"
+            "bone_leave"
             "bone_lift"
             "bone_look"
             "bone_main"
             "bone_move"
+            "bone_pick"
             "bone_scene"
             "bone_scroll"
             "bone_slide"
             "bone_sound"
+            "bone_submit"
             "bone_timer"
             "bone_touch"
+            "bone_type"
+            "bone_work"
         ]
     }
 }

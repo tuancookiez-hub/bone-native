@@ -80,3 +80,6 @@ pub fn View.drop_springs<Msg>(mut v: View<Msg>) {
     let turn = v.turn
     v.springs.retain { s => s.turn == turn }
 }
+
+/// A spring that begins at `x`.
+pub fn View.start_spring<Msg>(mut v: View<Msg>, id: Id, x: f32) { v.springs.push(Spring { id, x, to: x, motion: SMOOTH, turn: v.turn }) }

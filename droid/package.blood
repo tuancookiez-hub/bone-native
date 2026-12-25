@@ -1,0 +1,15 @@
+Package {
+    name: "droid"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "bone", source: .Path { path: "../bone" }, allow_ffi: true }
+        Dep { name: "app", source: .Path { path: "../examples/rain" }, allow_ffi: true, caps: [.Fs] }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "ANativeActivity_onCreate"
+            "bone_droid_sound"
+            "bone_heard"
+        ]
+    }
+}

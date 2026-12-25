@@ -85,7 +85,7 @@ priv fn is_row(d: Dir) -> bool { d is .Row || d is .RowReverse }
 
 /// Things that only the phone can measure.
 pub fn is_measured(view: u32) -> bool {
-    view == V_TEXT || view == V_SWITCH || view == V_SLIDER || view == V_SPINNER || view == V_INPUT
+    view == V_TEXT || view == V_SWITCH || view == V_SLIDER || view == V_SPINNER || view == V_INPUT || view == V_INPUT_ANDROID || view == V_SWITCH_ANDROID || view == V_SPINNER_ANDROID
 }
 
 /// The size of node `i`. An exact side is as large as its room, the other sides are at most that. With `place` set, it also
