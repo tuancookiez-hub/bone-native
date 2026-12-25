@@ -11,26 +11,31 @@ id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 bash tools/iphone.sh phone "$app"
 pack=build/store/$name.xcarchive; rm -rf build/store; mkdir -p "$pack/Products/Applications"
 cp -R "build/phone/$name.app" "$pack/Products/Applications/"
-inside="$pack/Products/Applications/$name.app"; rm -rf "$inside/_CodeSignature"
-codesign --remove-signature "$inside/$name" 2>/dev/null || true
+inside="$pack/Products/Applications/$name.app"
 number=$(date -u +%Y%m%d%H%M)   # Apple wants a higher number each time
-set_plist() { plutil -replace "$1" -"$2" "$3" "$inside/Info.plist"; }
-# What Xcode would add: with what the app was built.
 sdk=$(xcrun --sdk iphoneos --show-sdk-version); sdkb=$(xcrun --sdk iphoneos --show-sdk-build-version)
-set_plist CFBundleVersion string "$number"
-set_plist CFBundleInfoDictionaryVersion string 6.0
-set_plist CFBundleDevelopmentRegion string en
-set_plist CFBundleSupportedPlatforms json '["iPhoneOS"]'
-set_plist DTPlatformName string iphoneos
-set_plist DTPlatformVersion string "$sdk"
-set_plist DTPlatformBuild string "$sdkb"
-set_plist DTSDKName string "iphoneos$sdk"
-set_plist DTSDKBuild string "$sdkb"
-set_plist DTCompiler string com.apple.compilers.llvm.clang.1_0
-set_plist DTXcode string "$(xcodebuild -version | awk 'NR==1{split($2,v,"."); printf "%02d%d%d", v[1], v[2], v[3]}')"
-set_plist DTXcodeBuild string "$(xcodebuild -version | awk 'NR==2{print $3}')"
-set_plist BuildMachineOSBuild string "$(sw_vers -buildVersion)"
-plutil -convert binary1 "$inside/Info.plist"
+# What Xcode would add: with what the app was built. The same for the extensions in it.
+for part in "$inside" "$inside"/PlugIns/*.appex; do
+  [ -d "$part" ] || continue
+  rm -rf "$part/_CodeSignature"
+  codesign --remove-signature "$part/$(plutil -extract CFBundleExecutable raw "$part/Info.plist")" 2>/dev/null || true
+  set_plist() { plutil -replace "$1" -"$2" "$3" "$part/Info.plist"; }
+  set_plist CFBundleVersion string "$number"
+  set_plist CFBundleShortVersionString string "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")"
+  set_plist CFBundleInfoDictionaryVersion string 6.0
+  set_plist CFBundleDevelopmentRegion string en
+  set_plist CFBundleSupportedPlatforms json '["iPhoneOS"]'
+  set_plist DTPlatformName string iphoneos
+  set_plist DTPlatformVersion string "$sdk"
+  set_plist DTPlatformBuild string "$sdkb"
+  set_plist DTSDKName string "iphoneos$sdk"
+  set_plist DTSDKBuild string "$sdkb"
+  set_plist DTCompiler string com.apple.compilers.llvm.clang.1_0
+  set_plist DTXcode string "$(xcodebuild -version | awk 'NR==1{split($2,v,"."); printf "%02d%d%d", v[1], v[2], v[3]}')"
+  set_plist DTXcodeBuild string "$(xcodebuild -version | awk 'NR==2{print $3}')"
+  set_plist BuildMachineOSBuild string "$(sw_vers -buildVersion)"
+  plutil -convert binary1 "$part/Info.plist"
+done
 cat > "$pack/Info.plist" <<E
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

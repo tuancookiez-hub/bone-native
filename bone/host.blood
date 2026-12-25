@@ -730,7 +730,9 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
             if ok { answer = Kit.utf8(saved) ?? "" }
         }
     } else {
-        ok = module == "statusbar"
+        // A part of the app that is not Blood may know it: see `ios/build.sh` in `tools/iphone.sh`.
+        let extra = Kit.class_if(c"BoneAddon")
+        ok = module == "statusbar" || extra != 0 && Kit.addon(Obj { raw: extra }, words(module), words(method), words(args))
     }
     if token == 0 { return }
     h.replies.word(EV_REPLY)

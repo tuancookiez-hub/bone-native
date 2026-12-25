@@ -256,6 +256,8 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 - **Android needs five small Java classes,** for taps and other news, the screen reader, and sound that goes on in the background. The build writes them byte by
   byte with a Blood program, [`classes.blood`](tools/classes.blood). So there is no Java file and no Java compiler.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
+- **Some things Apple offers to Swift only,** such as Live Activities. Bone Native has none of that, but an app may bring its own `ios/build.sh`:
+  [`tools/iphone.sh`](tools/iphone.sh) runs it and links what it makes. Calls of a module that Bone Native does not know go to the app's class `BoneAddon`.
 - **Sound has a thread of its own.** The screen passes it 64 numbers and never makes it wait.
 
 | Folder | What is in it |

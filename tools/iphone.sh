@@ -17,7 +17,14 @@ out=build/$kind/$name.app
 rm -rf "$out"; mkdir -p "$out"
 # Built for size. Code that calculates a lot, such as the sound of the rain, takes about 40% longer than with BONE_OPT=3.
 blood build entry --release --opt=${BONE_OPT:-z} --lto=full --emit staticlib --target $target -o build/$kind/libapp.a
-xcrun --sdk $sdk clang -target $triple -isysroot "$(xcrun --sdk $sdk --show-sdk-path)" build/$kind/libapp.a -o "$out/$name" \
+# A few things Apple offers to Swift only. An app that wants them brings its own `ios/build.sh`. It gets the variables below, puts
+# compiled objects into $PARTS and may add an extension to $OUT. Calls of modules that Bone Native does not know go to its class `BoneAddon`.
+parts=build/$kind/parts; rm -rf $parts; mkdir -p $parts; extra=()
+if [ -f "$app/ios/build.sh" ]; then
+  KIND=$kind SDK=$sdk TRIPLE=$triple OUT="$PWD/$out" PARTS="$PWD/$parts" APP="$app" bash "$app/ios/build.sh"
+  extra=($parts/*.o -L"$(xcrun --sdk $sdk --show-sdk-path)/usr/lib/swift" -L"$(dirname "$(xcrun -f swiftc)")/../lib/swift/$sdk")
+fi
+xcrun --sdk $sdk clang -target $triple -isysroot "$(xcrun --sdk $sdk --show-sdk-path)" build/$kind/libapp.a ${extra[@]+"${extra[@]}"} -o "$out/$name" \
   -Wl,-e,_bone_main -Wl,-dead_strip -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework CoreText \
   -framework AudioToolbox -framework AVFAudio -framework MediaPlayer -lobjc
 strip -x "$out/$name"

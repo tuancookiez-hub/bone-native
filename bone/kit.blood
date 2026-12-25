@@ -53,6 +53,9 @@ pub extern service Kit {
     fn add_protocol(class: Obj, protocol: u64) -> u8 = "class_addProtocol";
     fn class_of(o: Obj) -> Obj = "object_getClass";
     fn class(name: std.ffi.CStr) -> Obj = "objc_getClass";
+    fn class_if(name: std.ffi.CStr) -> u64 = "objc_getClass";
+    /// Of the class `BoneAddon`, which an app may bring along.
+    @objc("module:method:args:") fn addon(class: Obj, module: Obj, method: Obj, args: Obj) -> bool;
     fn field(class: Obj, name: std.ffi.CStr) -> u64 = "class_getInstanceVariable";
     fn field_at(field: u64) -> i64 = "ivar_getOffset";
     fn release(o: Obj) = "objc_release";

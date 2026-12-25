@@ -288,6 +288,8 @@ priv fn Host.wire<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
         let known = constant(name)
         if known != 0 { Kit.listen(from, root, Kit.sel(c"boneHear:"), Obj { raw: known }, 0) }
     }
+    // From an add-on of the app, such as a button in a Live Activity.
+    Kit.listen(from, root, Kit.sel(c"boneHear:"), words("BoneSoundToggle"), 0)
     let center = Kit.commands(Kit.class(c"MPRemoteCommandCenter"))
     for command in [Kit.play_command(center), Kit.pause_command(center), Kit.toggle_command(center), Kit.stop_command(center)] {
         Kit.on_command(command, root, Kit.sel(c"boneRemote:"))
@@ -315,6 +317,7 @@ priv fn called(name: u64, constant_name: std.ffi.CStr) -> bool needs { Kit, std.
 priv fn meaning(note: Obj) -> u32 needs { Kit, std.Unsafe } {
     let name = Kit.name_of(note)
     let info = Kit.info(note)
+    if name != 0 && Kit.same(Obj { raw: name }, words("BoneSoundToggle")) { return TOGGLE }
     if called(name, c"AVAudioSessionInterruptionNotification") {
         let kind = number_in(info, c"AVAudioSessionInterruptionTypeKey")
         if kind == 0 { return BACK }
