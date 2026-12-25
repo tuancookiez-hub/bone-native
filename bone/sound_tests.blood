@@ -1,0 +1,159 @@
+/// The audio thread's side, played by hand.
+namespace bone
+
+extern service TestRoom { fn room(count: u64, size: u64) -> u64 = "calloc"; }
+
+/// Plays `n` frames of a steady 1 and returns the last one that came out.
+@budget(max_heap_allocs: 0)
+priv fn hear(s: Sounder, n: u64) -> f32 needs { std.Unsafe } {
+    let out = s.shared + SHARED_BYTES
+    let _ = shared_knobs(s.shared)
+    for _ in 0..n { put_sound(s.shared, out, 1.0, 1.0) }
+    std.ffi.MutPtr.from_raw<f32>(out + 4).read()
+}
+
+priv fn playing() -> Sounder needs { TestRoom, std.Unsafe } {
+    let s = Sounder { shared: TestRoom.room(1, SHARED_BYTES + 8), playing: true }
+    s.want(1.0)
+    s
+}
+
+test "the timer fades and ends exactly" {
+    provide { TestRoom, std.Unsafe } {
+        let s = playing()
+        assert s.left() < 0.0
+        assert s.end([2.0, 1.0])
+        assert s.left() == 2.0
+        assert hear(s, 48000) == 1.0
+        assert s.left() == 1.0
+        // Half of the fade: half, squared.
+        assert (hear(s, 24001) - 0.25).abs() < 0.001
+        assert hear(s, 23999) < 0.000001
+        assert !s.over() && s.left() == 0.0
+        assert hear(s, 1) == 0.0
+        assert s.over()
+        assert hear(s, 5000) == 0.0
+        // Playing again takes the old timer away and begins softly.
+        s.fresh()
+        assert !s.over() && s.left() < 0.0
+        assert hear(s, 100) < 0.01
+        assert hear(s, 20000) == 1.0
+    }
+}
+
+test "a timer taken back during its fade grows loud again without a jump" {
+    provide { TestRoom, std.Unsafe } {
+        let s = playing()
+        let _ = s.end([2.0, 1.0])
+        let low = hear(s, 90000)
+        assert low < 0.05
+        let _ = s.end([0.0, 0.0])
+        assert hear(s, 1) - low < 0.001
+        assert hear(s, 20000) == 1.0
+        assert hear(s, 100000) == 1.0 && !s.over()
+    }
+}
+
+test "a pause holds the count" {
+    provide { TestRoom, std.Unsafe } {
+        let s = playing()
+        let _ = s.end([3.0, 0.0])
+        let _ = hear(s, 48000)
+        s.want(0.0)
+        assert hear(s, 20000) == 0.0
+        assert hear(s, 480000) == 0.0
+        assert s.left() == 2.0 && !s.over()
+        s.fresh()
+        s.want(1.0)
+        assert hear(s, 48000) == 1.0
+        assert s.left() == 1.0
+    }
+}
+
+test "each new order counts, also the same one twice and one without an end in sight" {
+    provide { TestRoom, std.Unsafe } {
+        let s = playing()
+        let _ = s.end([1.0, 0.0])
+        assert hear(s, 48001) == 0.0 && s.over()
+        let _ = s.end([1.0, 0.0])
+        assert !s.over()
+        assert hear(s, 48000) == 1.0 && !s.over()
+        let _ = s.end([1.0, 90.0])
+        assert hear(s, 1) == 1.0
+        let _ = s.end([1_000_000.0, 60.0])
+        assert s.left() > 80000.0 && hear(s, 10) == 1.0
+    }
+}
+
+test "sound comes back slowly at night" {
+    provide { TestRoom, std.Unsafe } {
+        let s = playing()
+        s.want_in(1.0, 4.0)
+        let half = hear(s, 96000)
+        assert (half - 0.5).abs() < 0.01
+        assert hear(s, 97000) == 1.0
+    }
+}
+
+test "there are 64 knobs" {
+    provide { TestRoom, std.Unsafe } {
+        let s = playing()
+        assert s.knob([0.0, 0.25]) && s.knob([63.0, 0.75]) && !s.knob([64.0, 1.0]) && !s.knob([-1.0, 1.0])
+        let k = shared_knobs(s.shared)
+        assert k[0] == 0.25 && k[63] == 0.75
+    }
+}
+
+@derive(Eq)
+enum NightMsg { Press, Started, Stopped }
+
+@derive(Copy, Eq)
+struct Night2 { on: bool = false, heard: u32 = 0 }
+
+priv fn draw_night(s: Night2, mut v: View<NightMsg>) {
+    v.button("play", if s.on { "Pause" } else { "Play" }, .Press, Style {})
+    v.on_sound(.Started, .Stopped)
+}
+
+priv fn draw_deaf(_: Night2, mut v: View<NightMsg>) { v.text("a", "b", Style {}) }
+
+priv fn on_night(mut s: Night2, move msg: NightMsg, mut cmds: Cmds<NightMsg>) {
+    match msg {
+        .Press => {
+            s.on = !s.on
+            cmds.sound_info("Rain \"soft\"", "Dozewave")
+            cmds.sound_beside(true)
+            cmds.sound_end(1800.0, 30.0)
+            if s.on { cmds.play() } else { cmds.pause() }
+        }
+        .Started => {
+            s.on = true
+            s.heard += 1
+        }
+        .Stopped => {
+            s.on = false
+            s.heard += 1
+        }
+    }
+}
+
+test "the app hears when the phone stops or starts the sound" {
+    let t = Test.open<Night2, NightMsg>(Night2 {}, draw_night, on_night)
+    t.tap("play")
+    assert t.text("play") == "Pause"
+    assert list_numbers(t.called("sound", "end")) == [1800.0, 30.0]
+    assert list_words(t.called("sound", "info")) == ["Rain \"soft\"", "Dozewave"]
+    assert list_numbers(t.called("sound", "beside")) == [1.0]
+    t.sound_news(false)
+    assert t.text("play") == "Play"
+    t.sound_news(true)
+    assert t.text("play") == "Pause"
+    assert t.app.state.heard == 2
+}
+
+test "an app that does not listen is not disturbed" {
+    let t = Test.open<Night2, NightMsg>(Night2 {}, draw_deaf, on_night)
+    t.sound_news(false)
+    t.sound_news(true)
+    assert t.app.state.heard == 0
+}

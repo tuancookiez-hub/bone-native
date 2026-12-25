@@ -254,7 +254,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 - **Android needs two small Java classes,** one to report taps and other news, one for the screen reader. Blood writes both byte by byte when the app starts,
   in [`dex.blood`](bone/dex.blood). So there is no Java file and no Java compiler.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
-- **Sound has a thread of its own.** The screen passes it 16 numbers and never makes it wait.
+- **Sound has a thread of its own.** The screen passes it 64 numbers and never makes it wait.
 
 | Folder | What is in it |
 |---|---|

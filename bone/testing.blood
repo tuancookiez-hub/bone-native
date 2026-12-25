@@ -390,6 +390,14 @@ pub fn Test.back<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, 
     t.feed(w)
 }
 
+/// The phone started or stopped the sound by itself.
+pub fn Test.sound_news<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, playing: bool) {
+    let w = Wire {}
+    w.word(EV_SOUND)
+    w.word(if playing { 1 } else { 0 })
+    t.feed(w)
+}
+
 pub fn Test.scroll_to<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, y: f32) { t.scroll_in(path, y, 2000.0) }
 
 pub fn Test.scroll_in<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, y: f32, long: f32) {

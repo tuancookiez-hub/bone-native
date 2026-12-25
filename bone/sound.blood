@@ -1,26 +1,87 @@
 /// Sound that the app makes itself, a few milliseconds at a time, on the phone's audio thread.
 ///
-/// The screen and that thread share a small piece of memory: 16 knobs that the app turns, whether it should play, and how loud
-/// the fade is right now. Each word has one writer.
+/// The screen and that thread share a small piece of memory: 64 knobs that the app turns, whether it should play, and a timer
+/// that this thread counts itself, so that it also ends while the phone is locked. Each word has one writer.
 namespace bone
 
-pub const SHARED_BYTES: u64 = 128
-priv const AT_BOX: u64 = 64
-priv const AT_WANT: u64 = 72
-priv const AT_FADE: u64 = 76
-/// The timer that turns the audio unit off after a fade.
+pub const KNOBS: u64 = 64
+pub const SHARED_BYTES: u64 = 512
+/// Frames in a second, on both phones.
+pub const RATE: f64 = 48000.0
+// The app writes these. Bytes 0 to 255 are the knobs.
+priv const AT_BOX: u64 = 256
+priv const AT_WANT: u64 = 264
+/// How much louder or quieter one frame may be than the last. 0 is the usual third of a second.
+priv const AT_PACE: u64 = 268
+/// The timer in one word, so that nobody reads half of it: frames, the fade in thousandths of a second, and a number that makes
+/// each order a new one. `ORDER_FRAMES` is 0 for no timer.
+priv const AT_ORDER: u64 = 272
+// The audio thread writes these.
+priv const AT_FADE: u64 = 280
+/// How loud the timer lets it be.
+priv const AT_GAIN: u64 = 284
+/// The order it counts now, the frames that are left, and the order that came to its end.
+priv const AT_SEEN: u64 = 288
+priv const AT_LEFT: u64 = 296
+priv const AT_ENDED: u64 = 304
+/// From here on a phone may keep words of its own.
+pub const AT_PHONE: u64 = 384
+
+priv const ORDER_FRAMES: u64 = 0xFFFF_FFFF
+priv const ORDER_FADE: u64 = 0xFF_FFFF
+/// The timer that turns the audio unit off after a fade, and the one that looks whether the sound came to its end.
 pub const QUIET: u32 = 0xFFFF_FFF0
+pub const WATCH: u32 = 0xFFFF_FFF1
 /// About a third of a second from silence to full.
 priv const FADE_STEP: f32 = 1.0 / 16000.0
 
 @derive(Copy)
 pub struct Sounder { shared: u64 = 0, call: u64 = 0, unit: u64 = 0, playing: bool = false }
 
-pub fn Sounder.want(s: Sounder, level: f32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f32>(s.shared + AT_WANT).write(level) }
+pub fn Sounder.want(s: Sounder, level: f32) needs { std.Unsafe } { s.want_in(level, 0.0) }
+
+/// The same, but so slowly that silence to full takes `seconds`. For sound that comes back at night.
+pub fn Sounder.want_in(s: Sounder, level: f32, seconds: f32) needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<f32>(s.shared + AT_PACE).write(if seconds > 0.0 { 1.0 / (seconds * RATE.to_f32()) } else { 0.0 })
+    std.ffi.MutPtr.from_raw<f32>(s.shared + AT_WANT).write(level)
+}
+
+/// `Cmds.sound_end`: seconds, and how many of them at the end are a fade. 0 seconds is no timer.
+pub fn Sounder.end(s: Sounder, n: Vec<f64>) -> bool needs { std.Unsafe } {
+    if s.shared == 0 || n.len() != 2 { return false }
+    let frames = if n[0] > 0.0 { std.num.min((n[0] * RATE).round(), ORDER_FRAMES.to_f64()).to_u64() } else { 0 }
+    // A fade cannot be longer than the timer: it would begin with a jump.
+    let fade = std.num.min(std.num.max(n[1], 0.0) * 1000.0, frames.to_f64() / RATE * 1000.0)
+    let place = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_ORDER)
+    let number = ((place.read() >> 56) + 1) & 255
+    place.write(number << 56 | std.num.min(fade.to_u64(), ORDER_FADE) << 32 | frames)
+    true
+}
+
+/// Whether the timer came to its end. It stays so until there is a new order.
+pub fn Sounder.over(s: Sounder) -> bool needs { std.Unsafe } {
+    if s.shared == 0 { return false }
+    let order = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_ORDER).read()
+    order & ORDER_FRAMES != 0 && std.ffi.MutPtr.from_raw<u64>(s.shared + AT_ENDED).read() == order
+}
+
+/// The seconds of sound until the end, or less than 0 without a timer. While the sound rests this stands still.
+pub fn Sounder.left(s: Sounder) -> f64 needs { std.Unsafe } {
+    if s.shared == 0 { return -1.0 }
+    let order = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_ORDER).read()
+    if order & ORDER_FRAMES == 0 { return -1.0 }
+    if std.ffi.MutPtr.from_raw<u64>(s.shared + AT_SEEN).read() != order { return (order & ORDER_FRAMES).to_f64() / RATE }
+    std.ffi.MutPtr.from_raw<u32>(s.shared + AT_LEFT).read().to_f64() / RATE
+}
+
+/// Before the sound plays: a timer that came to its end is gone. One that still counts goes on.
+pub fn Sounder.fresh(s: Sounder) needs { std.Unsafe } { if s.over() { let _ = s.end([0.0, 0.0]) } }
 
 pub fn Sounder.call(mut s: Sounder, method: str, n: Vec<f64>) -> bool needs { Kit, std.Unsafe } {
     if s.shared == 0 { return false }
     if method == "knob" { return s.knob(n) }
+    if method == "end" { return s.end(n) }
+    if method != "play" && method != "pause" { return false }
     if method == "pause" {
         s.playing = false
         s.want(0.0)
@@ -33,7 +94,7 @@ pub fn Sounder.call(mut s: Sounder, method: str, n: Vec<f64>) -> bool needs { Ki
 }
 
 pub fn Sounder.knob(s: Sounder, n: Vec<f64>) -> bool needs { std.Unsafe } {
-    if n.len() != 2 || n[0] < 0.0 || n[0] >= 16.0 { return false }
+    if n.len() != 2 || n[0] < 0.0 || n[0] >= KNOBS.to_f64() { return false }
     std.ffi.MutPtr.from_raw<f32>(s.shared + n[0].to_u64() * 4).write(n[1].to_f32())
     true
 }
@@ -70,9 +131,9 @@ pub fn share_sound(shared: u64, box: u64) needs { std.Unsafe } { std.ffi.MutPtr.
 
 pub fn shared_box(shared: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(shared + AT_BOX).read() }
 
-pub fn shared_knobs(shared: u64) -> [f32; 16] needs { std.Unsafe } {
-    let out: [f32; 16] = [0.0; 16]
-    for i in 0u64..16u64 { out[i] = std.ffi.MutPtr.from_raw<f32>(shared + i * 4).read() }
+pub fn shared_knobs(shared: u64) -> [f32; 64] needs { std.Unsafe } {
+    let out: [f32; 64] = [0.0; 64]
+    for i in 0u64..KNOBS { out[i] = std.ffi.MutPtr.from_raw<f32>(shared + i * 4).read() }
     out
 }
 
@@ -81,13 +142,52 @@ pub fn put_frame(shared: u64, buffers: u64, at: u64, left: f32, right: f32) need
     put_sound(shared, std.ffi.MutPtr.from_raw<u64>(buffers + 16).read() + at * 8, left, right)
 }
 
-/// The same, with the address of the frame itself.
+/// The same, with the address of the frame itself. The timer counts here, one for each frame that plays.
 pub fn put_sound(shared: u64, out: u64, left: f32, right: f32) needs { std.Unsafe } {
     let fade = std.ffi.MutPtr.from_raw<f32>(shared + AT_FADE)
     let want = std.ffi.MutPtr.from_raw<f32>(shared + AT_WANT).read()
+    let pace = std.ffi.MutPtr.from_raw<f32>(shared + AT_PACE).read()
+    let step = if pace > 0.0 { pace } else { FADE_STEP }
     let now = fade.read()
-    let next = if now < want { std.num.min(want, now + FADE_STEP) } else { std.num.max(want, now - FADE_STEP) }
+    let next = if now < want { std.num.min(want, now + step) } else { std.num.max(want, now - step) }
+    let room = count_down(shared, want > 0.0)
+    // After the end the sound begins again from silence.
+    if room < 0.0 { next = 0.0 }
     fade.write(next)
-    std.ffi.MutPtr.from_raw<f32>(out).write(left * next)
-    std.ffi.MutPtr.from_raw<f32>(out + 4).write(right * next)
+    // Ears hear the square as an even way down.
+    let level = next * room * room
+    std.ffi.MutPtr.from_raw<f32>(out).write(left * level)
+    std.ffi.MutPtr.from_raw<f32>(out + 4).write(right * level)
+}
+
+/// One frame of the timer. Returns how much of the sound it lets through, or -1 once it has ended.
+priv fn count_down(shared: u64, playing: bool) -> f32 needs { std.Unsafe } {
+    let order = std.ffi.MutPtr.from_raw<u64>(shared + AT_ORDER).read()
+    let seen = std.ffi.MutPtr.from_raw<u64>(shared + AT_SEEN)
+    let rest = std.ffi.MutPtr.from_raw<u32>(shared + AT_LEFT)
+    let ended = std.ffi.MutPtr.from_raw<u64>(shared + AT_ENDED)
+    let left = rest.read()
+    if order != seen.read() {
+        left = (order & ORDER_FRAMES).to_u32()
+        rest.write(left)
+        ended.write(0)
+        seen.write(order)
+    }
+    let gain = std.ffi.MutPtr.from_raw<f32>(shared + AT_GAIN)
+    let aim: f32 = 1.0
+    if order & ORDER_FRAMES != 0 {
+        if left == 0 {
+            // The word goes out again with each frame, so nothing is lost when the app looks late.
+            ended.write(order)
+            gain.write(0.0)
+            return -1.0
+        }
+        let fade = (order >> 32 & ORDER_FADE).to_f32() * (RATE / 1000.0).to_f32()
+        if left.to_f32() < fade { aim = left.to_f32() / fade }
+        if playing { rest.write(left - 1) }
+    }
+    // Down as the timer says, up again only softly: when a timer is taken back during its fade.
+    let next = std.num.min(aim, gain.read() + FADE_STEP)
+    gain.write(next)
+    next
 }

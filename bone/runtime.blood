@@ -9,6 +9,8 @@ pub const EV_RECT: u32 = 6
 pub const EV_REPLY: u32 = 7
 pub const EV_REDRAW: u32 = 8
 pub const EV_BACK: u32 = 9
+/// The phone started (1) or stopped (0) the sound.
+pub const EV_SOUND: u32 = 10
 
 priv const HOLD_DELAY: f32 = 70.0
 priv const HOLD_MIN: f32 = 90.0
@@ -155,6 +157,9 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
             r.dirty = true
         } else if kind == EV_BACK {
             r.go_back(on)
+        } else if kind == EV_SOUND {
+            let at = if src.word(input) != 0 { r.view.sound_on } else { r.view.sound_off }
+            if at != NONE { r.dispatch(r.view.msgs[at.to_u64()].clone(), on) }
         } else {
             break
         }

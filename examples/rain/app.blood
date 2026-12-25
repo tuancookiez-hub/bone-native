@@ -94,4 +94,4 @@ pub struct Sound { rain: Rain }
 pub fn Sound.new() -> Sound { Sound { rain: Rain.new(20261225) } }
 
 /// One moment of sound, left and right. Knob 0 is how hard it rains.
-pub fn Sound.step(mut s: Sound, knobs: [f32; 16]) -> (f32, f32) { s.rain.step(knobs[0]) }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { s.rain.step(knobs[0]) }

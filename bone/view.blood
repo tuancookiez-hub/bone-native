@@ -90,6 +90,9 @@ pub struct View<Msg> {
     fonts: Vec<str> = []
     now: i64 = 0
     offset: i64 = 0
+    /// What the app wants to hear when the sound starts or stops by itself.
+    sound_on: u32 = NONE
+    sound_off: u32 = NONE
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
@@ -104,6 +107,8 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.moving = false
     v.under_bar = NONE
     v.slides = false
+    v.sound_on = NONE
+    v.sound_off = NONE
     v.pull = Pull {}
     v.bar = .Auto
     v.top_bar = .None
@@ -317,6 +322,13 @@ pub fn View.span<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
     let _ = v.begin(key, V_SPAN, s)
     v.raw("text", text)
     v.close()
+}
+
+/// The sound started or stopped for a reason outside the app: the lock screen, a headset, a call, headphones pulled out, or the
+/// end of `Cmds.sound_end`. The phone has done it already, so the app only takes note.
+pub fn View.on_sound<Msg>(mut v: View<Msg>, move playing: Msg, move stopped: Msg) {
+    v.sound_on = v.keep(move playing)
+    v.sound_off = v.keep(move stopped)
 }
 
 pub fn View.on_press<Msg>(mut v: View<Msg>, move msg: Msg) {

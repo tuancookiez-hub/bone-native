@@ -38,4 +38,4 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
 /// This app is silent.
 pub struct Sound {}
 pub fn Sound.new() -> Sound { Sound {} }
-pub fn Sound.step(mut s: Sound, knobs: [f32; 16]) -> (f32, f32) { (0.0, 0.0) }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

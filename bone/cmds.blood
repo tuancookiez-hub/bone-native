@@ -71,8 +71,22 @@ pub fn Cmds.play<Msg>(mut c: Cmds<Msg>) { c.call("sound", "play", "[]") }
 /// Fades the sound out, then stops it.
 pub fn Cmds.pause<Msg>(mut c: Cmds<Msg>) { c.call("sound", "pause", "[]") }
 
-/// Turns one of the 16 knobs that the app's `Sound` reads.
+/// Turns one of the 64 knobs that the app's `Sound` reads.
 pub fn Cmds.knob<Msg>(mut c: Cmds<Msg>, at: u32, value: f32) { c.call("sound", "knob", "[$at,$value]") }
+
+/// Lets the sound play for so many seconds, the last `fade` of them ever softer. It ends also while the phone is locked, and then
+/// `View.on_sound` hears of it. A pause holds the count. 0 seconds takes the timer back.
+pub fn Cmds.sound_end<Msg>(mut c: Cmds<Msg>, seconds: f32, fade: f32) { c.call("sound", "end", "[$seconds,$fade]") }
+
+/// What the lock screen shows while the sound plays: a title and a line below it.
+pub fn Cmds.sound_info<Msg>(mut c: Cmds<Msg>, title: str, line: str) {
+    let t = quoted(title)
+    let l = quoted(line)
+    c.call("sound", "info", "[$t,$l]")
+}
+
+/// Plays together with the music or podcast of another app instead of ending it.
+pub fn Cmds.sound_beside<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("sound", "beside", "[$on]") }
 
 pub fn Cmds.open_url<Msg>(mut c: Cmds<Msg>, url: str) {
     let args = quoted(url)
