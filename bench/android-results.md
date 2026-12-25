@@ -1,7 +1,23 @@
 # The rain screen on Android: size, memory, start
 
-Measured on 25 December 2026 with [`android.sh`](android.sh). **Kotlin with Android's own views is the smallest. Ours is about 48 times smaller than React
-Native and 47 times smaller than Flutter**, as APK files.
+Measured on 25 December 2026 with [`android.sh`](android.sh). **Kotlin with Android's own views is the smallest. Ours is about 43 times smaller than React
+Native and 42 times smaller than Flutter**, as APK files.
+
+## Newer numbers: Blood 0.0.23, a quiet machine
+
+Measured later the same day with `android.sh run`, on the present build of ours and the same builds of the others. The README uses these. The load stayed
+below 7 on 16 cores. The emulator is Android 15, x86_64, with 6 cores.
+
+| | Bone Native | React Native, unpacked copy | Flutter | Kotlin |
+|---|---|---|---|---|
+| APK file, bytes | 348,585 | 15,033,407 (the real APK) | 14,521,640 | **34,039** |
+| Installed, bytes | 327,109 | 16,259,475 | 14,875,278 | **67,000** |
+| `gzip -9` of the APK, bytes | 185,804 | 6,200,849 (the real APK) | 6,788,644 | **23,394** |
+| Memory, middle of 5 (range) | 30.4 MB (29.8 to 30.6) | 88.2 MB (87.4 to 88.4) | 136.5 MB (135.6 to 136.8) | **24.8 MB** (24.6 to 25.0) |
+| Cold start, middle of 10 (range) | **0.56 s** (0.53 to 0.82) | 0.81 s (0.68 to 1.00) | 1.82 s (1.65 to 2.61) | 0.92 s (0.79 to 1.13) |
+
+The notes further down on translated code, on React Native's copy and on what `TotalTime` means apply here too. Everything below is the first measurement,
+with Blood 0.0.22 on a busy machine.
 
 ## Size
 

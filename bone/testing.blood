@@ -429,7 +429,7 @@ pub fn Test.called<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Ms
 pub fn Test.wait<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, ms: f32) {
     let left = ms
     let turns: u32 = 0
-    while turns < 1000 {
+    while turns < 100_000 {
         turns += 1
         let best: f32 = left
         let token: u32 = 0

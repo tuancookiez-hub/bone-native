@@ -14,9 +14,18 @@ blood pkg lock
 rm -rf "$out/$name"; mkdir -p "$out/$name/lib/arm64-v8a"
 # Built for size, like the iPhone app.
 blood build droid --release --opt=${BONE_OPT:-z} --lto=full --emit cdylib --target android-arm64 -o "$out/$name/lib/arm64-v8a/libapp.so"
-sed -e "s/{id}/app.tuandev.bone$short/" -e "s/{name}/$name/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
+# The id and the name are in the app's Info.plist, for both phones.
+plist() { python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get(sys.argv[2]) or p["CFBundleName"])' "$app/Info.plist" "$1"; }
+sed -e "s/{id}/$(plist CFBundleIdentifier)/" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
 extra=(); if [ -d "$app/assets" ]; then extra=(-A "$app/assets"); fi
+# The icon, when the app folder has an icon-192.png.
+if [ -f "$app/icon-192.png" ]; then
+  mkdir -p "$out/$name.res/mipmap-xxxhdpi"; cp "$app/icon-192.png" "$out/$name.res/mipmap-xxxhdpi/icon.png"
+  "$tools/aapt2" compile --dir "$out/$name.res" -o "$out/$name.res.zip"; rm -r "$out/$name.res"
+  sed -i.old 's/<application /<application android:icon="@mipmap\/icon" /' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
+  extra+=("$out/$name.res.zip")
+fi
 "$tools/aapt2" link ${extra[@]+"${extra[@]}"} -I "$platform/android.jar" --manifest "$out/$name/AndroidManifest.xml" -o "$out/$name.raw"
 (cd "$out/$name" && zip -q0r "../$name.raw" lib)
 "$tools/zipalign" -f -P 16 4 "$out/$name.raw" "$out/$name.apk"

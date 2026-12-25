@@ -1,0 +1,46 @@
+/// Plain noise, from deep brown to bright white, with nothing in it that could catch the ear.
+namespace app
+
+pub struct Noise {
+    seed: u64
+    clock: u32 = 0u32
+    deep_l: audio.CytomicSvf
+    deep_r: audio.CytomicSvf
+    tilt_l: audio.CytomicSvf
+    tilt_r: audio.CytomicSvf
+    cut_l: audio.CytomicSvf
+    cut_r: audio.CytomicSvf
+    deep: f32 = 1.0
+    top: f32 = 0.0
+}
+
+pub fn Noise.new(seed: u64) -> Noise {
+    Noise {
+        seed: audio.hash_event_seed(seed, 8u32, 0u32)
+        deep_l: audio.CytomicSvf.new(120.0, 0.5)
+        deep_r: audio.CytomicSvf.new(120.0, 0.5)
+        tilt_l: audio.CytomicSvf.new(900.0, 0.5)
+        tilt_r: audio.CytomicSvf.new(900.0, 0.5)
+        cut_l: audio.CytomicSvf.new(38.0, 0.6)
+        cut_r: audio.CytomicSvf.new(38.0, 0.6)
+    }
+}
+
+/// `amount` is the color: brown (0), pink in the middle, white (1).
+pub fn Noise.step(mut n: Noise, amount: f32) -> (f32, f32) {
+    if n.clock == 0u32 {
+        n.clock = BLOCK
+        // The ear hears high noise as louder, so the bright end is quieter.
+        let hz = 260.0 * audio.fast_exp(3.9 * amount)
+        n.tilt_l.set_params(hz, 0.5)
+        n.tilt_r.set_params(hz * 1.01, 0.5)
+        n.deep = mix(0.95, 0.12, amount)
+        n.top = 0.30 * audio.fast_exp(-1.75 * amount)
+    }
+    n.clock -= 1u32
+    let nl = audio.rng_bipolar(mut n.seed)
+    let nr = audio.rng_bipolar(mut n.seed)
+    let l = n.cut_l.step(.HighPass, n.deep * n.deep_l.step(.LowPass, nl) + n.top * n.tilt_l.step(.LowPass, nl))
+    let r = n.cut_r.step(.HighPass, n.deep * n.deep_r.step(.LowPass, nr) + n.top * n.tilt_r.step(.LowPass, nr))
+    (l, r)
+}

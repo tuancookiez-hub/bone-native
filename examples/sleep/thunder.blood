@@ -1,0 +1,78 @@
+/// Thunder far away: every roll is a chain of soft blows that come from different distances, and dies out slowly.
+namespace app
+
+pub struct Thunder {
+    seed: u64
+    clock: u32 = 0u32
+    wait: f32 = 2.5
+    age: f32 = 100.0
+    long: f32 = 6.0
+    size: f32 = 0.0
+    blow: f32 = 0.0
+    next: f32 = 0.0
+    level: f32 = 0.0
+    level_d: f32 = 0.0
+    lean: f32 = 0.0
+    low_l: audio.CytomicSvf
+    low_r: audio.CytomicSvf
+    deep_l: audio.CytomicSvf
+    deep_r: audio.CytomicSvf
+    cut_l: audio.CytomicSvf
+    cut_r: audio.CytomicSvf
+}
+
+pub fn Thunder.new(seed: u64) -> Thunder {
+    Thunder {
+        seed: audio.hash_event_seed(seed, 6u32, 0u32)
+        low_l: audio.CytomicSvf.new(200.0, 0.6)
+        low_r: audio.CytomicSvf.new(200.0, 0.6)
+        deep_l: audio.CytomicSvf.new(75.0, 0.8)
+        deep_r: audio.CytomicSvf.new(75.0, 0.8)
+        cut_l: audio.CytomicSvf.new(36.0, 0.7)
+        cut_r: audio.CytomicSvf.new(36.0, 0.7)
+    }
+}
+
+/// `amount` goes from rare and far (0) to near and often (1).
+pub fn Thunder.step(mut t: Thunder, amount: f32) -> (f32, f32) {
+    if t.clock == 0u32 {
+        t.clock = BLOCK
+        t.control(amount)
+    }
+    t.clock -= 1u32
+    t.level += t.level_d
+    let nl = audio.rng_bipolar(mut t.seed)
+    let nr = audio.rng_bipolar(mut t.seed)
+    let l = t.low_l.step(.LowPass, nl) + 1.6 * t.deep_l.step(.LowPass, 0.7 * nl + 0.5 * nr)
+    let r = t.low_r.step(.LowPass, nr) + 1.6 * t.deep_r.step(.LowPass, 0.7 * nr + 0.5 * nl)
+    (t.cut_l.step(.HighPass, l * t.level * (1.0 - t.lean)), t.cut_r.step(.HighPass, r * t.level * (1.0 + t.lean)))
+}
+
+priv fn Thunder.control(mut t: Thunder, amount: f32) {
+    let dt = 1.0 / BLOCKS_PER_S
+    t.age += dt
+    t.wait -= dt
+    if t.wait <= 0.0 {
+        t.age = 0.0
+        t.long = mix(4.0, 9.0, audio.rng_u01(mut t.seed))
+        t.size = mix(0.45, 1.0, amount) * mix(0.55, 1.1, audio.rng_u01(mut t.seed))
+        t.lean = 0.45 * audio.rng_bipolar(mut t.seed)
+        t.next = 0.0
+        t.wait = t.long + mix(26.0, 6.0, amount) * mix(0.6, 1.5, audio.rng_u01(mut t.seed))
+    }
+    // Blows push the level up, each at a random time. Between them it sinks.
+    t.next -= dt
+    if t.age < t.long * 0.75 && t.next <= 0.0 {
+        let left = 1.0 - t.age / t.long
+        t.blow += t.size * left * mix(0.25, 1.0, audio.rng_u01(mut t.seed))
+        t.next = mix(0.12, 0.7, audio.rng_u01(mut t.seed))
+    }
+    t.blow = std.num.min(t.blow * (1.0 - dt / 0.75), 1.3)
+    let gone = smooth(0.0, 0.25, t.age)
+    // The near ones are brighter, and all grow dull as they roll away.
+    let hz = 90.0 + (120.0 + 420.0 * amount) * t.size * audio.fast_exp(-t.age / 1.8)
+    t.low_l.set_params(hz, 0.6)
+    t.low_r.set_params(hz * 1.05, 0.6)
+    // Slow attack, so that nobody wakes from it.
+    t.level_d = (0.9 * t.blow * gone - t.level) * 0.007 / BLOCK.to_f32()
+}

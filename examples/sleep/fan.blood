@@ -1,0 +1,72 @@
+/// Fan: moving air, a little box resonance, a faint motor, and blades that beat the air very
+/// slightly. Speeds wander a few tenths of a percent, as a real motor's do.
+namespace app
+
+pub struct Fan {
+    seed: u64
+    clock: u32 = 0u32
+    low_l: audio.CytomicSvf
+    low_r: audio.CytomicSvf
+    cut_l: audio.CytomicSvf
+    cut_r: audio.CytomicSvf
+    box_a: audio.CytomicSvf
+    box_b: audio.CytomicSvf
+    air_l: audio.CytomicSvf
+    air_r: audio.CytomicSvf
+    speed: Drift
+    air: Drift
+    blade: f32 = 0.0
+    motor: f32 = 0.0
+    blade_turn: f32 = 0.0
+    motor_turn: f32 = 0.0
+    level: f32 = 0.0
+    hiss: f32 = 0.0
+}
+
+pub fn Fan.new(seed: u64) -> Fan {
+    let s = seed
+    Fan {
+        seed: audio.hash_event_seed(s, 3u32, 0u32)
+        low_l: audio.CytomicSvf.new(700.0, 0.5)
+        low_r: audio.CytomicSvf.new(700.0, 0.5)
+        cut_l: audio.CytomicSvf.new(70.0, 0.6)
+        cut_r: audio.CytomicSvf.new(70.0, 0.6)
+        box_a: audio.CytomicSvf.new(185.0, 2.2)
+        box_b: audio.CytomicSvf.new(430.0, 1.8)
+        air_l: audio.CytomicSvf.new(2600.0, 0.5)
+        air_r: audio.CytomicSvf.new(2600.0, 0.5)
+        speed: Drift.new(audio.hash_event_seed(s, 3u32, 1u32), 6.0)
+        air: Drift.new(audio.hash_event_seed(s, 3u32, 2u32), 3.5)
+    }
+}
+
+/// `amount` is the fan's speed, from low (0) to high (1).
+pub fn Fan.step(mut f: Fan, amount: f32) -> (f32, f32) {
+    if f.clock == 0u32 {
+        f.clock = BLOCK
+        let wander = mix(0.997, 1.003, f.speed.step())
+        f.blade_turn = mix(48.0, 84.0, amount) * wander / audio.SR_F32
+        f.motor_turn = 118.0 * wander / audio.SR_F32
+        f.level = mix(0.5, 0.85, amount) * mix(0.94, 1.06, f.air.step())
+        f.hiss = mix(0.05, 0.16, amount)
+        let top = mix(480.0, 950.0, amount)
+        f.low_l.set_params(top, 0.5)
+        f.low_r.set_params(top * 1.03, 0.5)
+    }
+    f.clock -= 1u32
+    f.blade = audio.wrap01(f.blade + f.blade_turn)
+    f.motor = audio.wrap01(f.motor + f.motor_turn)
+
+    let both = audio.rng_bipolar(mut f.seed)
+    let nl = 0.6 * both + 0.7 * audio.rng_bipolar(mut f.seed)
+    let nr = 0.6 * both + 0.7 * audio.rng_bipolar(mut f.seed)
+    let boxy = 0.16 * f.box_a.step(.BandPass, both) + 0.10 * f.box_b.step(.BandPass, both)
+    let beat = 1.0 + 0.05 * audio.fast_sin01(f.blade)
+    let l = f.cut_l.step(.HighPass, f.low_l.step(.LowPass, nl))
+    let r = f.cut_r.step(.HighPass, f.low_r.step(.LowPass, nr))
+    l = (l + boxy) * beat + f.hiss * f.air_l.step(.BandPass, nl)
+    r = (r + boxy) * beat + f.hiss * f.air_r.step(.BandPass, nr)
+    let hum = 0.006 * audio.fast_sin01(f.motor) + 0.003 * audio.fast_sin01(2.0 * f.motor)
+        + 0.006 * audio.fast_sin01(f.blade)
+    (f.level * l + hum, f.level * r + hum)
+}

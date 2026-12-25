@@ -9,8 +9,8 @@ app=${2:-examples/rain}
 name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 python3 tools/names.py "$app"
 blood pkg lock >/dev/null
-if [ "$kind" = sim ]; then sdk=iphonesimulator; target=ios-sim-arm64; triple=arm64-apple-ios17.0-simulator
-else sdk=iphoneos; target=ios-arm64; triple=arm64-apple-ios17.0; fi
+if [ "$kind" = sim ]; then sdk=iphonesimulator; target=ios-sim-arm64; triple=arm64-apple-ios17.4-simulator
+else sdk=iphoneos; target=ios-arm64; triple=arm64-apple-ios17.4; fi
 export BLOOD_IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path) BLOOD_IOS_SIMULATOR_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 export BLOOD_CC=$(xcrun -f clang)
 out=build/$kind/$name.app
@@ -24,5 +24,13 @@ strip -x "$out/$name"
 cp "$app/Info.plist" "$out/Info.plist"
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
 if [ -d "$app/assets" ]; then cp -R "$app/assets/." "$out/"; fi
+# The icon, when the app folder has an icon.png of 1024 by 1024.
+if [ -f "$app/icon.png" ]; then
+  set_=build/$kind/Icon.xcassets/AppIcon.appiconset; rm -rf build/$kind/Icon.xcassets; mkdir -p $set_; cp "$app/icon.png" $set_/icon.png
+  echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > $set_/Contents.json
+  xcrun actool build/$kind/Icon.xcassets --compile "$out" --platform $sdk --minimum-deployment-target 17.4 --target-device iphone --app-icon AppIcon \
+    --output-partial-info-plist build/$kind/icon.plist >/dev/null
+  /usr/libexec/PlistBuddy -c "Merge build/$kind/icon.plist" "$out/Info.plist"
+fi
 codesign -s - -f "$out" 2>/dev/null
 ls -l "$out/$name"

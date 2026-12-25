@@ -1,0 +1,354 @@
+/// Sounds to fall asleep to. Nothing is recorded: the phone calculates all of it while you listen, so nothing ever repeats.
+/// No account, no ads, no internet.
+namespace app
+
+pub const NAMES: [str; 8] = ["Rain", "Thunder", "Ocean", "Wind", "Fire", "Night", "Fan", "Noise"]
+
+/// Minutes that the timer offers. 0 plays until you stop it.
+const TIMES: [u32; 9] = [0, 10, 20, 30, 45, 60, 90, 120, 480]
+/// The last seconds of the timer, in which the sound fades.
+const FADE: f32 = 30.0
+
+pub struct State {
+    playing: bool = false
+    on: [bool; 8] = [false; 8]
+    level: [f32; 8] = [0.5; 8]
+    mixes: Vec<Mix> = []
+    /// The mix that was chosen, until something in it changes.
+    chosen: str = ""
+    sheet: u32 = 0
+    name: str = ""
+    minutes: u32 = 0
+    /// When the timer ends, and what time it is now, in milliseconds.
+    ends: i64 = 0
+    now: i64 = 0
+}
+
+@derive(Eq)
+pub enum Msg {
+    Tap(u32), Level(u32, f32), Play, Ready(u32), Mine(u32), Forget(u32), Forgot(u32), Sheet(u32), Time(u32), Tick, Name(str), Keep
+    Mixes(str), Last(str), Nothing
+}
+
+const NIGHT: bone.Color = bone.rgb(0x0A0E1C)
+const DUSK: bone.Color = bone.rgb(0x1A2140)
+const CARD: bone.Color = bone.rgb(0x1B2238)
+const TEXT: bone.Color = bone.rgb(0xF2F0FA)
+const SOFT: bone.Color = bone.rgb(0x9AA3C0)
+const GLOW: bone.Color = bone.rgb(0xB9A6FF)
+const DARK: bone.Color = bone.rgb(0x15122B)
+
+fn State.count(s: State) -> u32 {
+    let n: u32 = 0
+    for i in 0u64..8u64 { if s.on[i] { n += 1 } }
+    n
+}
+
+/// Seconds until the timer ends.
+fn State.left(s: State) -> f32 { std.num.max((s.ends - s.now).to_f32() / 1000.0, 0.0) }
+
+fn State.levels(s: State) -> [f32; 8] {
+    let out: [f32; 8] = [0.0; 8]
+    for i in 0u64..8u64 { if s.on[i] { out[i] = std.num.max(s.level[i], 0.01) } }
+    out
+}
+
+/// Tells the sound what to do, and remembers the mix for the next night.
+fn State.tell(s: State, mut cmds: bone.Cmds<Msg>) {
+    let levels = s.levels()
+    for i in 0u32..SOUNDS { cmds.knob(i, levels[i.to_u64()]) }
+    cmds.save("last", mixes_to_text([Mix { name: s.chosen.clone(), levels }]))
+}
+
+fn State.start(mut s: State, mut cmds: bone.Cmds<Msg>) {
+    cmds.knob(MASTER, 1.0)
+    if s.playing { return }
+    s.playing = true
+    s.now = cmds.time()
+    s.ends = s.now + s.minutes.to_i64() * 60_000
+    cmds.play()
+}
+
+fn State.stop(mut s: State, mut cmds: bone.Cmds<Msg>) {
+    s.playing = false
+    cmds.pause()
+}
+
+fn State.use(mut s: State, name: str, levels: [f32; 8]) {
+    s.chosen = name.clone()
+    for i in 0u64..8u64 {
+        s.on[i] = levels[i] > 0.0
+        if s.on[i] { s.level[i] = levels[i] }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Tap(i) => {
+            s.on[i.to_u64()] = !s.on[i.to_u64()]
+            s.chosen = ""
+            cmds.haptic(.Select)
+            s.tell(mut cmds)
+            if s.on[i.to_u64()] { s.start(mut cmds) } else if s.count() == 0 { s.stop(mut cmds) }
+        }
+        .Level(i, to) => {
+            s.level[i.to_u64()] = to
+            s.chosen = ""
+            s.tell(mut cmds)
+        }
+        .Play => {
+            cmds.haptic(.Medium)
+            if s.playing {
+                s.stop(mut cmds)
+            } else {
+                if s.count() == 0 { s.on[0] = true }
+                s.tell(mut cmds)
+                s.start(mut cmds)
+            }
+        }
+        .Ready(i) => {
+            let m = ready_mixes()
+            s.use(m[i.to_u64()].name, m[i.to_u64()].levels)
+            cmds.haptic(.Select)
+            s.tell(mut cmds)
+            s.start(mut cmds)
+        }
+        .Mine(i) => {
+            let name = s.mixes[i.to_u64()].name.clone()
+            s.use(name, s.mixes[i.to_u64()].levels)
+            cmds.haptic(.Select)
+            s.tell(mut cmds)
+            s.start(mut cmds)
+        }
+        .Forget(i) => cmds.ask("Delete ${s.mixes[i.to_u64()].name}?", "", [
+            bone.Choice<Msg> { label: "Keep it", msg: .Nothing, cancel: true }, bone.Choice<Msg> { label: "Delete", msg: .Forgot(i), danger: true }
+        ])
+        .Forgot(i) => {
+            let left: Vec<Mix> = []
+            for k in 0..s.mixes.len() { if k != i.to_u64() { left.push(Mix { name: s.mixes[k].name.clone(), levels: s.mixes[k].levels }) } }
+            s.mixes = move left
+            cmds.save("mixes", mixes_to_text(s.mixes))
+        }
+        .Sheet(n) => {
+            s.sheet = n
+            s.name = ""
+            cmds.blur()
+        }
+        .Time(minutes) => {
+            s.minutes = minutes
+            s.now = cmds.time()
+            s.ends = s.now + minutes.to_i64() * 60_000
+            s.sheet = 0
+            cmds.knob(MASTER, 1.0)
+            cmds.haptic(.Select)
+        }
+        .Tick => {
+            s.now = cmds.time()
+            let left = s.left()
+            if left <= 0.0 {
+                s.stop(mut cmds)
+                s.minutes = 0
+            } else if left < FADE {
+                cmds.knob(MASTER, left / FADE)
+            }
+        }
+        .Name(t) => { s.name = move t }
+        .Keep => {
+            let name = if s.name.len() > 0 { s.name.clone() } else { "My mix ${s.mixes.len() + 1}" }
+            s.mixes.push(Mix { name: name.clone(), levels: s.levels() })
+            s.chosen = move name
+            s.sheet = 0
+            cmds.blur()
+            cmds.haptic(.Success)
+            cmds.save("mixes", mixes_to_text(s.mixes))
+            s.tell(mut cmds)
+        }
+        .Mixes(text) => { s.mixes = mixes_from_text(text) }
+        .Last(text) => {
+            let last = mixes_from_text(text)
+            if last.len() == 1 && s.count() == 0 { s.use(last[0].name, last[0].levels) }
+        }
+        .Nothing => ()
+    }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.status_bar(.Light)
+    v.stack("nav") { mut v =>
+        v.screen("home", bone.Screen { header: false, background: NIGHT }) { mut v => home(s, mut v) }
+        if s.sheet == 1 {
+            v.screen("timer", bone.Screen { presentation: .Sheet, half: true, background: CARD }) { mut v =>
+                v.on_back(.Sheet(0))
+                times(s, mut v)
+            }
+        }
+        if s.sheet == 2 {
+            v.screen("save", bone.Screen { presentation: .Sheet, background: CARD }) { mut v =>
+                v.on_back(.Sheet(0))
+                save(s, mut v)
+            }
+        }
+    }
+    v.call("mixes", "storage", "get", "[\"mixes\"]") { move r => .Mixes(r.body.clone()) }
+    v.call("last", "storage", "get", "[\"last\"]") { move r => .Last(r.body.clone()) }
+    if s.playing && s.minutes > 0 { v.every("tick", 1000.0, .Tick) }
+}
+
+fn home(s: State, mut v: bone.View<Msg>) {
+    let base = v.env.bottom
+    v.col("page", bone.Style { flex: 1.0, background: NIGHT, gradient_to: DUSK }) { mut v =>
+        v.scroll("all", bone.Style { padding_top: v.env.top + 20.0, padding_bottom: base + 130.0, gap: 22.0 }) { mut v =>
+            v.col("words", bone.Style { padding_x: 24.0, gap: 4.0 }) { mut v =>
+                v.text("title", greeting(v.clock().hour.to_u32()), bone.Style { font_size: 34.0, weight: .Bold, font: .Rounded, color: TEXT })
+                v.text("state", now_playing(s), bone.Style { font_size: 16.0, color: SOFT })
+            }
+            v.strip("mixes", bone.Style { gap: 10.0, padding_x: 24.0, height: 44.0 }, bone.ScrollOptions { bars: false }) { mut v =>
+                for i in 0..s.mixes.len() {
+                    chip(mut v, "mine$i", s.mixes[i].name, s.chosen == s.mixes[i].name, .Mine(i.to_u32()), .Some(.Forget(i.to_u32())))
+                }
+                let ready = ready_mixes()
+                for i in 0..ready.len() { chip(mut v, "ready$i", ready[i].name, s.chosen == ready[i].name, .Ready(i.to_u32()), .None) }
+            }
+            v.row("sounds", bone.Style { padding_x: 19.0, wrap: true, row_gap: 14.0 }) { mut v =>
+                let wide = (v.env.width - 38.0) / 4.0
+                for i in 0u32..SOUNDS { tile(s, mut v, i, wide) }
+            }
+            if s.count() > 0 { sliders(s, mut v) }
+        }
+        bar(s, mut v, base)
+    }
+}
+
+fn greeting(hour: u32) -> str {
+    if hour < 5 || hour >= 21 { "Good night" } else if hour < 12 { "Good morning" } else if hour < 18 { "Take a rest" } else { "Good evening" }
+}
+
+fn now_playing(s: State) -> str {
+    if s.count() == 0 { return "Tap a sound to begin" }
+    let list = s.chosen.clone()
+    if list.len() == 0 {
+        for i in 0u64..8u64 {
+            if !s.on[i] { continue }
+            if list.len() > 0 { list.push(" + ") }
+            list.push(NAMES[i])
+        }
+    }
+    list
+}
+
+fn chip(mut v: bone.View<Msg>, key: str, name: str, mine: bool, move msg: Msg, move hold: Option<Msg>) {
+    v.col(key, bone.Style {
+        height: 40.0, padding_x: 17.0, radius: 20.0, justify: .Center, press_opacity: 0.6
+        background: if mine { GLOW } else { CARD }
+    }) { mut v =>
+        v.on_press(msg.clone())
+        if hold is .Some(h) { v.on_long_press(h.clone()) }
+        v.text("name", name, bone.Style { font_size: 15.0, weight: .Medium, color: if mine { DARK } else { TEXT } })
+    }
+}
+
+fn tile(s: State, mut v: bone.View<Msg>, i: u32, wide: f32) {
+    let mine = s.on[i.to_u64()]
+    let lit = v.spring("lit$i", if mine { 1.0 } else { 0.0 }, bone.SMOOTH)
+    v.col("sound$i", bone.Style { width: wide, align: .Center, gap: 8.0, press_scale: 0.92 }) { mut v =>
+        v.on_press(.Tap(i))
+        v.label(if mine { "${NAMES[i.to_u64()]}, on" } else { NAMES[i.to_u64()].clone() })
+        v.col("round", bone.Style { width: 68.0, height: 68.0, radius: 34.0, align: .Center, justify: .Center, background: CARD.mix(GLOW, lit) }) { mut v =>
+            icon(mut v, "icon", NAMES[i.to_u64()], 32.0, if mine { DARK } else { TEXT })
+        }
+        v.text("name", NAMES[i.to_u64()], bone.Style { font_size: 13.0, weight: .Medium, color: if mine { TEXT } else { SOFT } })
+    }
+}
+
+/// What the two ends of each slider sound like.
+const ENDS: [(str, str); 8] = [
+    ("Drizzle", "Storm"), ("Far", "Near"), ("Calm", "Rough"), ("Breeze", "Gale"), ("Embers", "Big fire"), ("One cricket", "Many"), ("Slow", "Fast"), ("Brown", "White")
+]
+
+fn sliders(s: State, mut v: bone.View<Msg>) {
+    v.col("levels", bone.Style { margin_x: 24.0, padding: 18.0, radius: 24.0, background: CARD, gap: 18.0 }) { mut v =>
+        for i in 0u32..SOUNDS {
+            let k = i.to_u64()
+            if !s.on[k] { continue }
+            v.col("one$i", bone.Style { gap: 6.0 }) { mut v =>
+                v.row("top", bone.Style { justify: .Between }) { mut v =>
+                    v.text("name", NAMES[k], bone.Style { font_size: 15.0, weight: .Semibold, color: TEXT })
+                    v.text("ends", "${ENDS[k].0} to ${ENDS[k].1}", bone.Style { font_size: 12.0, color: SOFT })
+                }
+                v.slider("level", s.level[k], GLOW, bone.Style {}, |to| { .Level(i, to) })
+            }
+        }
+        v.button("save", "Save this mix", .Sheet(2), bone.Style { align_self: .Center, padding_x: 14.0, padding_y: 6.0, font_size: 15.0, weight: .Semibold, color: GLOW, press_opacity: 0.5 })
+    }
+}
+
+fn bar(s: State, mut v: bone.View<Msg>, base: f32) {
+    v.row("bar", bone.Style {
+        position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: 96.0 + base, padding_x: 24.0, padding_bottom: base, background: DARK
+        align: .Center, justify: .Between, radius_top_left: 28.0, radius_top_right: 28.0
+    }) { mut v =>
+        v.col("time", bone.Style { width: 120.0, gap: 2.0, press_opacity: 0.5 }) { mut v =>
+            v.on_press(.Sheet(1))
+            v.text("what", "Sleep timer", bone.Style { font_size: 12.0, color: SOFT })
+            v.text("left", timer_text(s), bone.Style { font_size: 17.0, weight: .Semibold, color: GLOW, tabular: true })
+        }
+        v.col("play", bone.Style { width: 68.0, height: 68.0, radius: 34.0, background: GLOW, align: .Center, justify: .Center, press_scale: 0.92 }) { mut v =>
+            v.on_press(.Play)
+            v.label(if s.playing { "Pause" } else { "Play" })
+            let full = bone.Shape { fill: .Solid(DARK) }
+            v.svg("sign", bone.Svg { vb_width: 24.0, vb_height: 24.0 }, bone.Style { width: 30.0, height: 30.0 }) { mut v =>
+                if s.playing {
+                    v.rect("a", 6.0, 5.0, 4.2, 14.0, 1.4, 1.4, full)
+                    v.rect("b", 13.8, 5.0, 4.2, 14.0, 1.4, 1.4, full)
+                } else {
+                    v.path("c", "M8 5.300v13.400a1 1 0 0 0 1.500.85l11-6.700a1 1 0 0 0 0-1.700l-11-6.700A1 1 0 0 0 8 5.300Z", full)
+                }
+            }
+        }
+        v.col("room", bone.Style { width: 120.0, align: .End }) { mut v =>
+            let n = s.count()
+            v.text("count", if n == 1 { "1 sound" } else { "$n sounds" }, bone.Style { font_size: 14.0, color: SOFT })
+        }
+    }
+}
+
+fn timer_text(s: State) -> str {
+    if s.minutes == 0 { return "Off" }
+    if !s.playing { return how_long(s.minutes) }
+    let left = s.left().ceil().to_u32()
+    let seconds = left % 60
+    if left >= 3600 { return "${left / 3600} h ${left / 60 % 60} min" }
+    if seconds < 10 { "${left / 60}:0$seconds" } else { "${left / 60}:$seconds" }
+}
+
+fn how_long(minutes: u32) -> str {
+    if minutes == 0 { "Play until I stop it" } else if minutes < 60 { "$minutes min" } else if minutes == 60 { "1 hour" } else if minutes == 90 { "1 hour 30" } else { "${minutes / 60} hours" }
+}
+
+fn times(s: State, mut v: bone.View<Msg>) {
+    v.scroll("list", bone.Style { padding_x: 24.0, padding_top: 14.0, padding_bottom: v.env.bottom + 20.0, gap: 14.0 }) { mut v =>
+        v.text("title", "Sleep timer", bone.Style { font_size: 22.0, weight: .Bold, font: .Rounded, color: TEXT })
+        v.text("about", "The sound fades out in the last 30 seconds.", bone.Style { font_size: 14.0, color: SOFT })
+        v.row("choices", bone.Style { wrap: true, gap: 10.0 }) { mut v =>
+            for minutes in TIMES {
+                let mine = s.minutes == minutes
+                v.button("t$minutes", how_long(minutes), .Time(minutes), bone.Style {
+                    padding_x: 17.0, padding_y: 11.0, radius: 21.0, font_size: 15.0, weight: .Medium, press_opacity: 0.6
+                    background: if mine { GLOW } else { bone.rgb(0x2A3358) }, color: if mine { DARK } else { TEXT }
+                })
+            }
+        }
+    }
+}
+
+fn save(s: State, mut v: bone.View<Msg>) {
+    v.col("form", bone.Style { padding_x: 24.0, padding_top: 14.0, gap: 16.0 }) { mut v =>
+        v.text("title", "Save this mix", bone.Style { font_size: 22.0, weight: .Bold, font: .Rounded, color: TEXT })
+        v.field("name", s.name, bone.Field { placeholder: "Its name", return_key: .Done, capitalize: .Sentences, autofocus: true }, bone.Style {
+            background: DUSK, color: TEXT, radius: 14.0, padding_x: 16.0, padding_y: 14.0, font_size: 17.0
+        }) { move t => .Name(move t) }
+        v.on_submit(.Keep)
+        v.button("keep", "Save", .Keep, bone.Style { background: GLOW, color: DARK, radius: 14.0, padding_y: 14.0, font_size: 17.0, weight: .Semibold, press_opacity: 0.6 })
+        v.text("tip", "Hold a saved mix to delete it.", bone.Style { font_size: 13.0, color: SOFT, text_align: .Center })
+    }
+}

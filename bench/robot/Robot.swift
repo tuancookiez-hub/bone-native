@@ -66,4 +66,20 @@ final class Robot: XCTestCase {
         app.buttons["Share"].tap(); sleep(3); shot("tour8")
         app.terminate(); app.launch(); XCTAssert(has("saved: Blood"), "saved data")
     }
+
+    /// The sleep app, slowly enough for a film.
+    func testSleep() {
+        let a = XCUIApplication(bundleIdentifier: "app.tuandev.dozewave")
+        a.launch()
+        XCTAssertTrue(a.buttons["Rain"].waitForExistence(timeout: 20)); sleep(2)
+        a.buttons["Rain"].tap(); sleep(1)
+        XCTAssertTrue(a.buttons["Pause"].waitForExistence(timeout: 5))
+        a.buttons["Fire"].tap(); sleep(1); a.buttons["Night"].tap(); sleep(1)
+        a.sliders.element(boundBy: 0).adjust(toNormalizedSliderPosition: 0.9); sleep(1)
+        a.buttons["Seaside"].tap(); sleep(2)
+        a.buttons.containing(NSPredicate(format: "label CONTAINS 'Sleep timer'")).firstMatch.tap(); sleep(2)
+        a.buttons["30 min"].tap(); sleep(3)
+        keep("sleep")
+        a.buttons["Pause"].tap(); XCTAssertTrue(a.buttons["Play"].waitForExistence(timeout: 5))
+    }
 }

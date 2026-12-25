@@ -10,10 +10,10 @@
 **Bone Native makes iPhone and Android apps in the [Blood](https://blood-lang.org) language.** You describe the screen once, and it keeps the phone's own
 views in step with it. There is no Swift, Java, Kotlin or JavaScript file, neither in your app nor in the framework.
 
-Early work. It runs in the iPhone simulator and the Android emulator, and [has not run on a real phone yet](#limits). An independent project, not
-affiliated with the Blood team.
+Early work. Its first full app, [Dozewave](#a-whole-app), runs on a real iPhone through TestFlight. On Android it has only [run in the emulator](#limits) so far.
+An independent project, not affiliated with the Blood team.
 
-[An app](#an-app) · [What works](#what-works) · [Not yet](#not-yet) · [Size and speed](#size-and-speed) · [Build it](#build-it) · [Examples](#examples) · [How it works](#how-it-works) · [Limits](#limits) · [Credits](#credits)
+[An app](#an-app) · [A whole app](#a-whole-app) · [What works](#what-works) · [Not yet](#not-yet) · [Size and speed](#size-and-speed) · [Build it](#build-it) · [Examples](#examples) · [How it works](#how-it-works) · [Limits](#limits) · [Credits](#credits)
 
 ## An app
 
@@ -71,6 +71,22 @@ test "a tap counts" {
 }
 ```
 
+## A whole app
+
+<img src="docs/assets/sleep.png" align="right" width="240" alt="Dozewave in the iPhone simulator. Rain and Fire are lit among eight round sound buttons. Below them each has a slider, then a link to save the mix, and at the bottom the sleep timer and a pause button.">
+
+**Dozewave** plays sounds to fall asleep to: rain, thunder, ocean, wind, fire, a summer night, a fan and plain noise.
+
+- **Mix them.** Every sound has its own slider, from drizzle to storm or from embers to a big fire. Six mixes are ready, and you can save your own.
+- **A sleep timer** fades the sound out over its last 30 seconds.
+- **There is not one recording in it.** The phone calculates every sound while you listen, so nothing repeats.
+- **No account, no ads, no internet.**
+
+It is **0.48 MB on the iPhone and 0.40 MB on Android**, icon included. That is 1,394 lines of Blood on a framework of 10,929, comments and tests counted.
+The code is in [`examples/sleep`](examples/sleep/app.blood).
+
+<br clear="right">
+
 ## What works
 
 <picture>
@@ -80,7 +96,7 @@ test "a tap counts" {
   <img src="docs/assets/features.webp" width="100%" alt="Six moving samples made of bones. A name is typed on a bone keyboard. A request goes out and a picture of a skull comes back. A long list scrolls past row 500. A page slides in from the side and a sheet from below. A switch turns on and a skull springs larger, with a slider below. A sound wave made of ribs.">
 </picture>
 
-Seen in the iPhone simulator and in the Android emulator. "Add-on" means React Native needs a separate package for it.
+Seen in the iPhone simulator and in the Android emulator; the real iPhone has only run Dozewave. "Add-on" means React Native needs a separate package for it.
 
 | | Bone Native | React Native |
 |---|---|---|
@@ -94,8 +110,8 @@ Seen in the iPhone simulator and in the Android emulator. "Add-on" means React N
 | Pages with a header and back, sheets | yes | add-on |
 | Questions (alerts), share sheet, links | yes | yes |
 | Clipboard, saved data | yes | add-on |
-| Haptics | yes, but never felt on a phone | add-on |
-| Sound that the app calculates live | yes, but never heard on a phone | add-on |
+| Haptics | yes, but not yet checked on a phone | add-on |
+| Sound that the app calculates live | yes, heard on a real iPhone | add-on |
 | SVG drawings | yes | add-on |
 | Text with mixed styles, own fonts | yes | yes |
 | Pull to refresh, rotation, the phone's text size | yes | yes |
@@ -120,63 +136,61 @@ If you need any of this today, take React Native.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/size-mobile.png">
-  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes on the iPhone, smaller is better. Bone Native 0.39 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
+  <img src="docs/assets/size.png" width="100%" alt="Bar chart of app sizes on the iPhone, smaller is better. Bone Native 0.37 megabytes, React Native 11.7, Flutter 14.2, SwiftUI 0.12.">
 </picture>
 
 <!-- The numbers are here and in docs/art/numbers.blood. Change both, then draw the charts again. -->
 
 | The same screen | Bone Native | React Native | Flutter | SwiftUI |
 |---|---|---|---|---|
-| App on the iPhone | 0.39 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
-| The same, zipped | 0.19 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
-| Memory | **12 MB** | 16 MB | - | 17 MB |
-| Start to first picture | 0.37 s | 0.40 s | - | 0.45 s |
-
-Our sizes are from the present build. Our memory and start are from an earlier, smaller one.
+| App on the iPhone | 0.37 MB | 11.7 MB | 14.2 MB | **0.12 MB** |
+| The same, zipped | 0.18 MB | 4.6 MB | 6.1 MB | **0.02 MB** |
+| Memory | **12 MB** | 16 MB | - | 16 MB |
 
 - **It is much smaller than React Native and Flutter.** Both put their own engine into every app, and React Native a JavaScript engine too.
 - **SwiftUI is smaller still,** because its engine is part of iOS. If you only need an iPhone app and like Swift, take it.
-- **We do not claim that it starts faster.** The single runs overlap.
+- **We claim no faster start on the iPhone.** With an earlier build the single runs overlapped, and the present one has not been timed.
 
 ### Android
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/size-android-mobile.png">
-  <img src="docs/assets/size-android.png" width="100%" alt="Bar chart of app sizes on Android, smaller is better. Bone Native 0.37 megabytes, React Native 15.0, Flutter 14.5, plain Kotlin 0.03.">
+  <img src="docs/assets/size-android.png" width="100%" alt="Bar chart of app sizes on Android, smaller is better. Bone Native 0.35 megabytes, React Native 15.0, Flutter 14.5, plain Kotlin 0.03.">
 </picture>
 
 | The same screen | Bone Native | React Native | Flutter | Kotlin |
 |---|---|---|---|---|
-| APK file | 0.37 MB | 15.0 MB | 14.5 MB | **0.03 MB** |
-| Unpacked | 0.35 MB | 16.3 MB | 14.9 MB | **0.07 MB** |
-| Memory | 35 MB | - | 142 MB | **30 MB** |
+| APK file | 0.35 MB | 15.0 MB | 14.5 MB | **0.03 MB** |
+| Unpacked | 0.33 MB | 16.3 MB | 14.9 MB | **0.07 MB** |
+| Memory | 30 MB | 88 MB | 136 MB | **25 MB** |
+| Cold start | **0.56 s** | 0.81 s | 1.82 s | 0.92 s |
 
 - **Plain Kotlin is smaller still,** for the same reason as SwiftUI: its views and its runtime are part of Android.
-- **We give no start times.** The emulator was too busy for a fair result.
+- **It starts first in the Android emulator.** That is the middle of ten starts; single runs of ours and React Native overlap. A real phone may differ.
 
 <details>
 <summary><b>How this was measured</b></summary>
 
 - **The screen** is the rain app: texts, a round button, a slider and four chips. Ours also calculates its rain sound, the others are silent.
   Their code is in [`bench/same-screen`](bench/same-screen).
-- **Versions:** Blood 0.0.22, React Native 0.89.1 without add-ons, Flutter 3.50.4, Xcode 27.0 RC.
+- **Versions:** Blood 0.0.23, React Native 0.89.1 without add-ons, Flutter 3.50.4, Xcode 27.0 RC.
 - **Size on the iPhone:** release builds for a real iPhone, without debug names and icon. Ours and SwiftUI are compiled for size, the other two with
   their usual release settings. The App Store packs apps a little differently.
-- **Memory and start** come from the iOS 27 simulator on a cloud Mac, not from an iPhone. Memory is the middle of seven runs, start of ten, in turns.
-  Start is what iOS itself logs; the runs went from 0.32 to 0.43 s here, 0.33 to 0.86 s in React Native and 0.35 to 0.91 s in SwiftUI.
-- **Start** was measured with a still older build of ours, of 0.52 MB.
-- **Flutter** has no release builds for the simulator, so it has no memory or start here.
+- **Memory on the iPhone** comes from the iOS 27 simulator on a cloud Mac, not from an iPhone. It is the middle of seven runs, in turns.
+- **Flutter** has no release builds for the simulator, so it has no memory there.
 - **Size on Android:** release builds for arm64 only, signed with one test key, no icon. React Native has Hermes and R8 on, Flutter splits by processor and
   leaves out debug names, Kotlin has R8 on and no libraries.
-- **Memory on Android** is the middle of five runs in an x86 emulator that translates arm64 code, which adds memory to ours and Flutter but not to Kotlin.
-  Ours is from a slightly earlier build. React Native's APK did not run there. All raw numbers: [`bench/android-results.md`](bench/android-results.md).
+- **Memory and start on Android** are the middle of five and of ten runs, in turns, in an x86 emulator on a quiet machine. It translates arm64 code, which costs
+  ours, React Native and Flutter time and memory, but not Kotlin. The starts went from 0.53 to 0.82 s here, 0.68 to 1.00 s in React Native, 1.65 to 2.61 s in
+  Flutter and 0.79 to 1.13 s in Kotlin.
+- **React Native's APK does not run in that emulator.** We ran a copy with the same code, whose libraries Android unpacks while installing. All raw numbers: [`bench/android-results.md`](bench/android-results.md).
 - How size grows in a large app has not been measured.
 
 </details>
 
 ## Build it
 
-Both need Blood 0.0.22 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.22), Python 3 and Git.
+Both need Blood 0.0.23 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.23), Python 3 and Git.
 
 ```sh
 git clone https://github.com/tuancookiez-hub/bone-native.git
@@ -185,7 +199,7 @@ cd bone-native
 
 ### iPhone
 
-You need a Mac with Xcode. We used Xcode 27; the apps ask for iOS 17 or newer.
+You need a Mac with Xcode. We used Xcode 27; the apps ask for iOS 17.4 or newer.
 
 ```sh
 tools/iphone.sh sim examples/rain                          # makes build/sim/Rain.app
@@ -195,7 +209,8 @@ xcrun simctl install booted build/sim/Rain.app
 xcrun simctl launch booted app.tuandev.bonerain
 ```
 
-`tools/iphone.sh phone examples/rain` builds for a real iPhone. To install that, sign it with your own Apple certificate.
+`tools/iphone.sh phone examples/rain` builds for a real iPhone. To install that, sign it with your own Apple certificate,
+or let [`tools/testflight.sh`](tools/testflight.sh) sign it and send it to TestFlight with your App Store Connect key.
 
 ### Android
 
@@ -217,8 +232,8 @@ which translates arm64. The script signs with a test key it makes itself; set `B
 
 ### Your own app
 
-Copy `examples/hello`, change the names in its `Info.plist`, and give the new folder to either script. On Android the app is named after the folder, and
-its id is set in `tools/android.sh`.
+Copy `examples/hello`, change the names and the id in its `Info.plist`, and give the new folder to either script. Both phones take them from there.
+For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for Android.
 
 `blood check` and `blood test` need no phone tools and also work on Windows.
 
@@ -227,6 +242,7 @@ its id is set in `tools/android.sh`.
 | | It shows |
 |---|---|
 | [`hello`](examples/hello/app.blood) | The counter above, with its test |
+| [`sleep`](examples/sleep/app.blood) | Dozewave, the whole app above: eight calculated sounds, mixes, saving, a sleep timer, drawn icons |
 | [`rain`](examples/rain/app.blood) | Rain to fall asleep to. There is no recording: [`rain.blood`](examples/rain/rain.blood) calculates every drop while it plays |
 | [`ink`](examples/ink/app.blood) | An SVG drawing, mixed text styles and a font of its own |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, a long list, questions, sharing, saving |
@@ -244,8 +260,8 @@ its id is set in `tools/android.sh`.
 - **On the iPhone it sends Objective-C messages to UIKit.** [`kit.blood`](bone/kit.blood) lists every one that is used.
 - **On Android it calls the system through JNI,** the table of functions that Android gives to native apps. [`java.blood`](bone/java.blood) makes the
   calls and [`droidkit.blood`](bone/droidkit.blood) lists them.
-- **Android needs one small Java class to report taps and other news.** Blood writes that class byte by byte when the app starts, in
-  [`dex.blood`](bone/dex.blood). So there is no Java file and no Java compiler.
+- **Android needs two small Java classes,** one to report taps and other news, one for the screen reader. Blood writes both byte by byte when the app starts,
+  in [`dex.blood`](bone/dex.blood). So there is no Java file and no Java compiler.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
 - **Sound has a thread of its own.** The screen passes it 16 numbers and never makes it wait.
 
@@ -253,8 +269,8 @@ its id is set in `tools/android.sh`.
 |---|---|
 | `bone` | The framework. `kit`, `host`, `work` and `start` are the iPhone side; `java`, `dex` and the files that begin with `droid` are the Android side |
 | `entry`, `droid` | The functions that iOS and Android call, the same for every app |
-| `examples` | The four apps above |
-| `tools` | The build scripts |
+| `examples` | The five apps above |
+| `tools` | The scripts that build, and the one for TestFlight |
 | `bench` | The same screen in other frameworks, the measuring scripts and the robot |
 | `docs/art` | The pictures of this page, made with [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) |
 
@@ -264,10 +280,9 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
 
 ## Limits
 
-- **It has never run on a real iPhone or a real Android phone,** only in the simulator and the emulator.
-- **Nobody has heard its sound from a phone yet.**
-- **The App Store may refuse it.** Programs from Blood 0.0.22 contain two private Apple calls (`___ulock_wait`, `___ulock_wake`). The fix
-  in Blood came after that release.
+- **It has run on one real iPhone, with one app, and on no real Android phone.** Not checked there yet: sound with the screen locked, and the sleep timer.
+- **No app made with it has been through App Store review.** Apple has accepted one for TestFlight. Use Blood 0.0.23 or newer: programs from 0.0.22 contain two
+  private Apple calls (`___ulock_wait`, `___ulock_wake`).
 - **Android builds are arm64 only.** When Android closes the app and opens it again, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
 - It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.

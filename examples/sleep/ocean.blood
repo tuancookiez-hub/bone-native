@@ -1,0 +1,169 @@
+/// Ocean: every wave swells, breaks, and pulls its foam back down the beach. Each one has its own
+/// size, speed and place, and up to four overlap.
+namespace app
+
+priv const WAVES: u64 = 4
+
+@derive(Copy)
+priv struct Wave {
+    live: bool = false
+    /// Seconds since the wave started.
+    age: f32 = 0.0
+    swell: f32 = 4.0
+    fade: f32 = 3.0
+    size: f32 = 0.0
+    from: f32 = 0.0
+    to: f32 = 0.0
+    // Levels now, and how much each moves in one sample.
+    deep: f32 = 0.0
+    deep_d: f32 = 0.0
+    crash: f32 = 0.0
+    crash_d: f32 = 0.0
+    foam: f32 = 0.0
+    foam_d: f32 = 0.0
+    left: f32 = 0.7
+    right: f32 = 0.7
+    deep_f: audio.CytomicSvf = audio.CytomicSvf {}
+    crash_l: audio.CytomicSvf = audio.CytomicSvf {}
+    crash_r: audio.CytomicSvf = audio.CytomicSvf {}
+    foam_l: audio.CytomicSvf = audio.CytomicSvf {}
+    foam_r: audio.CytomicSvf = audio.CytomicSvf {}
+    soft_l: audio.CytomicSvf = audio.CytomicSvf {}
+    soft_r: audio.CytomicSvf = audio.CytomicSvf {}
+}
+
+pub struct Ocean {
+    seed: u64
+    waves: Vec<Wave>
+    wait: f32 = 0.5
+    clock: u32 = 0u32
+    bed_l: audio.CytomicSvf
+    bed_r: audio.CytomicSvf
+    far_l: audio.CytomicSvf
+    far_r: audio.CytomicSvf
+    swell: Drift
+    /// Takes out rumble that is too low to hear.
+    sub_l: audio.CytomicSvf
+    sub_r: audio.CytomicSvf
+    far: f32 = 0.0
+    /// Bursting bubbles in the foam.
+    fizz_l: f32 = 0.0
+    fizz_r: f32 = 0.0
+}
+
+pub fn Ocean.new(seed: u64) -> Ocean {
+    let s = seed
+    Ocean {
+        seed: audio.hash_event_seed(s, 2u32, 0u32)
+        waves: Vec.filled(WAVES, Wave {})
+        bed_l: audio.CytomicSvf.new(130.0, 0.6)
+        bed_r: audio.CytomicSvf.new(130.0, 0.6)
+        far_l: audio.CytomicSvf.new(750.0, 0.5)
+        far_r: audio.CytomicSvf.new(750.0, 0.5)
+        sub_l: audio.CytomicSvf.new(42.0, 0.6)
+        sub_r: audio.CytomicSvf.new(42.0, 0.6)
+        swell: Drift.new(audio.hash_event_seed(s, 2u32, 1u32), 7.0)
+    }
+}
+
+/// `amount` goes from a calm bay (0) to a rough sea (1).
+pub fn Ocean.step(mut o: Ocean, amount: f32) -> (f32, f32) {
+    if o.clock == 0u32 {
+        o.clock = BLOCK
+        o.control(amount)
+    }
+    o.clock -= 1u32
+
+    let nl = audio.rng_bipolar(mut o.seed)
+    let nr = audio.rng_bipolar(mut o.seed)
+    let l = 0.30 * o.bed_l.step(.LowPass, nl) + o.far * o.far_l.step(.LowPass, nl)
+    let r = 0.30 * o.bed_r.step(.LowPass, nr) + o.far * o.far_r.step(.LowPass, nr)
+
+    // Sparse little pops, smoothed, make the foam fizz instead of hiss.
+    if audio.rng_u01(mut o.seed) < 0.02 { o.fizz_l = 1.0 }
+    if audio.rng_u01(mut o.seed) < 0.02 { o.fizz_r = 1.0 }
+    o.fizz_l *= 0.985
+    o.fizz_r *= 0.985
+
+    for i in 0..WAVES {
+        if !o.waves[i].live { continue }
+        let w = o.waves[i]
+        w.deep += w.deep_d
+        w.crash += w.crash_d
+        w.foam += w.foam_d
+        let a = audio.rng_bipolar(mut o.seed)
+        let b = audio.rng_bipolar(mut o.seed)
+        let deep = w.deep * w.deep_f.step(.LowPass, a)
+        let cl = w.crash * w.crash_l.step(.LowPass, a)
+        let cr = w.crash * w.crash_r.step(.LowPass, b)
+        let fl = w.foam * w.soft_l.step(.LowPass, w.foam_l.step(.HighPass, b)) * (0.35 + 0.9 * o.fizz_l)
+        let fr = w.foam * w.soft_r.step(.LowPass, w.foam_r.step(.HighPass, a)) * (0.35 + 0.9 * o.fizz_r)
+        l += deep + w.left * (cl + fl)
+        r += deep + w.right * (cr + fr)
+        o.waves[i] = w
+    }
+    (o.sub_l.step(.HighPass, l), o.sub_r.step(.HighPass, r))
+}
+
+/// Starts waves and moves their levels and colors, once per block.
+priv fn Ocean.control(mut o: Ocean, amount: f32) {
+    let dt = 1.0 / BLOCKS_PER_S
+    o.far = mix(0.09, 0.26, amount) * mix(0.75, 1.25, o.swell.step())
+    o.wait -= dt
+    if o.wait <= 0.0 {
+        o.start(amount)
+        o.wait = mix(8.5, 5.0, amount) + 4.0 * audio.rng_u01(mut o.seed)
+    }
+    let step = 1.0 / BLOCK.to_f32()
+    for i in 0..WAVES {
+        if !o.waves[i].live { continue }
+        let w = o.waves[i]
+        w.age += dt
+        // Seconds after the wave breaks. Negative while it swells.
+        let t = w.age - w.swell
+        let up = smooth(0.0, w.swell, w.age)
+        let deep: f32 = if t < 0.0 { up * up } else { audio.fast_exp(-t / 1.7) }
+        let broke = smooth(-2.6, 0.6, t)
+        let crash: f32 = 0.25 * up * up + 0.75 * broke
+        if t > 0.6 { crash *= audio.fast_exp(-(t - 0.6) / w.fade) }
+        let foam: f32 = smooth(-0.8, 2.2, t)
+        if t > 2.2 { foam *= audio.fast_exp(-(t - 2.2) / (w.fade * 1.25)) }
+        // Bright as it breaks, darker as the water runs back.
+        let bright = broke * audio.fast_exp(-std.num.max(0.0, t) / 2.4)
+        let hz = 380.0 + 700.0 * up + 4600.0 * w.size * bright
+        w.crash_l.set_params(hz, 0.55)
+        w.crash_r.set_params(hz * 0.94, 0.55)
+        let thin = 2300.0 + 2600.0 * smooth(0.5, 7.0, t)
+        w.foam_l.set_params(thin, 0.55)
+        w.foam_r.set_params(thin * 1.05, 0.55)
+        w.deep_d = (0.8 * w.size * deep - w.deep) * step
+        w.crash_d = (0.34 * w.size * crash - w.crash) * step
+        w.foam_d = (0.12 * w.size * foam - w.foam) * step
+        // The break runs along the beach.
+        let (left, right) = audio.equal_power_pan(mix(w.from, w.to, smooth(-1.5, 6.0, t)))
+        w.left = left
+        w.right = right
+        if t > 7.0 * w.fade { w.live = false }
+        o.waves[i] = w
+    }
+}
+
+priv fn Ocean.start(mut o: Ocean, amount: f32) {
+    for i in 0..WAVES {
+        if o.waves[i].live { continue }
+        let side = 0.65 * audio.rng_bipolar(mut o.seed)
+        let u = audio.rng_u01(mut o.seed)
+        o.waves[i] = Wave {
+            live: true
+            swell: mix(3.2, 5.2, audio.rng_u01(mut o.seed))
+            fade: mix(1.7, 2.9, audio.rng_u01(mut o.seed))
+            size: mix(0.35, 0.8, amount) * mix(0.65, 1.25, u)
+            from: side
+            to: -0.6 * side
+            soft_l: audio.CytomicSvf.new(6500.0, 0.5)
+            soft_r: audio.CytomicSvf.new(6200.0, 0.5)
+            deep_f: audio.CytomicSvf.new(mix(110.0, 170.0, audio.rng_u01(mut o.seed)), 0.7)
+        }
+        return
+    }
+}
