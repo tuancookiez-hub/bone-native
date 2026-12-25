@@ -41,6 +41,10 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
             e.done()
             return 0
         }
+        if e.kind == bone.AT_LINE {
+            d.fit_line(e.what, args)
+            return 0
+        }
         if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {
             d.frame()
             // While the app is busy with the last news, more of it is dropped, as on the iPhone.

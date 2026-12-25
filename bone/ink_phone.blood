@@ -1,0 +1,194 @@
+/// Draws shapes, mixed texts and own fonts on the iPhone. `ink.blood` says what to draw.
+namespace bone
+
+/// Draws the shapes of an svg, or borders on single sides, when they or the size changed. All of them live in one layer.
+pub fn Host.draw_ink<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) needs { Kit } {
+    let p = h.pieces[slot]
+    if !p.stale && f == p.frame { return }
+    h.pieces[slot].stale = false
+    let s = h.app.view.tree.nodes[i].style
+    let svg = is_svg(p.view)
+    if !svg && !s.has_edges() && p.ink == 0 { return }
+    let shapes = if svg { h.app.view.tree.ink(i.to_u32(), f.w, f.h) } else if s.has_edges() { s.edges(f.w, f.h) } else { [] }
+    if p.ink == 0 {
+        if shapes.is_empty() { return }
+        let all = Kit.make(Kit.class(c"CALayer"))
+        Kit.insert_layer(Kit.layer(Obj { raw: p.obj }), all, if p.gradient == 0 { 0 } else { 1 })
+        // The layer above holds it now.
+        Kit.release(all)
+        h.pieces[slot].ink = all.raw
+    }
+    let all = Obj { raw: h.pieces[slot].ink }
+    let old = Obj { raw: Kit.layers(all) }
+    let had = if old.raw == 0 { 0 } else { Kit.count(old) }
+    // A copy, because the list changes when layers come and go.
+    let layers: Vec<u64> = []
+    for n in 0..had { layers.push(Kit.item(old, n).raw) }
+    for n in shapes.len()..std.num.max(had, shapes.len()) { Kit.leave_layer(Obj { raw: layers[n] }) }
+    for n in 0..shapes.len() {
+        if n >= had {
+            let new = Kit.make(Kit.class(c"CAShapeLayer"))
+            Kit.set_sharp(new, h.env.scale.to_f64())
+            Kit.insert_layer(all, new, n.to_u32())
+            Kit.release(new)
+            layers.push(new.raw)
+        }
+        draw_shape(Obj { raw: layers[n] }, shapes[n])
+    }
+}
+
+priv fn draw_shape(o: Obj, s: InkShape) needs { Kit } {
+    let p = Kit.path()
+    let at: u64 = 0
+    for step in s.path.steps {
+        match step {
+            .Move => {
+                Kit.path_move(p, 0, s.path.at[at], s.path.at[at + 1])
+                at += 2
+            }
+            .Line => {
+                Kit.path_line(p, 0, s.path.at[at], s.path.at[at + 1])
+                at += 2
+            }
+            .Curve => {
+                Kit.path_curve(p, 0, s.path.at[at], s.path.at[at + 1], s.path.at[at + 2], s.path.at[at + 3], s.path.at[at + 4], s.path.at[at + 5])
+                at += 6
+            }
+            .Close => Kit.path_close(p)
+        }
+    }
+    Kit.set_path(o, p)
+    Kit.path_end(p)
+    Kit.set_fill(o, Kit.core(paint(s.fill)))
+    Kit.set_fill_rule(o, words(if s.evenodd { "even-odd" } else { "non-zero" }))
+    Kit.set_stroke(o, Kit.core(paint(s.stroke)))
+    Kit.set_line(o, if s.stroke.argb >> 24 == 0 { 0.0 } else { s.width.to_f64() })
+    Kit.set_cap(o, words(if s.cap == 1 { "round" } else if s.cap == 2 { "square" } else { "butt" }))
+    Kit.set_join(o, words(if s.join == 1 { "round" } else if s.join == 2 { "bevel" } else { "miter" }))
+    Kit.set_miter(o, s.miter.to_f64())
+    Kit.set_seen(o, s.opacity)
+}
+
+/// The iPhone rounds each corner or leaves it sharp, all with one radius: the largest that the style asks for.
+pub fn Style.round(s: Style, layer: Obj) needs { Kit } {
+    let c = s.corners()
+    let most: f32 = 0.0
+    for v in c { most = std.num.max(most, v) }
+    Kit.set_radius(layer, most.to_f64())
+    // Bottom left comes before bottom right here.
+    let bits: [u64; 4] = [1, 2, 8, 4]
+    let which: u64 = 0
+    for n in 0u64..4u64 { which |= if c[n] > 0.0 { bits[n] } else { 0 } }
+    Kit.set_corners(layer, if which == 0 { 15 } else { which })
+}
+
+/// The name that the iPhone knows an app's own font by, as an Objective-C text. The file `assets/fonts/NAME.ttf` or `.otf` is
+/// read when the font is first used, so an app has nothing to list. Without such a file it is the name itself, which finds the
+/// fonts that every iPhone has, such as "Georgia".
+priv fn Host.face<S, Msg>(mut h: Host<S, Msg>, id: u64) -> Obj needs { Kit } {
+    while h.faces.len() <= id { h.faces.push(0) }
+    if h.faces[id] != 0 { return Obj { raw: h.faces[id] } }
+    let name = words(h.app.view.fonts[id])
+    let bundle = Kit.bundle(Kit.class(c"NSBundle"))
+    let file = Kit.file(bundle, name, words("ttf"), words("fonts"))
+    if file == 0 { file = Kit.file(bundle, name, words("otf"), words("fonts")) }
+    let known: u64 = 0
+    if file != 0 {
+        let url = Kit.file_url(Kit.class(c"NSURL"), Obj { raw: file })
+        let _ = Kit.add_font(url, 1, 0)
+        let list = Kit.fonts_in(url)
+        if list != 0 {
+            if Kit.count(Obj { raw: list }) > 0 { known = Kit.font_fact(Kit.item(Obj { raw: list }, 0), words("NSFontNameAttribute")) }
+            Kit.release(Obj { raw: list })
+        }
+    }
+    h.faces[id] = if known != 0 { known } else { Kit.hold(name).raw }
+    Obj { raw: h.faces[id] }
+}
+
+/// The font of a style, and whether its letters still have to be slanted because it has no italic ones.
+pub fn Host.font<S, Msg>(mut h: Host<S, Msg>, s: Style) -> (Obj, bool) needs { Kit } {
+    let weight: f64 = match s.weight {
+        .Light => -0.4
+        .Medium => 0.23
+        .Semibold => 0.3
+        .Bold => 0.4
+        .Heavy => 0.56
+        .Black => 0.62
+        _ => 0.0
+    }
+    let size = known(s.font_size, 14.0)
+    let class = Kit.class(c"UIFont")
+    let font = if s.font is .Condensed { Kit.wide_font(class, size, weight, -0.2) } else if s.tabular { Kit.digit_font(class, size, weight) } else { Kit.font(class, size, weight) }
+    if s.font is .Named(id) {
+        let own = Kit.font_named(class, h.face(id.to_u64()), size)
+        if own != 0 { font = Obj { raw: own } }
+    }
+    let design = match s.font {
+        .Rounded => "NSCTFontUIFontDesignRounded"
+        .Serif => "NSCTFontUIFontDesignSerif"
+        .Mono => "NSCTFontUIFontDesignMonospaced"
+        _ => ""
+    }
+    if design.len() > 0 {
+        let d = Kit.design(Kit.descriptor(font), words(design))
+        if d.raw != 0 { font = Kit.font_of(class, d, size) }
+    }
+    if !s.italic { return (font, false) }
+    let d = Kit.descriptor(font)
+    let leaning = Kit.with_traits(d, Kit.font_traits(d) | 1)
+    if leaning != 0 { font = Kit.font_of(class, Obj { raw: leaning }, size) }
+    (font, Kit.font_traits(Kit.descriptor(font)) & 1 == 0)
+}
+
+priv fn sides(a: TextAlign) -> i64 {
+    match a {
+        .Center => 1
+        .Right => 2
+        .Left => 0
+        .Auto => 4
+    }
+}
+
+/// Words with looks of their own. Returns false when the label's plain text is enough. A label that once had looks keeps them for
+/// plain words too, so from then on it always gets them this way.
+pub fn Host.dress_runs<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, s: Style, slant: bool) -> bool needs { Kit } {
+    let own = slant || s.line_height != UNSET || s.letter_spacing != UNSET || !(s.line is .None) || h.app.view.tree.is_mixed(i)
+    if !own && h.pieces[slot].told == 0 { return false }
+    h.pieces[slot].told = 1
+    let runs = h.app.view.tree.runs(i)
+    let page = Kit.make(Kit.class(c"NSMutableParagraphStyle"))
+    Kit.set_side(page, sides(s.text_align))
+    Kit.set_break(page, 4)
+    // The iPhone puts all spare height above the letters. Half of it belongs below.
+    let lift: f64 = 0.0
+    if s.line_height != UNSET {
+        let tall: f64 = 0.0
+        for r in runs { tall = std.num.max(tall, Kit.line_height(h.font(r.style).0)) }
+        lift = (s.line_height.to_f64() - tall) / 2.0
+        Kit.set_least(page, s.line_height.to_f64())
+        Kit.set_most(page, s.line_height.to_f64())
+    }
+    let all = Kit.make(Kit.class(c"NSMutableAttributedString"))
+    let numbers = Kit.class(c"NSNumber")
+    for r in runs {
+        let (font, lean) = h.font(r.style)
+        let looks = Kit.nothing(Kit.class(c"NSMutableDictionary"))
+        Kit.save(looks, font, words("NSFont"))
+        Kit.save(looks, paint(r.style.color), words("NSColor"))
+        Kit.save(looks, page, words("NSParagraphStyle"))
+        if r.style.background.argb != 0 { Kit.save(looks, paint(r.style.background), words("NSBackgroundColor")) }
+        if r.style.letter_spacing != UNSET { Kit.save(looks, Kit.real(numbers, r.style.letter_spacing.to_f64()), words("NSKern")) }
+        if r.style.line is .Under { Kit.save(looks, Kit.number(numbers, 1), words("NSUnderline")) }
+        if r.style.line is .Through { Kit.save(looks, Kit.number(numbers, 1), words("NSStrikethrough")) }
+        if lift != 0.0 { Kit.save(looks, Kit.real(numbers, lift), words("NSBaselineOffset")) }
+        if lean { Kit.save(looks, Kit.real(numbers, 0.2), words("NSObliqueness")) }
+        let part = Kit.styled(Kit.alloc(Kit.class(c"NSAttributedString")), words(r.text), looks)
+        Kit.append(all, part)
+        Kit.release(part)
+    }
+    Kit.set_rich(o, all)
+    Kit.release(all)
+    Kit.release(page)
+    true
+}

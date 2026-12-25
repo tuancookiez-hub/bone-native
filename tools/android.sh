@@ -15,7 +15,9 @@ rm -rf "$out/$name"; mkdir -p "$out/$name/lib/arm64-v8a"
 # Built for size, like the iPhone app.
 blood build droid --release --opt=${BONE_OPT:-z} --lto=full --emit cdylib --target android-arm64 -o "$out/$name/lib/arm64-v8a/libapp.so"
 sed -e "s/{id}/app.tuandev.bone$short/" -e "s/{name}/$name/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
-"$tools/aapt2" link -I "$platform/android.jar" --manifest "$out/$name/AndroidManifest.xml" -o "$out/$name.raw"
+# Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
+extra=(); if [ -d "$app/assets" ]; then extra=(-A "$app/assets"); fi
+"$tools/aapt2" link ${extra[@]+"${extra[@]}"} -I "$platform/android.jar" --manifest "$out/$name/AndroidManifest.xml" -o "$out/$name.raw"
 (cd "$out/$name" && zip -q0r "../$name.raw" lib)
 "$tools/zipalign" -f -P 16 4 "$out/$name.raw" "$out/$name.apk"
 key=${BONE_KEY:-$out/debug.keystore}

@@ -1,0 +1,307 @@
+/// Reads the path language of SVG, "M3 4l5 0z", into four simple steps that both phones can draw. Arcs and the shorter curves
+/// become cubic curves. A mistake in a path ends it there, and what came before is drawn, as in browsers.
+namespace bone
+
+@derive(Copy, Eq, Show)
+pub enum Step { Move, Line, Curve, Close }
+
+/// Where a pen goes. A move and a line have two numbers in `at`, a curve has six, and closing has none.
+pub struct Trace {
+    pub steps: Vec<Step> = []
+    pub at: Vec<f64> = []
+}
+
+pub fn Trace.move_to(mut t: Trace, x: f64, y: f64) {
+    t.steps.push(.Move)
+    t.at.push(x)
+    t.at.push(y)
+}
+
+pub fn Trace.line_to(mut t: Trace, x: f64, y: f64) {
+    t.steps.push(.Line)
+    t.at.push(x)
+    t.at.push(y)
+}
+
+pub fn Trace.curve_to(mut t: Trace, ax: f64, ay: f64, bx: f64, by: f64, x: f64, y: f64) {
+    t.steps.push(.Curve)
+    t.at.push(ax)
+    t.at.push(ay)
+    t.at.push(bx)
+    t.at.push(by)
+    t.at.push(x)
+    t.at.push(y)
+}
+
+pub fn Trace.close(mut t: Trace) { t.steps.push(.Close) }
+
+/// Stretches everything, then moves it.
+pub fn Trace.fit(mut t: Trace, kx: f64, ky: f64, dx: f64, dy: f64) {
+    for i in 0..t.at.len() { t.at[i] = if i % 2 == 0 { t.at[i] * kx + dx } else { t.at[i] * ky + dy } }
+}
+
+priv fn path_gap(c: u8) -> bool { c == ' ' || c == ',' || c == 9 || c == 10 || c == 12 || c == 13 }
+
+priv fn path_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// The place of the next sign that is not a space or a comma.
+priv fn path_skip(d: str, from: u64) -> u64 {
+    let i = from
+    while i < d.len() && path_gap(d.byte(i)) { i += 1 }
+    i
+}
+
+/// The next number, and where it ends. "1.5.5" is two numbers, and so is "1-2". Without a number, the end is where it began.
+priv fn path_number(d: str, from: u64) -> (f64, u64) {
+    let i = path_skip(d, from)
+    let minus = i < d.len() && d.byte(i) == '-'
+    if i < d.len() && (minus || d.byte(i) == '+') { i += 1 }
+    let n: f64 = 0.0
+    let places: i64 = 0
+    let point = false
+    let digits: u64 = 0
+    while i < d.len() {
+        let c = d.byte(i)
+        if path_digit(c) {
+            n = n * 10.0 + (c - '0').to_f64()
+            digits += 1
+            if point { places -= 1 }
+        } else if c == '.' && !point {
+            point = true
+        } else {
+            break
+        }
+        i += 1
+    }
+    if digits == 0 { return (0.0, from) }
+    if i < d.len() && (d.byte(i) == 'e' || d.byte(i) == 'E') {
+        let j = i + 1
+        let down = j < d.len() && d.byte(j) == '-'
+        if j < d.len() && (down || d.byte(j) == '+') { j += 1 }
+        if j < d.len() && path_digit(d.byte(j)) {
+            let e: i64 = 0
+            while j < d.len() && path_digit(d.byte(j)) {
+                if e < 1000 { e = e * 10 + (d.byte(j) - '0').to_i64() }
+                j += 1
+            }
+            places += if down { -e } else { e }
+            i = j
+        }
+    }
+    let scale: f64 = 1.0
+    for _ in 0..std.num.min(places.abs(), 300) { scale *= 10.0 }
+    let v = if places < 0 { n / scale } else { n * scale }
+    (if minus { -v } else { v }, i)
+}
+
+/// The two flags of an arc may stand right before the next number: "a4 4 0 012 3".
+priv fn path_flag(d: str, from: u64) -> (f64, u64) {
+    let i = path_skip(d, from)
+    if i < d.len() && d.byte(i) == '0' { return (0.0, i + 1) }
+    if i < d.len() && d.byte(i) == '1' { return (1.0, i + 1) }
+    (0.0, from)
+}
+
+/// How many numbers a command takes.
+priv fn path_needs(c: u8) -> u64 {
+    if c == 'M' || c == 'L' || c == 'T' { 2 } else if c == 'H' || c == 'V' { 1 } else if c == 'S' || c == 'Q' { 4 } else if c == 'C' { 6 } else if c == 'A' { 7 } else { 0 }
+}
+
+pub fn read_path(d: str) -> Trace {
+    let t = Trace {}
+    let at = path_skip(d, 0)
+    let cmd: u8 = 0
+    let small = false
+    // The pen, the start of the present part, and the last handle, with the command it came from.
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let sx: f64 = 0.0
+    let sy: f64 = 0.0
+    let hx: f64 = 0.0
+    let hy: f64 = 0.0
+    let last: u8 = 0
+    while at < d.len() {
+        let c = d.byte(at)
+        if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+            small = c >= 'a'
+            let next: u8 = if small { c - 32 } else { c }
+            at += 1
+            if t.steps.is_empty() && next != 'M' { break }
+            if next == 'Z' {
+                t.close()
+                x = sx
+                y = sy
+                last = 'Z'
+                cmd = 0
+                at = path_skip(d, at)
+                continue
+            }
+            cmd = next
+        }
+        let count = path_needs(cmd)
+        if count == 0 { break }
+        let n: [f64; 7] = [0.0; 7]
+        let whole = true
+        for i in 0..count {
+            let (v, end) = if cmd == 'A' && (i == 3 || i == 4) { path_flag(d, at) } else { path_number(d, at) }
+            if end == at {
+                whole = false
+                break
+            }
+            n[i] = v
+            at = end
+        }
+        if !whole { break }
+        // From here on, everything is measured from the corner.
+        let ox = if small { x } else { 0.0 }
+        let oy = if small { y } else { 0.0 }
+        // After closing, the next line starts a new part at the same place.
+        if last == 'Z' && cmd != 'M' { t.move_to(x, y) }
+        if cmd == 'M' {
+            x = n[0] + ox
+            y = n[1] + oy
+            sx = x
+            sy = y
+            t.move_to(x, y)
+        } else if cmd == 'L' || cmd == 'H' || cmd == 'V' {
+            if cmd == 'L' { y = n[1] + oy }
+            if cmd == 'V' { y = n[0] + oy } else { x = n[0] + ox }
+            t.line_to(x, y)
+        } else if cmd == 'C' || cmd == 'S' {
+            let short = cmd == 'S'
+            let curved = last == 'C' || last == 'S'
+            let ax = if !short { n[0] + ox } else if curved { 2.0 * x - hx } else { x }
+            let ay = if !short { n[1] + oy } else if curved { 2.0 * y - hy } else { y }
+            let k: u64 = if short { 0 } else { 2 }
+            hx = n[k] + ox
+            hy = n[k + 1] + oy
+            x = n[k + 2] + ox
+            y = n[k + 3] + oy
+            t.curve_to(ax, ay, hx, hy, x, y)
+        } else if cmd == 'Q' || cmd == 'T' {
+            let short = cmd == 'T'
+            let curved = last == 'Q' || last == 'T'
+            hx = if !short { n[0] + ox } else if curved { 2.0 * x - hx } else { x }
+            hy = if !short { n[1] + oy } else if curved { 2.0 * y - hy } else { y }
+            let k: u64 = if short { 0 } else { 2 }
+            let ex = n[k] + ox
+            let ey = n[k + 1] + oy
+            t.curve_to(x + (hx - x) * 2.0 / 3.0, y + (hy - y) * 2.0 / 3.0, ex + (hx - ex) * 2.0 / 3.0, ey + (hy - ey) * 2.0 / 3.0, ex, ey)
+            x = ex
+            y = ey
+        } else {
+            t.arc_to(x, y, n[0], n[1], n[2], n[3] == 1.0, n[4] == 1.0, n[5] + ox, n[6] + oy)
+            x = n[5] + ox
+            y = n[6] + oy
+        }
+        last = cmd
+        // More numbers after a move are lines.
+        if cmd == 'M' { cmd = 'L' }
+        at = path_skip(d, at)
+    }
+    t
+}
+
+/// An arc of an ellipse from one point to another, as the SVG book computes it (appendix B.2.4), in pieces of a quarter turn at most.
+priv fn Trace.arc_to(mut t: Trace, x1: f64, y1: f64, wide: f64, high: f64, tilt: f64, large: bool, sweep: bool, x2: f64, y2: f64) {
+    if x1 == x2 && y1 == y2 { return }
+    let rx = wide.abs()
+    let ry = high.abs()
+    if rx == 0.0 || ry == 0.0 {
+        t.line_to(x2, y2)
+        return
+    }
+    let turn = tilt * std.f64.PI / 180.0
+    let (sin, cos) = (turn.sin(), turn.cos())
+    let mx = (x1 - x2) / 2.0
+    let my = (y1 - y2) / 2.0
+    let px = cos * mx + sin * my
+    let py = cos * my - sin * mx
+    // An ellipse that is too small to reach grows until it does.
+    let grow = px * px / (rx * rx) + py * py / (ry * ry)
+    if grow > 1.0 {
+        rx *= grow.sqrt()
+        ry *= grow.sqrt()
+    }
+    let under = rx * rx * py * py + ry * ry * px * px
+    let over = rx * rx * ry * ry - under
+    let far = if over <= 0.0 { 0.0 } else { (over / under).sqrt() }
+    if large == sweep { far = 0.0 - far }
+    let qx = far * rx * py / ry
+    let qy = 0.0 - far * ry * px / rx
+    let mid_x = cos * qx - sin * qy + (x1 + x2) / 2.0
+    let mid_y = sin * qx + cos * qy + (y1 + y2) / 2.0
+    let from = std.f64.atan2((py - qy) / ry, (px - qx) / rx)
+    let to = std.f64.atan2((0.0 - py - qy) / ry, (0.0 - px - qx) / rx)
+    let all = to - from
+    if sweep && all < 0.0 { all += std.f64.TAU }
+    if !sweep && all > 0.0 { all -= std.f64.TAU }
+    let parts = std.num.max((all.abs() / std.f64.HALF_PI - 0.000001).ceil(), 1.0)
+    let each = all / parts
+    let k = 4.0 / 3.0 * (each / 4.0).tan()
+    for i in 0..parts.to_u64() {
+        let a = from + each * i.to_f64()
+        let b = a + each
+        // The ends and the handles on a circle of size one, then stretched, tilted and moved.
+        let list = [a.cos() - k * a.sin(), a.sin() + k * a.cos(), b.cos() + k * b.sin(), b.sin() - k * b.cos(), b.cos(), b.sin()]
+        let p: [f64; 6] = [0.0; 6]
+        for j in 0u64..3u64 {
+            let ex = list[j * 2] * rx
+            let ey = list[j * 2 + 1] * ry
+            p[j * 2] = cos * ex - sin * ey + mid_x
+            p[j * 2 + 1] = sin * ex + cos * ey + mid_y
+        }
+        // The last one ends exactly where it should.
+        if i + 1 == parts.to_u64() {
+            p[4] = x2
+            p[5] = y2
+        }
+        t.curve_to(p[0], p[1], p[2], p[3], p[4], p[5])
+    }
+}
+
+/// How far the handles of a quarter circle reach.
+priv const QUARTER: f64 = 0.5522847498
+
+/// A rectangle whose corners are quarters of an ellipse. No radius means sharp corners.
+pub fn box_path(x: f64, y: f64, w: f64, h: f64, wide: f64, high: f64) -> Trace {
+    let t = Trace {}
+    if w <= 0.0 || h <= 0.0 { return t }
+    // One radius alone counts for both, and none is more than half a side.
+    let rx = std.num.min(if wide > 0.0 { wide } else { high }, w / 2.0)
+    let ry = std.num.min(if high > 0.0 { high } else { wide }, h / 2.0)
+    if rx <= 0.0 || ry <= 0.0 {
+        t.move_to(x, y)
+        t.line_to(x + w, y)
+        t.line_to(x + w, y + h)
+        t.line_to(x, y + h)
+        t.close()
+        return t
+    }
+    let kx = rx * (1.0 - QUARTER)
+    let ky = ry * (1.0 - QUARTER)
+    t.move_to(x + rx, y)
+    t.line_to(x + w - rx, y)
+    t.curve_to(x + w - kx, y, x + w, y + ky, x + w, y + ry)
+    t.line_to(x + w, y + h - ry)
+    t.curve_to(x + w, y + h - ky, x + w - kx, y + h, x + w - rx, y + h)
+    t.line_to(x + rx, y + h)
+    t.curve_to(x + kx, y + h, x, y + h - ky, x, y + h - ry)
+    t.line_to(x, y + ry)
+    t.curve_to(x, y + ky, x + kx, y, x + rx, y)
+    t.close()
+    t
+}
+
+pub fn round_path(cx: f64, cy: f64, r: f64) -> Trace {
+    let t = Trace {}
+    if r <= 0.0 { return t }
+    let k = r * QUARTER
+    t.move_to(cx + r, cy)
+    t.curve_to(cx + r, cy + k, cx + k, cy + r, cx, cy + r)
+    t.curve_to(cx - k, cy + r, cx - r, cy + k, cx - r, cy)
+    t.curve_to(cx - r, cy - k, cx - k, cy - r, cx, cy - r)
+    t.curve_to(cx + k, cy - r, cx + r, cy - k, cx + r, cy)
+    t.close()
+    t
+}

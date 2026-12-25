@@ -1,0 +1,115 @@
+/// Drawings and letters: everything here looks the same on both phones. Touch the skull and it opens its eyes.
+namespace app
+
+@derive(Copy)
+pub struct State { awake: bool = false }
+
+@derive(Copy, Eq)
+pub enum Msg { Wake }
+
+const PAPER: bone.Color = bone.rgb(0xEFE6CF)
+const INK: bone.Color = bone.rgb(0x14100C)
+const BLOOD: bone.Color = bone.rgb(0xDC1F3A)
+const DIM: bone.Color = bone.rgb(0x7D6C4E)
+
+const SKULL: str = "M50 6C26 6 10 22 10 45c0 14 6 24 16 30v11a6 6 0 0 0 6 6h36a6 6 0 0 0 6-6V75c10-6 16-16 16-30C90 22 74 6 50 6zM34 40a10 10 0 1 0 .01 0zM66 40a10 10 0 1 0 .01 0zM50 60l-6 12h12z"
+const LONG_BONE: str = "M20 12a8 8 0 1 0-8 8a8 8 0 1 0 8 8h60a8 8 0 1 0 8-8a8 8 0 1 0-8-8z"
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) { s.awake = !s.awake }
+
+fn skull(s: State, mut v: bone.View<Msg>) {
+    v.col("face", bone.Style { press_scale: 0.94 }) { mut v =>
+        v.on_press(.Wake)
+        v.label("Skull")
+        v.svg("skull", bone.Svg { width: 130.0, height: 130.0, vb_width: 100.0, vb_height: 100.0, color: INK }, bone.Style {}) { v =>
+            v.path("head", SKULL, bone.Shape { fill: .Solid(bone.WHITE), fill_rule: .Evenodd, stroke: .Current, stroke_width: 3.0, stroke_join: .Round })
+            v.svg_group("teeth", bone.Shape { stroke: .Current, stroke_width: 2.5, stroke_cap: .Round }) { v =>
+                v.line("one", 42.0, 82.0, 42.0, 90.0, bone.Shape {})
+                v.line("two", 50.0, 82.0, 50.0, 90.0, bone.Shape {})
+                v.line("three", 58.0, 82.0, 58.0, 90.0, bone.Shape {})
+            }
+            if s.awake {
+                v.circle("left", 34.0, 50.0, 4.0, bone.Shape { fill: .Solid(BLOOD) })
+                v.circle("right", 66.0, 50.0, 4.0, bone.Shape { fill: .Solid(BLOOD) })
+            }
+        }
+    }
+}
+
+fn strokes(mut v: bone.View<Msg>) {
+    v.svg("strokes", bone.Svg { width: 190.0, height: 130.0, color: BLOOD }, bone.Style {}) { v =>
+        v.svg_group("wide", bone.Shape { fill: .None, stroke: .Solid(INK), stroke_width: 12.0 }) { v =>
+            v.path("miter", "M12 44L32 12 52 44", bone.Shape { stroke_cap: .Butt, stroke_join: .Miter })
+            v.path("round", "M76 44l20-32 20 32", bone.Shape { stroke_cap: .Round, stroke_join: .Round })
+            v.path("bevel", "M140 44l20-32 20 32", bone.Shape { stroke_cap: .Square, stroke_join: .Bevel, stroke: .Current })
+        }
+        v.path("wave", "M6 72q15-20 30 0t30 0t30 0t30 0t30 0t30 0", bone.Shape { fill: .None, stroke: .Current, stroke_width: 3.0 })
+        v.rect("box", 6.0, 90.0, 50.0, 34.0, 10.0, 10.0, bone.Shape { fill: .Solid(DIM), stroke: .Solid(INK), stroke_width: 6.0, opacity: 0.4 })
+        v.path("arc", "M80 107a14 14 0 1114 14", bone.Shape { fill: .None, stroke: .Current, stroke_width: 5.0, stroke_cap: .Round })
+        v.path("star", "M150 88l10 34-28-22h36l-28 22z", bone.Shape { fill: .Current, fill_rule: .Evenodd })
+    }
+}
+
+/// The same bone in a box of another shape.
+fn fitted(mut v: bone.View<Msg>, key: str, fit: bone.SvgFit) {
+    let box = bone.Style { background: bone.WHITE, radius_top_left: 14.0, radius_bottom_right: 14.0 }
+    v.svg(key, bone.Svg { width: 104.0, height: 50.0, vb_width: 100.0, vb_height: 40.0, min_y: 0.0, fit }, box) { v =>
+        v.path("bone", LONG_BONE, bone.Shape { fill: .Solid(DIM) })
+    }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.status_bar(.Dark)
+    let anton = v.font("Anton-Regular")
+    let plain = bone.Style { font_size: 16.0, color: INK }
+    v.col("page", bone.Style { flex: 1.0, background: PAPER, padding_x: 20.0, padding_top: v.env.top + 12.0, gap: 12.0 }) { mut v =>
+        v.text("title", "BONE AND INK", bone.Style { font: anton, font_size: 44.0, color: BLOOD, letter_spacing: 2.0 })
+        v.row("art", bone.Style { justify: .Between }) { mut v =>
+            skull(s, mut v)
+            strokes(mut v)
+        }
+        v.row("fits", bone.Style { justify: .Between }) { mut v =>
+            fitted(mut v, "meet", .Meet)
+            fitted(mut v, "slice", .Slice)
+            fitted(mut v, "none", .None)
+        }
+        v.rich("mixed", plain) { v =>
+            v.raw("a", "Plain, ")
+            v.span("b", "bold", bone.Style { weight: .Bold })
+            v.raw("c", ", ")
+            v.span("d", "italic", bone.Style { italic: true })
+            v.raw("e", ", ")
+            v.span("f", "red and large", bone.Style { color: BLOOD, font_size: 24.0 })
+            v.raw("g", ", ")
+            v.span("h", "under", bone.Style { line: .Under })
+            v.raw("i", ", ")
+            v.span("j", "through", bone.Style { line: .Through })
+            v.raw("k", ", ")
+            v.span("l", "marked", bone.Style { background: bone.rgb(0xFFD84D) })
+            v.raw("m", ", ")
+            v.span("n", "own font", bone.Style { font: anton })
+            v.raw("o", ", \u{1F480} and ")
+            v.span("p", "code", bone.Style { font: .Mono, color: DIM })
+            v.raw("q", ".")
+        }
+        v.row("gaps", bone.Style { gap: 12.0, align: .Start }) { mut v =>
+            v.text("tight", "Lines of 18 stand\nclose together", bone.Style { line_height: 18.0, background: bone.WHITE, flex: 1.0, ..plain })
+            v.text("loose", "Lines of 32 have\nmuch more air", bone.Style { line_height: 32.0, background: bone.WHITE, flex: 1.0, ..plain })
+        }
+        v.text("wide", "Letters four points apart", bone.Style { letter_spacing: 4.0, ..plain })
+        v.text("near", "Letters one point closer, all under a line", bone.Style { letter_spacing: -1.0, line: .Under, ..plain })
+        v.text("lean", "Italic own font, and one that is missing:", bone.Style { italic: true, font: anton, ..plain })
+        v.text("lost", "the phone's own letters", bone.Style { font: v.font("Nobody-Has-This"), ..plain })
+        v.lines("dots", "This text is far too long for the two lines that it may have, so it ends in three dots, on the iPhone and on Android alike, wherever that is.", 2, plain)
+        v.row("edges", bone.Style { gap: 12.0 }) { mut v =>
+            v.col("quote", bone.Style { border_left: 4.0, border_color: BLOOD, padding: 8.0, flex: 1.0 }) { mut v => v.text("t", "Border on the left", plain) }
+            v.col("under", bone.Style { border_bottom: 2.0, border_top: 6.0, border_color: INK, padding: 8.0, flex: 1.0 }) { mut v => v.text("t", "Top and bottom", plain) }
+            v.image("picture", "asset:stamp.png", .Cover, bone.Style { width: 40.0, height: 40.0, radius: 8.0 })
+        }
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 16]) -> (f32, f32) { (0.0, 0.0) }

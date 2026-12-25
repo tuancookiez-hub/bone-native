@@ -1,0 +1,240 @@
+/// Draws shapes, mixed texts and own fonts on Android. `ink.blood` says what to draw.
+namespace bone
+
+/// Android asks how tall a line of text should be. It asks while it measures, so the app is busy then, and the front door answers.
+pub const AT_LINE: u32 = 60
+
+/// Words of the app's memory. Each points to a list: the own fonts, and the heights of lines, by their size in pixels.
+priv const D_LINES: u64 = 30
+priv const MANY_FONTS: u64 = 64
+priv const MANY_LINES: u64 = 512
+
+priv const NEW_PICTURE: Java = Java { at: 400, on: c"android/graphics/Picture", name: c"<init>", sig: c"()V" }
+priv const PICTURE_BEGIN: Java = Java { at: 401, on: c"android/graphics/Picture", name: c"beginRecording", sig: c"(II)Landroid/graphics/Canvas;" }
+priv const PICTURE_END: Java = Java { at: 402, on: c"android/graphics/Picture", name: c"endRecording", sig: c"()V" }
+priv const NEW_PICTURE_VIEW: Java = Java { at: 403, on: c"android/graphics/drawable/PictureDrawable", name: c"<init>", sig: c"(Landroid/graphics/Picture;)V" }
+priv const SET_FRONT: Java = Java { at: 404, on: c"android/view/View", name: c"setForeground", sig: c"(Landroid/graphics/drawable/Drawable;)V" }
+priv const NEW_PAINT: Java = Java { at: 405, on: c"android/graphics/Paint", name: c"<init>", sig: c"(I)V" }
+priv const PAINT_COLOR: Java = Java { at: 406, on: c"android/graphics/Paint", name: c"setColor", sig: c"(I)V" }
+priv const PAINT_STYLE: Java = Java { at: 407, on: c"android/graphics/Paint", name: c"setStyle", sig: c"(Landroid/graphics/Paint$$Style;)V" }
+priv const PAINT_WIDTH: Java = Java { at: 408, on: c"android/graphics/Paint", name: c"setStrokeWidth", sig: c"(F)V" }
+priv const PAINT_CAP: Java = Java { at: 409, on: c"android/graphics/Paint", name: c"setStrokeCap", sig: c"(Landroid/graphics/Paint$$Cap;)V" }
+priv const PAINT_JOIN: Java = Java { at: 410, on: c"android/graphics/Paint", name: c"setStrokeJoin", sig: c"(Landroid/graphics/Paint$$Join;)V" }
+priv const PAINT_MITER: Java = Java { at: 411, on: c"android/graphics/Paint", name: c"setStrokeMiter", sig: c"(F)V" }
+priv const NEW_PATH: Java = Java { at: 412, on: c"android/graphics/Path", name: c"<init>", sig: c"()V" }
+priv const PATH_MOVE: Java = Java { at: 413, on: c"android/graphics/Path", name: c"moveTo", sig: c"(FF)V" }
+priv const PATH_LINE: Java = Java { at: 414, on: c"android/graphics/Path", name: c"lineTo", sig: c"(FF)V" }
+priv const PATH_CURVE: Java = Java { at: 415, on: c"android/graphics/Path", name: c"cubicTo", sig: c"(FFFFFF)V" }
+priv const PATH_CLOSE: Java = Java { at: 416, on: c"android/graphics/Path", name: c"close", sig: c"()V" }
+priv const PATH_FILL: Java = Java { at: 417, on: c"android/graphics/Path", name: c"setFillType", sig: c"(Landroid/graphics/Path$$FillType;)V" }
+priv const DRAW_PATH: Java = Java { at: 418, on: c"android/graphics/Canvas", name: c"drawPath", sig: c"(Landroid/graphics/Path;Landroid/graphics/Paint;)V" }
+priv const SAVE_LAYER: Java = Java { at: 419, on: c"android/graphics/Canvas", name: c"saveLayerAlpha", sig: c"(FFFFI)I" }
+priv const RESTORE: Java = Java { at: 420, on: c"android/graphics/Canvas", name: c"restore", sig: c"()V" }
+priv const NEW_RICH: Java = Java { at: 421, on: c"android/text/SpannableStringBuilder", name: c"<init>", sig: c"(Ljava/lang/CharSequence;)V" }
+priv const SET_SPAN: Java = Java { at: 422, on: c"android/text/SpannableStringBuilder", name: c"setSpan", sig: c"(Ljava/lang/Object;III)V" }
+priv const SPAN_COLOR: Java = Java { at: 423, on: c"android/text/style/ForegroundColorSpan", name: c"<init>", sig: c"(I)V" }
+priv const SPAN_BACK: Java = Java { at: 424, on: c"android/text/style/BackgroundColorSpan", name: c"<init>", sig: c"(I)V" }
+priv const SPAN_SIZE: Java = Java { at: 425, on: c"android/text/style/AbsoluteSizeSpan", name: c"<init>", sig: c"(I)V" }
+priv const SPAN_FACE: Java = Java { at: 426, on: c"android/text/style/TypefaceSpan", name: c"<init>", sig: c"(Landroid/graphics/Typeface;)V" }
+priv const SPAN_UNDER: Java = Java { at: 427, on: c"android/text/style/UnderlineSpan", name: c"<init>", sig: c"()V" }
+priv const SPAN_THROUGH: Java = Java { at: 428, on: c"android/text/style/StrikethroughSpan", name: c"<init>", sig: c"()V" }
+priv const LETTER_GAP: Java = Java { at: 429, on: c"android/widget/TextView", name: c"setLetterSpacing", sig: c"(F)V" }
+priv const TEXT_END: Java = Java { at: 430, on: c"android/widget/TextView", name: c"setEllipsize", sig: c"(Landroid/text/TextUtils$$TruncateAt;)V" }
+priv const FACE_FILE: Java = Java { at: 431, on: c"android/graphics/Typeface", name: c"createFromAsset", sig: c"(Landroid/content/res/AssetManager;Ljava/lang/String;)Landroid/graphics/Typeface;" }
+priv const SHAPE_CORNERS: Java = Java { at: 432, on: c"android/graphics/drawable/GradientDrawable", name: c"setCornerRadii", sig: c"([F)V" }
+
+/// Draws the shapes of an svg, or borders on single sides, when they or the size changed. Android keeps a list of what to draw,
+/// not dots, so it stays sharp when it grows.
+pub fn DroidHost.draw_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f: Frame) needs { Vm, std.Unsafe } {
+    let p = h.parts[slot]
+    if p.obj == 0 || !p.stale && f == p.frame { return }
+    h.parts[slot].stale = false
+    let s = h.app.view.tree.nodes[i].style
+    let svg = is_svg(p.view)
+    if !svg && !s.has_edges() && !p.inked { return }
+    let shapes = if svg { h.app.view.tree.ink(i.to_u32(), f.w, f.h) } else if s.has_edges() { s.edges(f.w, f.h) } else { [] }
+    h.parts[slot].inked = !shapes.is_empty()
+    let d = h.d
+    if shapes.is_empty() {
+        d.run(p.obj, SET_FRONT, [0])
+        return
+    }
+    d.frame()
+    let k = h.env.scale
+    let picture = d.make(NEW_PICTURE, [0])
+    let canvas = d.obj(picture, PICTURE_BEGIN, [ji(px(f.w, k)), ji(px(f.h, k))])
+    let brush = d.make(NEW_PAINT, [1])
+    for shape in shapes { d.draw_shape(canvas, brush, shape, k, f) }
+    d.run(picture, PICTURE_END, [0])
+    d.run(p.obj, SET_FRONT, [d.make(NEW_PICTURE_VIEW, [picture])])
+    d.end_frame()
+}
+
+priv fn Droid.draw_shape(d: Droid, canvas: u64, brush: u64, s: InkShape, k: f32, f: Frame) needs { Vm, std.Unsafe } {
+    d.frame()
+    let path = d.make(NEW_PATH, [0])
+    let at: u64 = 0
+    for step in s.path.steps {
+        let n: u64 = match step {
+            .Close => 0
+            .Curve => 6
+            _ => 2
+        }
+        let v: [u64; 6] = [0; 6]
+        for j in 0..n { v[j] = jf(s.path.at[at + j].to_f32() * k) }
+        at += n
+        d.run(path, match step {
+            .Move => PATH_MOVE
+            .Line => PATH_LINE
+            .Curve => PATH_CURVE
+            .Close => PATH_CLOSE
+        }, v)
+    }
+    if s.evenodd { d.run(path, PATH_FILL, [d.constant(c"android/graphics/Path$$FillType", c"EVEN_ODD", c"Landroid/graphics/Path$$FillType;")]) }
+    let filled = s.fill.argb >> 24 != 0
+    let lined = s.stroke.argb >> 24 != 0 && s.width > 0.0
+    // A shape with both is painted as one, so that its line does not show its filling through.
+    let both = filled && lined && s.opacity < 1.0
+    if both { let _ = d.int(canvas, SAVE_LAYER, [0, 0, jf(f.w * k), jf(f.h * k), ji((s.opacity * 255.0).round().to_i32())]) }
+    let fade = if both { 1.0 } else { s.opacity }
+    let style = c"Landroid/graphics/Paint$$Style;"
+    if filled {
+        d.run(brush, PAINT_STYLE, [d.constant(c"android/graphics/Paint$$Style", c"FILL", style)])
+        d.run(brush, PAINT_COLOR, [thinner(s.fill, fade)])
+        d.run(canvas, DRAW_PATH, [path, brush])
+    }
+    if lined {
+        d.run(brush, PAINT_STYLE, [d.constant(c"android/graphics/Paint$$Style", c"STROKE", style)])
+        d.run(brush, PAINT_COLOR, [thinner(s.stroke, fade)])
+        d.run(brush, PAINT_WIDTH, [jf(s.width * k)])
+        d.run(brush, PAINT_MITER, [jf(s.miter)])
+        let cap = if s.cap == 1 { c"ROUND" } else if s.cap == 2 { c"SQUARE" } else { c"BUTT" }
+        d.run(brush, PAINT_CAP, [d.constant(c"android/graphics/Paint$$Cap", cap, c"Landroid/graphics/Paint$$Cap;")])
+        let join = if s.join == 1 { c"ROUND" } else if s.join == 2 { c"BEVEL" } else { c"MITER" }
+        d.run(brush, PAINT_JOIN, [d.constant(c"android/graphics/Paint$$Join", join, c"Landroid/graphics/Paint$$Join;")])
+        d.run(canvas, DRAW_PATH, [path, brush])
+    }
+    if both { d.run(canvas, RESTORE, [0]) }
+    d.end_frame()
+}
+
+priv fn thinner(c: Color, by: f32) -> u64 { c.fade((c.argb >> 24).to_f32() / 255.0 * by).argb.to_u64() }
+
+/// Rounds each corner of a background as the style asks.
+pub fn Droid.round(d: Droid, shape: u64, s: Style, k: f32) needs { Vm, std.Unsafe } {
+    let c = s.corners()
+    d.run(shape, SHAPE_CORNERS, [d.floats([c[0] * k, c[0] * k, c[1] * k, c[1] * k, c[2] * k, c[2] * k, c[3] * k, c[3] * k])])
+}
+
+pub fn Style.is_round(s: Style) -> bool {
+    s.radius != UNSET || s.radius_top_left != UNSET || s.radius_top_right != UNSET || s.radius_bottom_right != UNSET || s.radius_bottom_left != UNSET
+}
+
+/// A list behind one word of the app's memory, made when it is first needed.
+priv fn Droid.shelf(d: Droid, word: u64, size: u64) -> u64 needs { Vm, std.Unsafe } {
+    if d.get(word) == 0 { d.set(word, Vm.room(size, 8)) }
+    d.get(word)
+}
+
+/// The app's own font from `assets/fonts/NAME.ttf` or `.otf`, or 0. It is read once. 1 on the shelf means that there is none.
+priv fn DroidHost.own_face<S, Msg>(h: DroidHost<S, Msg>, id: u64) -> u64 needs { Vm, std.Unsafe } {
+    if id >= MANY_FONTS || id >= h.app.view.fonts.len() { return 0 }
+    let d = h.d
+    let place = std.ffi.MutPtr.from_raw<u64>(d.shelf(D_FONTS, MANY_FONTS) + id * 8)
+    if place.read() == 0 {
+        let name = h.app.view.fonts[id].clone()
+        let all = d.obj(d.get(D_ACTIVITY), ASSETS, [0])
+        let face = d.still(FACE_FILE, [all, d.words("fonts/$name.ttf")])
+        if face == 0 { face = d.still(FACE_FILE, [all, d.words("fonts/$name.otf")]) }
+        place.write(if face == 0 { 1 } else { d.hold(face) })
+    }
+    if place.read() == 1 { 0 } else { place.read() }
+}
+
+/// The font of a style. An own font has the weight of its file.
+pub fn DroidHost.font<S, Msg>(h: DroidHost<S, Msg>, s: Style) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let weight: i32 = match s.weight {
+        .Light => 300
+        .Medium => 500
+        .Semibold => 600
+        .Bold => 700
+        .Heavy => 800
+        .Black => 900
+        _ => 400
+    }
+    let family = match s.font {
+        .Serif => "serif"
+        .Mono => "monospace"
+        .Condensed => "sans-serif-condensed"
+        _ => "sans-serif"
+    }
+    if s.font is .Named(id) {
+        let own = h.own_face(id.to_u64())
+        if own != 0 { return if s.italic { d.still(FACE_WEIGHT, [own, ji(400), 1]) } else { own } }
+        // Perhaps the phone has it. If not, this is the usual one.
+        if id.to_u64() < h.app.view.fonts.len() { family = h.app.view.fonts[id.to_u64()].clone() }
+    }
+    let face = d.still(FACE, [d.words(family), 0])
+    d.still(FACE_WEIGHT, [face, ji(weight), jb(s.italic)])
+}
+
+/// Android counts the space between letters in parts of their size.
+pub fn DroidHost.letter_gap<S, Msg>(h: DroidHost<S, Msg>, o: u64, s: Style) needs { Vm, std.Unsafe } {
+    h.d.run(o, LETTER_GAP, [jf(if s.letter_spacing == UNSET { 0.0 } else { s.letter_spacing / or(s.font_size, 14.0) })])
+}
+
+/// Three dots where a text with a limit ends.
+pub fn Droid.dots(d: Droid, o: u64, on: bool) needs { Vm, std.Unsafe } {
+    d.run(o, TEXT_END, [if on { d.constant(c"android/text/TextUtils$$TruncateAt", c"END", c"Landroid/text/TextUtils$$TruncateAt;") } else { 0 }])
+}
+
+/// The words of a text with their looks. Space between letters cannot differ inside a text: Android has no span for it.
+pub fn DroidHost.rich_words<S, Msg>(h: DroidHost<S, Msg>, i: u64, s: Style) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = h.app.view.tree
+    let all = d.words(t.words_in(i))
+    if s.line_height == UNSET && s.line is .None && !t.is_mixed(i) { return all }
+    let rich = d.make(NEW_RICH, [all])
+    let end: u64 = 0
+    for r in t.runs(i) {
+        let v = r.style
+        end = r.from + r.len
+        if v.color != s.color { d.span(rich, d.make(SPAN_COLOR, [v.color.argb.to_u64()]), r.from, end) }
+        if v.background.argb != 0 { d.span(rich, d.make(SPAN_BACK, [v.background.argb.to_u64()]), r.from, end) }
+        if v.font_size != s.font_size { d.span(rich, d.make(SPAN_SIZE, [ji(px(or(v.font_size, 14.0), h.env.scale))]), r.from, end) }
+        if v.weight != s.weight || v.font != s.font || v.italic != s.italic { d.span(rich, d.make(SPAN_FACE, [h.font(v)]), r.from, end) }
+        if v.line is .Under { d.span(rich, d.make(SPAN_UNDER, [0]), r.from, end) }
+        if v.line is .Through { d.span(rich, d.make(SPAN_THROUGH, [0]), r.from, end) }
+    }
+    if s.line_height != UNSET && end > 0 { d.span(rich, d.line_span(px(s.line_height, h.env.scale)), 0, end) }
+    rich
+}
+
+priv fn Droid.span(d: Droid, rich: u64, what: u64, from: u64, to: u64) needs { Vm, std.Unsafe } {
+    if what != 0 { d.run(rich, SET_SPAN, [what, from, to, ji(33)]) }
+}
+
+/// What tells Android the height of a line. There is one for each height, used again by all texts.
+priv fn Droid.line_span(d: Droid, tall: i32) -> u64 needs { Vm, std.Unsafe } {
+    let face = c"android/text/style/LineHeightSpan"
+    let n = std.num.max(tall, 1).to_u64()
+    if n >= MANY_LINES { return d.listener(face, AT_LINE, n) }
+    let place = std.ffi.MutPtr.from_raw<u64>(d.shelf(D_LINES, MANY_LINES) + n * 8)
+    if place.read() == 0 { place.write(d.hold(d.listener(face, AT_LINE, n))) }
+    place.read()
+}
+
+/// Android has measured a line and now asks. Half of the spare height goes above the letters and half below, as on the iPhone.
+pub fn Droid.fit_line(d: Droid, tall: u64, args: u64) needs { Vm, std.Unsafe } {
+    let m = d.item(args, 5)
+    if m == 0 { return }
+    let on = c"android/graphics/Paint$$FontMetricsInt"
+    let up = d.int_field(m, on, c"ascent")
+    let down = d.int_field(m, on, c"descent")
+    let spare = tall.to_i64().to_i32() - (down - up)
+    // Rounded down, also when the line is lower than its letters.
+    let half = spare >> 1
+    d.set_int_field(m, on, c"ascent", up - (spare - half))
+    d.set_int_field(m, on, c"descent", down + half)
+}
