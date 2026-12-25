@@ -14,8 +14,9 @@ from PIL import Image
 HERE, OUT = Path("docs/art"), Path("docs/assets")
 # scene: (frames, the frame of the still or None). Every scene runs at 20 frames per second.
 SCENES = {
-    "banner": (160, 100), "banner-mobile": (160, 100), "how": (80, 60), "how-mobile": (80, 60), "size": (1, 0), "size-mobile": (1, 0),
-    "social": (1, 0),
+    "banner": (160, 100), "banner-mobile": (160, 100), "how": (80, 60), "how-mobile": (80, 60),
+    "features": (80, 36), "features-mobile": (80, 36), "size": (1, 0), "size-mobile": (1, 0),
+    "size-android": (1, 0), "size-android-mobile": (1, 0), "social": (1, 0),
 }
 
 
@@ -27,7 +28,8 @@ def palette():
     pairs = [(ground, blood, 6), (blood, light, 3), (blood, dark, 4), (ground, dark, 3), (blood, glint, 4), (ground, text, 8),
              (ground, quiet, 6), (ground, line, 4), (panel, sand, 4), (ground, light, 4), (ground, hatch, 3), (panel, text, 3),
              (ground, bone, 8), (bone, bone_dark, 4), (bone, bone_light, 3), (bone, bone_glint, 4), (ground, bone_dark, 4), (bone, blood, 5),
-             (ground, bone_light, 5), (bone_dark, blood, 3)]
+             (ground, bone_light, 5), (bone_dark, blood, 3),
+             (panel, bone, 5), (panel, blood, 4), (panel, bone_dark, 3), (dark, bone, 3), (dark, text, 3)]
     colors = []
     for a, b, steps in pairs:
         a, b = bytes.fromhex(a), bytes.fromhex(b)

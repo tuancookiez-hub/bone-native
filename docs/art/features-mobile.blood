@@ -1,0 +1,7 @@
+/// The features for narrow screens, two in a row.
+namespace features_mobile
+
+pub fn film() -> bf.Film { narrow().film() }
+pub fn draw(f: bf.Frame) -> bf.Svg { narrow().draw(f) }
+
+fn narrow() -> features.Sheet { features.Sheet { width: 720, height: 838, across: 2, x: 24.0, y: 24.0, step: (348.0, 270.0), text: 27.0, scale: 0.844 } }

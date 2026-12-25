@@ -5,7 +5,8 @@
 https://github.com/erkamyaman/blood-native
 
 Most of `bone/` began as its `blood/native` folder: the views, styles, springs, messages, the search for changes and the test tools.
-Changed since: the name of the package, a slider, sound commands. `layout`, `kit`, `host`, `sound`, `start` and `entry/` are new.
+Changed since: the name of the package, a slider, sound commands, pages and sheets. New are `layout`, `args`, `sound`, the iPhone side (`kit`, `host`,
+`work`, `start`, `entry/`) and the Android side (`java`, `dex`, the files that begin with `droid`, `droid/`).
 
 ```text
 MIT License
