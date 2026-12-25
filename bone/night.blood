@@ -283,7 +283,7 @@ priv fn Host.wire<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     h.night.wired = true
     let root = Obj { raw: h.root }
     let from = Kit.center(Kit.class(c"NSNotificationCenter"))
-    // iOS 27 has two new names for calls and alarms, and still sends the old one. Hearing both does no harm.
+    // iOS 27 has two new names for calls and alarms, older ones know only the first. Hearing both does no harm.
     for name in [c"AVAudioSessionInterruptionNotification", c"AVAudioSessionDidBecomeInactiveNotification", c"AVAudioSessionResumptionRecommendationNotification", c"AVAudioSessionRouteChangeNotification", c"AVAudioSessionMediaServicesWereResetNotification"] {
         let known = constant(name)
         if known != 0 { Kit.listen(from, root, Kit.sel(c"boneHear:"), Obj { raw: known }, 0) }
