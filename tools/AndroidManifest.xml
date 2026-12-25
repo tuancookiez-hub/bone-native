@@ -6,11 +6,31 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <!-- alarm: only for apps with BoneAlarm in their Info.plist, see tools/android.sh -->
+  <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <!-- end of alarm -->
   <application android:enableOnBackInvokedCallback="true" android:label="{name}" android:extractNativeLibs="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
     <activity android:name="android.app.NativeActivity" android:launchMode="singleTask" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|fontScale|density" android:windowSoftInputMode="adjustResize">
       <meta-data android:name="android.app.lib_name" android:value="app"/>
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
     <service android:name="bone.Night" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+    <!-- alarm: it must ring even before the first unlock after a restart -->
+    <service android:name="bone.Ring" android:exported="false" android:directBootAware="true" android:foregroundServiceType="mediaPlayback"/>
+    <receiver android:name="bone.Alarm" android:exported="false" android:directBootAware="true">
+      <intent-filter>
+        <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.TIME_SET"/>
+        <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+        <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+      </intent-filter>
+    </receiver>
+    <!-- end of alarm -->
   </application>
 </manifest>

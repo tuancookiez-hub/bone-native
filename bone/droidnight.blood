@@ -243,7 +243,7 @@ priv fn DroidHost.night_pause<S, Msg>(mut h: DroidHost<S, Msg>, held: bool) need
 }
 
 /// Somebody outside the app stops it, or its timer. The answer is news for the app.
-priv fn DroidHost.night_stop<S, Msg>(mut h: DroidHost<S, Msg>) -> u32 needs { Audio, Vm, std.Unsafe } {
+pub fn DroidHost.night_stop<S, Msg>(mut h: DroidHost<S, Msg>) -> u32 needs { Audio, Vm, std.Unsafe } {
     let was = h.sound.playing
     if !was && !h.night.held { return SILENT }
     h.night_pause(false)
@@ -453,6 +453,7 @@ pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
         h.put(h.parts[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].obj, o, places[up.to_u64()])
         places[up.to_u64()] += 1
     }
+    if h.wake.awake || h.wake.light >= 0.0 { h.screen_dress() }
     // The back gesture belongs to the page that is gone.
     if d.get(D_SDK) >= 33 { d.let_go(d.get(D_BACK)) }
     d.set(D_BACK, 0)

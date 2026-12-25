@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Builds an app for Android: tools/android.sh examples/rain
+# An app that uses `cmds.alarm_set` says so in its Info.plist: <key>BoneAlarm</key><true/>. Only then does it get the permissions, the
+# classes and the sound of the alarm.
 # Needs the Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME), Java for the signing tool, and Blood. The result is build/android/NAME.apk.
 set -euo pipefail
 app=$(cd "${1:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are, so it may be anywhere
@@ -17,17 +19,25 @@ blood build droid --release --opt=${BONE_OPT:-z} --lto=full --emit cdylib --targ
 # The few Java classes that Android wants to find in an app. Blood writes them too.
 # That program runs here, so it needs a clang for this machine: the one of the NDK will do.
 if ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang | head -1)}; fi
-blood run tools/classes.blood -- "$out/$name/classes.dex"
+alarm=$(python3 -c 'import plistlib,sys; print("alarm" if plistlib.load(open(sys.argv[1],"rb")).get("BoneAlarm") else "")' "$app/Info.plist")
+blood run tools/classes.blood -- "$out/$name/classes.dex" $alarm
 # The id and the name are in the app's Info.plist, for both phones.
 plist() { python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get(sys.argv[2]) or p["CFBundleName"])' "$app/Info.plist" "$1"; }
 sed -e "s/{id}/$(plist CFBundleIdentifier)/" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
+if [ -n "$alarm" ]; then
+  mkdir -p "$out/$name.res/raw"; blood run tools/ring.blood -- "$out/$name.res/raw/ring.wav"
+else
+  sed -i.old '/<!-- alarm/,/<!-- end of alarm/d' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
+fi
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
 extra=(); if [ -d "$app/assets" ]; then extra=(-A "$app/assets"); fi
 # The icon, when the app folder has an icon-192.png.
 if [ -f "$app/icon-192.png" ]; then
   mkdir -p "$out/$name.res/mipmap-xxxhdpi"; cp "$app/icon-192.png" "$out/$name.res/mipmap-xxxhdpi/icon.png"
-  "$tools/aapt2" compile --dir "$out/$name.res" -o "$out/$name.res.zip"; rm -r "$out/$name.res"
   sed -i.old 's/<application /<application android:icon="@mipmap\/icon" /' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
+fi
+if [ -d "$out/$name.res" ]; then
+  "$tools/aapt2" compile --dir "$out/$name.res" -o "$out/$name.res.zip"; rm -r "$out/$name.res"
   extra+=("$out/$name.res.zip")
 fi
 "$tools/aapt2" link ${extra[@]+"${extra[@]}"} -I "$platform/android.jar" --manifest "$out/$name/AndroidManifest.xml" -o "$out/$name.raw"

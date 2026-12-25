@@ -1,0 +1,180 @@
+/// The alarm on Android, and the screen at night.
+///
+/// The alarm itself is not here, because it must ring when the app is gone: it is in tools/classes.blood. This part asks the person,
+/// hands the time over, and tells the app what happened. An app has the alarm only when its Info.plist says `BoneAlarm`.
+namespace bone
+
+/// The alarm has news: it rings, or it was stopped. See `take` in tools/classes.blood.
+pub const AT_ALARM: u32 = 37
+
+pub struct DroidWake {
+    /// What the app wants of the screen. Android forgets it with each page.
+    awake: bool = false
+    light: f32 = -1.0
+    open: bool = false
+    rings: bool = false
+    /// The alarm that waits for the person's answer.
+    asks: bool = false
+    hour: i32 = 0
+    minute: i32 = 0
+    title: str = ""
+}
+
+priv const ALARM_SET: Java = Java { at: 700, on: c"bone/Alarm", name: c"set", sig: c"(Landroid/content/Context;IILjava/lang/String;)J" }
+priv const ALARM_PLAN: Java = Java { at: 701, on: c"bone/Alarm", name: c"plan", sig: c"(Landroid/content/Context;)V" }
+priv const ALARM_STOP: Java = Java { at: 702, on: c"bone/Alarm", name: c"stop", sig: c"(Landroid/content/Context;)V" }
+priv const ALARM_TAKE: Java = Java { at: 703, on: c"bone/Alarm", name: c"take", sig: c"(Landroid/content/Context;)I" }
+priv const ALLOWED: Java = Java { at: 704, on: c"android/content/Context", name: c"checkSelfPermission", sig: c"(Ljava/lang/String;)I" }
+priv const ASK_PERSON: Java = Java { at: 705, on: c"android/app/Activity", name: c"requestPermissions", sig: c"([Ljava/lang/String;I)V" }
+priv const NOTICES_ON: Java = Java { at: 706, on: c"android/app/NotificationManager", name: c"areNotificationsEnabled", sig: c"()Z" }
+priv const CHANNEL: Java = Java { at: 707, on: c"android/app/NotificationManager", name: c"getNotificationChannel", sig: c"(Ljava/lang/String;)Landroid/app/NotificationChannel;" }
+priv const CHANNEL_LEVEL: Java = Java { at: 708, on: c"android/app/NotificationChannel", name: c"getImportance", sig: c"()I" }
+priv const EXACT_ON: Java = Java { at: 709, on: c"android/app/AlarmManager", name: c"canScheduleExactAlarms", sig: c"()Z" }
+priv const OVER_LOCK: Java = Java { at: 710, on: c"android/app/Activity", name: c"setShowWhenLocked", sig: c"(Z)V" }
+priv const LIGHTS_UP: Java = Java { at: 711, on: c"android/app/Activity", name: c"setTurnScreenOn", sig: c"(Z)V" }
+priv const SAFE_CONTEXT: Java = Java { at: 712, on: c"android/content/Context", name: c"createDeviceProtectedStorageContext", sig: c"()Landroid/content/Context;" }
+priv const PREF_INT: Java = Java { at: 713, on: c"android/content/SharedPreferences", name: c"getInt", sig: c"(Ljava/lang/String;I)I" }
+priv const FLAGS_ON: Java = Java { at: 714, on: c"android/view/Window", name: c"addFlags", sig: c"(I)V" }
+priv const FLAGS_OFF: Java = Java { at: 715, on: c"android/view/Window", name: c"clearFlags", sig: c"(I)V" }
+priv const LOOKS: Java = Java { at: 716, on: c"android/view/Window", name: c"getAttributes", sig: c"()Landroid/view/WindowManager$$LayoutParams;" }
+priv const SET_LOOKS: Java = Java { at: 717, on: c"android/view/Window", name: c"setAttributes", sig: c"(Landroid/view/WindowManager$$LayoutParams;)V" }
+
+priv const MAY_NOTIFY: str = "android.permission.POST_NOTIFICATIONS"
+/// Only apps with an alarm have this one, and nobody is asked for it.
+priv const MAY_START: str = "android.permission.RECEIVE_BOOT_COMPLETED"
+
+priv fn Droid.may(d: Droid, what: str) -> bool needs { Vm, std.Unsafe } { d.int(d.get(D_ACTIVITY), ALLOWED, [d.words(what)]) == 0 }
+
+/// The app as Android knows it, which outlives the page.
+priv fn Droid.whole(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.obj(d.get(D_ACTIVITY), APP_CONTEXT, [0]) }
+
+priv fn Droid.system(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), SERVICE, [d.words(name)]) }
+
+priv fn say_news(mut w: Wire, text: str) {
+    w.word(EV_NEWS)
+    w.str(text)
+}
+
+/// `Cmds.alarm_set` and `Cmds.alarm_off`.
+pub fn DroidHost.alarm_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let w = Wire {}
+    if !d.may(MAY_START) {
+        let _ = d.still_int(LOG, [d.words("bone"), d.words("no alarm: the app's Info.plist needs BoneAlarm")])
+        say_news(mut w, "alarm missing")
+    } else if method == "off" {
+        h.wake.asks = false
+        d.still_run(ALARM_STOP, [d.whole()])
+        // One that rings says by itself that it was stopped.
+        if !h.wake.rings { say_news(mut w, "alarm off") }
+    } else {
+        let n = list_numbers(args)
+        let t = list_words(args)
+        if method != "set" || n.len() < 2 || t.len() != 1 { return false }
+        h.wake.hour = n[0].to_i32()
+        h.wake.minute = n[1].to_i32()
+        h.wake.title = t[0].clone()
+        if d.get(D_SDK) >= 33 && !d.may(MAY_NOTIFY) {
+            // The page is covered by the question, and comes back with the answer.
+            h.wake.asks = true
+            d.run(d.get(D_ACTIVITY), ASK_PERSON, [d.list(c"java/lang/String", [d.words(MAY_NOTIFY)]), ji(1)])
+        } else {
+            h.alarm_make(mut w)
+        }
+    }
+    for word in w.words { h.replies.word(word) }
+    true
+}
+
+/// Whether Android lets it ring on time and show its button.
+priv fn Droid.alarm_allowed(d: Droid) -> bool needs { Vm, std.Unsafe } {
+    let notices = d.system("notification")
+    let channel = d.obj(notices, CHANNEL, [d.words("Alarm")])
+    d.yes(notices, NOTICES_ON, [0]) && (channel == 0 || d.int(channel, CHANNEL_LEVEL, [0]) != 0) && d.alarm_exact()
+}
+
+priv fn Droid.alarm_exact(d: Droid) -> bool needs { Vm, std.Unsafe } { d.get(D_SDK) < 31 || d.yes(d.system("alarm"), EXACT_ON, [0]) }
+
+/// Without a permission or after a fault there is no alarm at all, also not the old one, so that the app and the phone agree.
+priv fn DroidHost.alarm_make<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let ok = d.alarm_allowed()
+    let right = h.wake.hour >= 0 && h.wake.hour < 24 && h.wake.minute >= 0 && h.wake.minute < 60
+    if ok && right && d.still_long(ALARM_SET, [d.whole(), ji(h.wake.hour), ji(h.wake.minute), d.words(h.wake.title)]) != 0 {
+        say_news(mut w, "alarm set")
+        return
+    }
+    d.still_run(ALARM_STOP, [d.whole()])
+    say_news(mut w, if ok { "alarm failed" } else { "alarm denied" })
+}
+
+/// The app can listen from now on. Android forgets alarms when an app was ended by force, so it is told again.
+pub fn DroidHost.alarm_open<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Audio, Vm, std.Unsafe } {
+    let d = h.d
+    if h.wake.open || !d.may(MAY_START) { return }
+    h.wake.open = true
+    let filter = d.make(NEW_FILTER, [0])
+    d.run(filter, FILTER_ADD, [d.words("bone.alarm")])
+    let _ = d.obj(d.whole(), HEAR_NEWS, [d.ear(d.get(D_NEWS), AT_ALARM, 0), filter, ji(if d.get(D_SDK) >= 33 { 4 } else { 0 })])
+    if !d.alarm_exact() && d.alarm_word("hour", -1) >= 0 {
+        d.still_run(ALARM_STOP, [d.whole()])
+        say_news(mut w, "alarm denied")
+    }
+    d.still_run(ALARM_PLAN, [d.whole()])
+    h.alarm_look(mut w)
+}
+
+/// It rings, or it was stopped, perhaps while nobody listened. The sleep sound ends for good then. Android also takes the speaker away
+/// for the alarm, as for a call, and either may come first: after a call the sound is `held` and returns, after this it is not.
+pub fn DroidHost.alarm_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Audio, Vm, std.Unsafe } {
+    let told = h.d.still_int(ALARM_TAKE, [h.d.whole()])
+    if told == 1 && !h.wake.rings {
+        if h.night_stop() == 0 {
+            w.word(EV_SOUND)
+            w.word(0)
+        }
+        say_news(mut w, "alarm rings")
+    }
+    if told == 2 { say_news(mut w, "alarm stopped") }
+    if h.wake.rings != (told == 1) { h.d.over_lock(told == 1) }
+    h.wake.rings = told == 1
+}
+
+/// The person answered, if there was a question.
+pub fn DroidHost.alarm_answer<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    if !h.wake.asks { return }
+    h.wake.asks = false
+    h.alarm_make(mut w)
+}
+
+/// A number from the alarm's own file.
+priv fn Droid.alarm_word(d: Droid, name: str, other: i32) -> i32 needs { Vm, std.Unsafe } {
+    d.int(d.obj(d.obj(d.get(D_ACTIVITY), SAFE_CONTEXT, [0]), PREFS, [d.words("bone.alarm"), 0]), PREF_INT, [d.words(name), ji(other)])
+}
+
+priv fn Droid.over_lock(d: Droid, on: bool) needs { Vm, std.Unsafe } {
+    d.run(d.get(D_ACTIVITY), OVER_LOCK, [jb(on)])
+    d.run(d.get(D_ACTIVITY), LIGHTS_UP, [jb(on)])
+}
+
+/// While the alarm rings, a new page shows itself above the lock screen. Android wants to know that before it shows it.
+pub fn Droid.wake_page(d: Droid) needs { Vm, std.Unsafe } { if d.may(MAY_START) && d.alarm_word("told", 0) == 1 { d.over_lock(true) } }
+
+/// `Cmds.keep_awake` and `Cmds.dim`. Both belong to our window, so Android itself gives back what the person had when the app leaves the
+/// screen, and takes them again when it returns.
+pub fn DroidHost.screen_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> bool needs { Vm, std.Unsafe } {
+    let n = list_numbers(args)
+    if n.len() != 1 || method != "awake" && method != "dim" { return false }
+    if method == "awake" { h.wake.awake = n[0] == 1.0 } else { h.wake.light = n[0].to_f32() }
+    h.screen_dress()
+    true
+}
+
+pub fn DroidHost.screen_dress<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let window = d.obj(d.get(D_ACTIVITY), WINDOW, [0])
+    d.run(window, if h.wake.awake { FLAGS_ON } else { FLAGS_OFF }, [ji(128)])
+    let looks = d.obj(window, LOOKS, [0])
+    d.set_float_field(looks, c"android/view/WindowManager$$LayoutParams", c"screenBrightness", h.wake.light)
+    d.run(window, SET_LOOKS, [looks])
+}

@@ -1,0 +1,100 @@
+/// A night with one alarm: a sound to fall asleep to, a dark screen that stays on, and what the phone says about the alarm.
+namespace app
+
+pub struct State { hour: i64 = 7, minute: i64 = 0, set: bool = false, rings: bool = false, playing: bool = false, night: bool = false, news: Vec<str> = [] }
+
+@derive(Eq)
+pub enum Msg { Soon, Later(i64), Set, Off, Toggle, Started, Stopped, Night, News(str) }
+
+const NIGHT: bone.Color = bone.rgb(0x0B1020)
+const MIST: bone.Color = bone.rgb(0x9DB0D8)
+const SKY: bone.Color = bone.rgb(0x6C9BFF)
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Soon => {
+            let now = cmds.clock()
+            let at = (now.hour * 60 + now.minute + 2) % 1440
+            s.hour = at / 60
+            s.minute = at % 60
+        }
+        .Later(by) => {
+            let at = (s.hour * 60 + s.minute + by) % 1440
+            s.hour = at / 60
+            s.minute = at % 60
+        }
+        .Set => cmds.alarm_set(s.hour, s.minute, "Good morning")
+        .Off => cmds.alarm_off()
+        .Toggle => {
+            s.playing = !s.playing
+            cmds.sound_info("Waves", "until the alarm")
+            if s.playing { cmds.play() } else { cmds.pause() }
+        }
+        .Started => { s.playing = true }
+        .Stopped => { s.playing = false }
+        .Night => {
+            s.night = !s.night
+            cmds.keep_awake(s.night)
+            cmds.dim(if s.night { 0.02 } else { -1.0 })
+        }
+        // Only the phone knows whether there is an alarm.
+        .News(t) => {
+            if t == "alarm set" { s.set = true }
+            if t == "alarm off" || t == "alarm denied" || t == "alarm failed" || t == "alarm missing" || t == "alarm stopped" { s.set = false }
+            s.rings = t == "alarm rings"
+            s.news.push(move t)
+        }
+    }
+}
+
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+fn all_news(s: State) -> str {
+    let out = ""
+    for t in s.news { out.push("$t\n") }
+    out
+}
+
+fn button(mut v: bone.View<Msg>, key: str, label: str, move msg: Msg) {
+    v.button(key, label, move msg, bone.Style { background: SKY, color: NIGHT, padding_x: 16.0, padding_y: 12.0, radius: 12.0, font_size: 16.0, weight: .Semibold, press_opacity: 0.6 })
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.status_bar(.Light)
+    v.on_sound(.Started, .Stopped)
+    v.on_news { move t => .News(move t) }
+    let page = bone.Style { flex: 1.0, background: NIGHT, padding: 28.0, padding_top: v.env.top + 48.0, gap: 14.0 }
+    v.col("page", page) { mut v =>
+        v.text("time", "${two(s.hour)}:${two(s.minute)}", bone.Style { font_size: 72.0, weight: .Bold, font: .Rounded, color: bone.WHITE, tabular: true })
+        v.text("state", if s.rings { "It rings" } else if s.set { "The alarm is set" } else { "No alarm" }, bone.Style { font_size: 19.0, color: MIST })
+        v.row("times", bone.Style { gap: 10.0 }) { mut v =>
+            button(mut v, "soon", "In 2 minutes", .Soon)
+            button(mut v, "hour", "+1 h", .Later(60))
+            button(mut v, "five", "+5 min", .Later(5))
+        }
+        v.row("alarm", bone.Style { gap: 10.0 }) { mut v =>
+            button(mut v, "set", "Set", .Set)
+            button(mut v, "off", if s.rings { "Stop" } else { "Off" }, .Off)
+        }
+        button(mut v, "play", if s.playing { "Pause the waves" } else { "Play the waves" }, .Toggle)
+        button(mut v, "night", if s.night { "Light again" } else { "Dark, and stay on" }, .Night)
+        v.text("news", all_news(s), bone.Style { font_size: 15.0, color: MIST })
+    }
+}
+
+/// Noise that comes and goes.
+pub struct Sound { seed: u32, low: f32 = 0.0, time: f32 = 0.0 }
+
+pub fn Sound.new() -> Sound { Sound { seed: 20261226 } }
+
+@overflow(wrap)
+pub fn Sound.step(mut s: Sound, _: [f32; 64]) -> (f32, f32) {
+    s.seed = s.seed * 1664525 + 1013904223
+    let noise = (s.seed >> 16).to_f32() / 32768.0 - 1.0
+    s.time += 0.0000026
+    if s.time >= 1.0 { s.time = 0.0 }
+    let wave = 0.55 - (s.time - 0.5).abs()
+    s.low += (noise - s.low) * (0.02 + wave * 0.08)
+    let out = s.low * (0.3 + wave)
+    (out, out)
+}

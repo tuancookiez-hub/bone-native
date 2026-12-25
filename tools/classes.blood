@@ -1,8 +1,8 @@
 /// Writes the Java classes that a bone app needs on Android, byte by byte, so there is no Java file and no Java compiler:
-/// blood run tools/classes.blood -- build/classes.dex
+/// blood run tools/classes.blood -- build/classes.dex [alarm]
 ///
-/// They are part of the app and not made when it starts, because Android itself must find `bone.Night`. Except for the two bodies of
-/// `Night` every method is `native`, which means that it is written in Blood. In Java they would be:
+/// They are part of the app and not made when it starts, because Android itself must find them. A method without `code` is `native`,
+/// which means that it is written in Blood. In Java the first five would be:
 ///
 ///     public final class Bone implements InvocationHandler {   // with java.lang.reflect.Proxy any listener that Android knows
 ///         public static long app;                              // the app's memory, for as long as its process lives
@@ -24,47 +24,511 @@
 ///         public native void onPause();
 ///         public native void onStop();
 ///     }
-///     public final class News extends BroadcastReceiver {      // headphones pulled out
+///     public final class News extends BroadcastReceiver {      // headphones pulled out, the alarm rings
 ///         public long id;
 ///         public native void onReceive(Context context, Intent intent);
 ///     }
+///
+/// `Alarm` and `Ring` are there only for apps that ask for an alarm. It must ring when the app is gone, and then no Blood is loaded.
+/// So these two are written out here, one line for each step of Android's own machine.
 namespace classes
 
-/// `gives` and `takes` are types in Java's short notation. Without a `body` the method is native.
-struct Method { name: str, gives: str, takes: Vec<str> = [], body: Body = .Blood }
+/// `gives` and `takes` are types in Java's short notation. `still` belongs to the class itself: `static` in Java. `room` is how many
+/// places v0, v1 and so on the `code` needs for itself. p0, p1 and so on are what the method was given, first of all `this`.
+struct Method { name: str, gives: str, takes: Vec<str> = [], still: bool = false, room: u32 = 0, code: str = "" }
 
-@derive(Copy, Eq)
-enum Body { Blood, Begin, Nothing }
+struct Field { name: str, kind: str }
 
-struct Class { name: str, above: str, promise: str = "", app: bool = false, id: bool = true, methods: Vec<Method> }
+struct Class { name: str, above: str, promise: str = "", still: Vec<Field> = [], own: Vec<Field> = [], methods: Vec<Method> }
 
-fn all() -> Vec<Class> {
-    [
+fn number() -> Vec<Field> { [Field { name: "id", kind: "J" }] }
+
+/// `super()`
+fn begin(above: str) -> Method { Method { name: "<init>", gives: "V", code: "direct p0 : $above.<init>() void\nreturn" } }
+
+fn all(alarm: bool) -> Vec<Class> {
+    let list: Vec<Class> = [
         Class {
-            name: "Lbone/Bone;", above: "Ljava/lang/Object;", promise: "Ljava/lang/reflect/InvocationHandler;", app: true
+            name: "Lbone/Bone;", above: "Ljava/lang/Object;", promise: "Ljava/lang/reflect/InvocationHandler;", still: [Field { name: "app", kind: "J" }], own: number()
             methods: [Method { name: "invoke", gives: "Ljava/lang/Object;", takes: ["Ljava/lang/Object;", "Ljava/lang/reflect/Method;", "[Ljava/lang/Object;"] }]
         }
         Class {
-            name: "Lbone/Role;", above: "Landroid/view/View$$AccessibilityDelegate;"
+            name: "Lbone/Role;", above: "Landroid/view/View$$AccessibilityDelegate;", own: number()
             methods: [Method { name: "onInitializeAccessibilityNodeInfo", gives: "V", takes: ["Landroid/view/View;", "Landroid/view/accessibility/AccessibilityNodeInfo;"] }]
         }
         Class {
-            name: "Lbone/Night;", above: "Landroid/app/Service;", id: false
+            name: "Lbone/Night;", above: "Landroid/app/Service;"
             methods: [
-                Method { name: "<init>", gives: "V", body: .Begin }
-                Method { name: "onBind", gives: "Landroid/os/IBinder;", takes: ["Landroid/content/Intent;"], body: .Nothing }
+                begin("Service"), nobody()
                 Method { name: "onStartCommand", gives: "I", takes: ["Landroid/content/Intent;", "I", "I"] }
             ]
         }
         Class {
-            name: "Lbone/Keys;", above: "Landroid/media/session/MediaSession$$Callback;"
+            name: "Lbone/Keys;", above: "Landroid/media/session/MediaSession$$Callback;", own: number()
             methods: [Method { name: "onPause", gives: "V" }, Method { name: "onPlay", gives: "V" }, Method { name: "onStop", gives: "V" }]
         }
         Class {
-            name: "Lbone/News;", above: "Landroid/content/BroadcastReceiver;"
+            name: "Lbone/News;", above: "Landroid/content/BroadcastReceiver;", own: number()
             methods: [Method { name: "onReceive", gives: "V", takes: ["Landroid/content/Context;", "Landroid/content/Intent;"] }]
         }
     ]
+    if alarm {
+        list.push(alarm_class())
+        list.push(ring_class())
+    }
+    list
+}
+
+fn nobody() -> Method { Method { name: "onBind", gives: "Landroid/os/IBinder;", takes: ["Landroid/content/Intent;"], room: 1, code: "int v0 0\nreturn v0" } }
+
+/// The short names of the `code` below.
+fn full(name: str) -> str {
+    let known: Vec<(str, str)> = [
+        ("void", "V"), ("int", "I"), ("long", "J"), ("boolean", "Z"), ("Object", "Ljava/lang/Object;"), ("String", "Ljava/lang/String;"), ("CharSequence", "Ljava/lang/CharSequence;")
+        ("System", "Ljava/lang/System;"), ("Calendar", "Ljava/util/Calendar;"), ("Context", "Landroid/content/Context;"), ("Intent", "Landroid/content/Intent;")
+        ("ComponentName", "Landroid/content/ComponentName;"), ("Prefs", "Landroid/content/SharedPreferences;"), ("Editor", "Landroid/content/SharedPreferences$$Editor;")
+        ("Receiver", "Landroid/content/BroadcastReceiver;"), ("Service", "Landroid/app/Service;"), ("AlarmManager", "Landroid/app/AlarmManager;")
+        ("AlarmClock", "Landroid/app/AlarmManager$$AlarmClockInfo;"), ("PendingIntent", "Landroid/app/PendingIntent;"), ("Notices", "Landroid/app/NotificationManager;")
+        ("Channel", "Landroid/app/NotificationChannel;"), ("Notice", "Landroid/app/Notification;"), ("NoticeBuilder", "Landroid/app/Notification$$Builder;")
+        ("Uri", "Landroid/net/Uri;"), ("SystemClock", "Landroid/os/SystemClock;"), ("PowerManager", "Landroid/os/PowerManager;"), ("WakeLock", "Landroid/os/PowerManager$$WakeLock;")
+        ("AudioManager", "Landroid/media/AudioManager;"), ("FocusListener", "Landroid/media/AudioManager$$OnAudioFocusChangeListener;"), ("SurfaceHolder", "Landroid/view/SurfaceHolder;")
+        ("Use", "Landroid/media/AudioAttributes;"), ("UseBuilder", "Landroid/media/AudioAttributes$$Builder;"), ("Player", "Landroid/media/MediaPlayer;")
+        ("Shaper", "Landroid/media/VolumeShaper;"), ("Shape", "Landroid/media/VolumeShaper$$Configuration;"), ("ShapeBuilder", "Landroid/media/VolumeShaper$$Configuration$$Builder;")
+        ("Operation", "Landroid/media/VolumeShaper$$Operation;"), ("Alarm", "Lbone/Alarm;"), ("Ring", "Lbone/Ring;")
+    ]
+    for k in known { if k.0 == name { return k.1.clone() } }
+    assert false
+    ""
+}
+
+fn types(names: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in names { out.push(full(n)) }
+    out
+}
+
+fn step(name: str, gives: str, takes: Vec<str>, room: u32, code: str) -> Method { Method { name: name.clone(), gives: full(gives), takes: types(takes), still: true, room, code: code.clone() } }
+
+/// The alarm, as Android sees it. Its hour, minute, title and moment are in a small file that can be read before the first unlock
+/// after a restart. `told` in it is what the app must hear: 1 it rings, 2 it was stopped.
+///
+/// Two ways lead to a sound, and the second needs nothing of the first:
+/// 1. `bone.ring`: the alarm clock of Android wakes `ring`, which starts the service `Ring`. That plays our own sound, softly at first.
+/// 2. `bone.loud`: a minute later, another alarm of Android looks whether that sound really plays. If not, for whatever reason, a
+///    notification rings, which Android itself plays, over and over.
+/// A `bone.stop` ends all after a quarter of an hour. It is also what the button sends.
+fn alarm_class() -> Class {
+    Class {
+        name: "Lbone/Alarm;", above: "Landroid/content/BroadcastReceiver;"
+        methods: [
+            begin("Receiver")
+            step("box", "Prefs", ["Context"], 3, """
+                virtual p0 : Context.createDeviceProtectedStorageContext() Context to v0
+                text v1 bone.alarm
+                int v2 0
+                virtual v0 v1 v2 : Context.getSharedPreferences(String, int) Prefs to v0
+                return v0
+                """)
+            step("put", "void", ["Context", "String", "int"], 1, """
+                static p0 : Alarm.box(Context) Prefs to v0
+                interface v0 : Prefs.edit() Editor to v0
+                interface v0 p1 p2 : Editor.putInt(String, int) Editor to v0
+                interface v0 : Editor.commit() boolean
+                return
+                """)
+            // What comes back to `onReceive`.
+            step("send", "PendingIntent", ["Context", "String"], 3, """
+                new v0 Intent
+                direct v0 p1 : Intent.<init>(String) void
+                text v1 bone.Alarm
+                virtual v0 p0 v1 : Intent.setClassName(Context, String) Intent
+                int v1 268435456
+                virtual v0 v1 : Intent.addFlags(int) Intent
+                int v1 0
+                int v2 201326592
+                static p0 v1 v0 v2 : PendingIntent.getBroadcast(Context, int, Intent, int) PendingIntent to v0
+                return v0
+                """)
+            // What opens the app.
+            step("page", "PendingIntent", ["Context"], 3, """
+                new v0 Intent
+                text v1 android.intent.action.MAIN
+                direct v0 v1 : Intent.<init>(String) void
+                text v1 android.app.NativeActivity
+                virtual v0 p0 v1 : Intent.setClassName(Context, String) Intent
+                int v1 268435456
+                virtual v0 v1 : Intent.addFlags(int) Intent
+                int v1 1
+                int v2 201326592
+                static p0 v1 v0 v2 : PendingIntent.getActivity(Context, int, Intent, int) PendingIntent to v0
+                return v0
+                """)
+            step("service", "Intent", ["Context"], 2, """
+                new v0 Intent
+                direct v0 : Intent.<init>() void
+                text v1 bone.Ring
+                virtual v0 p0 v1 : Intent.setClassName(Context, String) Intent
+                return v0
+                """)
+            // Tells the app, if it runs, to look at `told`.
+            step("tell", "void", ["Context"], 2, """
+                new v0 Intent
+                text v1 bone.alarm
+                direct v0 v1 : Intent.<init>(String) void
+                virtual p0 : Context.getPackageName() String to v1
+                virtual v0 v1 : Intent.setPackage(String) Intent
+                int v1 268435456
+                virtual v0 v1 : Intent.addFlags(int) Intent
+                virtual p0 v0 : Context.sendBroadcast(Intent) void
+                return
+                """)
+            step("clock", "AlarmManager", ["Context"], 1, """
+                text v0 alarm
+                virtual p0 v0 : Context.getSystemService(String) Object to v0
+                cast v0 AlarmManager
+                return v0
+                """)
+            step("notices", "Notices", ["Context"], 1, """
+                text v0 notification
+                virtual p0 v0 : Context.getSystemService(String) Object to v0
+                cast v0 Notices
+                return v0
+                """)
+            // The answer is the moment when it will ring.
+            step("set", "long", ["Context", "int", "int", "String"], 4, """
+                static p0 : Alarm.stop(Context) void
+                static p0 : Alarm.box(Context) Prefs to v0
+                interface v0 : Prefs.edit() Editor to v0
+                text v1 hour
+                interface v0 v1 p1 : Editor.putInt(String, int) Editor
+                text v1 minute
+                interface v0 v1 p2 : Editor.putInt(String, int) Editor
+                text v1 title
+                interface v0 v1 p3 : Editor.putString(String, String) Editor
+                text v1 at
+                long v2 0
+                interface v0 v1 v2 v3 : Editor.putLong(String, long) Editor
+                interface v0 : Editor.commit() boolean
+                static p0 : Alarm.plan(Context) void
+                static p0 : Alarm.box(Context) Prefs to v0
+                interface v0 v1 v2 v3 : Prefs.getLong(String, long) long to v2
+                return v2
+                """)
+            // Gives the alarm to Android, which forgets it when the phone restarts, and must not keep it when the clock or the time zone
+            // changes. One that was due in the last hour, while the phone was off, rings now. Later than that it waits for the next day.
+            step("plan", "void", ["Context"], 12, """
+                static p0 : Alarm.box(Context) Prefs to v0
+                text v1 hour
+                int v2 -1
+                interface v0 v1 v2 : Prefs.getInt(String, int) int to v3
+                under_zero v3 end
+                text v1 minute
+                interface v0 v1 v2 : Prefs.getInt(String, int) int to v4
+                text v1 at
+                long v5 0
+                interface v0 v1 v5 v6 : Prefs.getLong(String, long) long to v5
+                static : System.currentTimeMillis() long to v7
+                compare v1 v5 v7
+                over_zero v1 fresh
+                less v9 v7 v5
+                long v11 3600000
+                compare v1 v9 v11
+                under_zero v1 go
+                label fresh
+                static : Calendar.getInstance() Calendar to v9
+                int v1 11
+                virtual v9 v1 v3 : Calendar.set(int, int) void
+                int v1 12
+                virtual v9 v1 v4 : Calendar.set(int, int) void
+                int v2 0
+                int v1 13
+                virtual v9 v1 v2 : Calendar.set(int, int) void
+                int v1 14
+                virtual v9 v1 v2 : Calendar.set(int, int) void
+                virtual v9 : Calendar.getTimeInMillis() long to v5
+                compare v1 v5 v7
+                over_zero v1 keep
+                int v1 5
+                int v2 1
+                virtual v9 v1 v2 : Calendar.add(int, int) void
+                virtual v9 : Calendar.getTimeInMillis() long to v5
+                label keep
+                interface v0 : Prefs.edit() Editor to v0
+                text v1 at
+                interface v0 v1 v5 v6 : Editor.putLong(String, long) Editor
+                text v1 told
+                int v2 0
+                interface v0 v1 v2 : Editor.putInt(String, int) Editor
+                interface v0 : Editor.commit() boolean
+                label go
+                static p0 : Alarm.clock(Context) AlarmManager to v0
+                static p0 : Alarm.page(Context) PendingIntent to v2
+                new v1 AlarmClock
+                direct v1 v5 v6 v2 : AlarmClock.<init>(long, PendingIntent) void
+                text v2 bone.ring
+                static p0 v2 : Alarm.send(Context, String) PendingIntent to v2
+                virtual v0 v1 v2 : AlarmManager.setAlarmClock(AlarmClock, PendingIntent) void
+                label end
+                return
+                """)
+            // So many milliseconds from now, also while the phone sleeps.
+            step("later", "void", ["Context", "String", "long"], 5, """
+                static p0 : Alarm.clock(Context) AlarmManager to v0
+                static p0 p1 : Alarm.send(Context, String) PendingIntent to v1
+                static : SystemClock.elapsedRealtime() long to v2
+                plus v2 v2 p2
+                int v4 2
+                virtual v0 v4 v2 v3 v1 : AlarmManager.setExactAndAllowWhileIdle(int, long, PendingIntent) void
+                return
+                """)
+            // The second way first: whatever goes wrong after it, that one comes.
+            step("ring", "void", ["Context"], 4, """
+                text v0 bone.loud
+                long v1 60000
+                static p0 v0 v1 v2 : Alarm.later(Context, String, long) void
+                text v0 bone.stop
+                long v1 900000
+                static p0 v0 v1 v2 : Alarm.later(Context, String, long) void
+                text v0 told
+                int v1 1
+                static p0 v0 v1 : Alarm.put(Context, String, int) void
+                static p0 : Alarm.tell(Context) void
+                text v0 power
+                virtual p0 v0 : Context.getSystemService(String) Object to v0
+                cast v0 PowerManager
+                text v2 bone:alarm
+                virtual v0 v1 v2 : PowerManager.newWakeLock(int, String) WakeLock to v0
+                long v1 60000
+                virtual v0 v1 v2 : WakeLock.acquire(long) void
+                static-put v0 Ring.lock WakeLock
+                static p0 : Alarm.service(Context) Intent to v0
+                virtual p0 v0 : Context.startForegroundService(Intent) ComponentName
+                return
+                """)
+            step("loud", "void", ["Context"], 3, """
+                static-get v0 Ring.player Player
+                is_zero v0 shout
+                virtual v0 : Player.isPlaying() boolean to v1
+                is_zero v1 shout
+                static-get v0 Ring.ramp Shaper
+                is_zero v0 end
+                virtual v0 : Shaper.close() void
+                label end
+                return
+                label shout
+                static p0 : Alarm.notices(Context) Notices to v0
+                int v1 2
+                text v2 Alarm, second call
+                static p0 v2 : Alarm.notice(Context, String) Notice to v2
+                virtual v0 v1 v2 : Notices.notify(int, Notice) void
+                return
+                """)
+            step("stop", "void", ["Context"], 3, """
+                static p0 : Alarm.clock(Context) AlarmManager to v0
+                text v1 bone.ring
+                static p0 v1 : Alarm.send(Context, String) PendingIntent to v1
+                virtual v0 v1 : AlarmManager.cancel(PendingIntent) void
+                text v1 bone.loud
+                static p0 v1 : Alarm.send(Context, String) PendingIntent to v1
+                virtual v0 v1 : AlarmManager.cancel(PendingIntent) void
+                text v1 bone.stop
+                static p0 v1 : Alarm.send(Context, String) PendingIntent to v1
+                virtual v0 v1 : AlarmManager.cancel(PendingIntent) void
+                static p0 : Alarm.service(Context) Intent to v0
+                virtual p0 v0 : Context.stopService(Intent) boolean
+                static p0 : Alarm.notices(Context) Notices to v0
+                int v1 2
+                virtual v0 v1 : Notices.cancel(int) void
+                text v0 hour
+                int v1 -1
+                static p0 v0 v1 : Alarm.put(Context, String, int) void
+                static p0 : Alarm.box(Context) Prefs to v0
+                text v1 told
+                int v2 0
+                interface v0 v1 v2 : Prefs.getInt(String, int) int to v0
+                is_zero v0 end
+                int v2 2
+                static p0 v1 v2 : Alarm.put(Context, String, int) void
+                static p0 : Alarm.tell(Context) void
+                label end
+                return
+                """)
+            // What the app must hear. That it was stopped is said once.
+            step("take", "int", ["Context"], 3, """
+                static p0 : Alarm.box(Context) Prefs to v0
+                text v1 told
+                int v2 0
+                interface v0 v1 v2 : Prefs.getInt(String, int) int to v0
+                plus_small v2 v0 -2
+                some v2 end
+                static p0 v1 v2 : Alarm.put(Context, String, int) void
+                label end
+                return v0
+                """)
+            step("chime", "Uri", ["Context"], 2, """
+                text v0 android.resource://
+                virtual p0 : Context.getPackageName() String to v1
+                virtual v0 v1 : String.concat(String) String to v0
+                text v1 /raw/ring
+                virtual v0 v1 : String.concat(String) String to v0
+                static v0 : Uri.parse(String) Uri to v0
+                return v0
+                """)
+            // For Android it is an alarm, so the silent switch and "do not disturb" let it through, and it has the alarm's volume.
+            step("use", "Use", [], 2, """
+                new v0 UseBuilder
+                direct v0 : UseBuilder.<init>() void
+                int v1 4
+                virtual v0 v1 : UseBuilder.setUsage(int) UseBuilder
+                virtual v0 v1 : UseBuilder.setContentType(int) UseBuilder
+                virtual v0 : UseBuilder.build() Use to v0
+                return v0
+                """)
+            // Both ways show the same, but only the second lets the notification make the sound.
+            step("notice", "Notice", ["Context", "String"], 6, """
+                static p0 : Alarm.notices(Context) Notices to v0
+                new v2 Channel
+                int v1 4
+                direct v2 p1 p1 v1 : Channel.<init>(String, CharSequence, int) void
+                int v3 0
+                int v4 0
+                text v5 Alarm
+                virtual p1 v5 : Object.equals(Object) boolean to v5
+                some v5 quiet
+                static p0 : Alarm.chime(Context) Uri to v3
+                static : Alarm.use() Use to v4
+                int v5 1
+                virtual v2 v5 : Channel.enableVibration(boolean) void
+                label quiet
+                virtual v2 v3 v4 : Channel.setSound(Uri, Use) void
+                virtual v0 v2 : Notices.createNotificationChannel(Channel) void
+                new v1 NoticeBuilder
+                direct v1 p0 p1 : NoticeBuilder.<init>(Context, String) void
+                int v2 17301550
+                virtual v1 v2 : NoticeBuilder.setSmallIcon(int) NoticeBuilder
+                static p0 : Alarm.box(Context) Prefs to v2
+                text v3 title
+                text v4 Alarm
+                interface v2 v3 v4 : Prefs.getString(String, String) String to v2
+                virtual v1 v2 : NoticeBuilder.setContentTitle(CharSequence) NoticeBuilder
+                text v2 alarm
+                virtual v1 v2 : NoticeBuilder.setCategory(String) NoticeBuilder
+                int v2 1
+                virtual v1 v2 : NoticeBuilder.setVisibility(int) NoticeBuilder
+                virtual v1 v2 : NoticeBuilder.setOngoing(boolean) NoticeBuilder
+                static p0 : Alarm.page(Context) PendingIntent to v3
+                virtual v1 v3 : NoticeBuilder.setContentIntent(PendingIntent) NoticeBuilder
+                virtual v1 v3 v2 : NoticeBuilder.setFullScreenIntent(PendingIntent, boolean) NoticeBuilder
+                text v3 bone.stop
+                static p0 v3 : Alarm.send(Context, String) PendingIntent to v3
+                text v4 Stop
+                int v2 0
+                virtual v1 v2 v4 v3 : NoticeBuilder.addAction(int, CharSequence, PendingIntent) NoticeBuilder
+                virtual v1 : NoticeBuilder.build() Notice to v1
+                field-get v2 v1 Notice.flags int
+                or v2 v2 4
+                field-put v2 v1 Notice.flags int
+                return v1
+                """)
+            // Three words of our own. All others are Android's: a restart, a new clock, a new time zone, a new version of the app.
+            Method {
+                name: "onReceive", gives: "V", takes: types(["Context", "Intent"]), room: 2
+                code: """
+                virtual p2 : Intent.getAction() String to v0
+                text v1 bone.ring
+                virtual v1 v0 : Object.equals(Object) boolean to v1
+                is_zero v1 one
+                static p1 : Alarm.ring(Context) void
+                return
+                label one
+                text v1 bone.loud
+                virtual v1 v0 : Object.equals(Object) boolean to v1
+                is_zero v1 two
+                static p1 : Alarm.loud(Context) void
+                return
+                label two
+                text v1 bone.stop
+                virtual v1 v0 : Object.equals(Object) boolean to v1
+                is_zero v1 three
+                static p1 : Alarm.stop(Context) void
+                return
+                label three
+                static p1 : Alarm.plan(Context) void
+                return
+                """
+            }
+        ]
+    }
+}
+
+/// Plays the alarm. Android lets a service start from behind for an alarm clock, and does not end it while it is in front. If it ever
+/// does, 1 asks for a new start.
+fn ring_class() -> Class {
+    Class {
+        name: "Lbone/Ring;", above: "Landroid/app/Service;"
+        still: [Field { name: "lock", kind: full("WakeLock") }, Field { name: "player", kind: full("Player") }, Field { name: "ramp", kind: full("Shaper") }]
+        methods: [
+            begin("Service"), nobody()
+            Method {
+                name: "onStartCommand", gives: "I", takes: types(["Intent", "int", "int"]), room: 8
+                code: """
+                text v0 Alarm
+                static p0 v0 : Alarm.notice(Context, String) Notice to v0
+                int v1 2
+                virtual p0 v1 v0 : Service.startForeground(int, Notice) void
+                int v7 1
+                static-get v0 Ring.player Player
+                some v0 end
+                text v1 audio
+                virtual p0 v1 : Context.getSystemService(String) Object to v1
+                cast v1 AudioManager
+                int v5 0
+                int v3 4
+                int v4 2
+                virtual v1 v5 v3 v4 : AudioManager.requestAudioFocus(FocusListener, int, int) int
+                virtual v1 : AudioManager.generateAudioSessionId() int to v2
+                static p0 : Alarm.chime(Context) Uri to v3
+                static : Alarm.use() Use to v4
+                static p0 v3 v5 v4 v2 : Player.create(Context, Uri, SurfaceHolder, Use, int) Player to v0
+                is_zero v0 end
+                static-put v0 Ring.player Player
+                virtual v0 v7 : Player.setLooping(boolean) void
+                virtual v0 p0 v7 : Player.setWakeMode(Context, int) void
+                static-get v1 Shape.LINEAR_RAMP Shape
+                new v2 ShapeBuilder
+                direct v2 v1 : ShapeBuilder.<init>(Shape) void
+                long v3 30000
+                virtual v2 v3 v4 : ShapeBuilder.setDuration(long) ShapeBuilder
+                virtual v2 : ShapeBuilder.build() Shape to v1
+                virtual v0 v1 : Player.createVolumeShaper(Shape) Shaper to v1
+                static-put v1 Ring.ramp Shaper
+                static-get v2 Operation.PLAY Operation
+                virtual v1 v2 : Shaper.apply(Operation) void
+                virtual v0 : Player.start() void
+                label end
+                return v7
+                """
+            }
+            Method {
+                name: "onDestroy", gives: "V", room: 3
+                code: """
+                super p0 : Service.onDestroy() void
+                static-get v0 Ring.player Player
+                is_zero v0 end
+                virtual v0 : Player.release() void
+                int v0 0
+                static-put v0 Ring.player Player
+                static-put v0 Ring.ramp Shaper
+                text v1 audio
+                virtual p0 v1 : Context.getSystemService(String) Object to v1
+                cast v1 AudioManager
+                virtual v1 v0 : AudioManager.abandonAudioFocus(FocusListener) int
+                label end
+                return
+                """
+            }
+        ]
+    }
 }
 
 struct Dex { b: Vec<u8> = [] }
@@ -121,7 +585,81 @@ fn list_key(m: Method) -> str {
 }
 
 /// Numbers that sort as their texts do.
-fn key(a: u32, b: u32) -> str { "${1000 + a}${1000 + b}" }
+fn key(a: u32, b: u32, c: u32) -> str { "${1000 + a}${1000 + b}${1000 + c}" }
+
+/// One line of `code`, taken apart. `into` is where the answer goes, or -1.
+struct Line { op: str, regs: Vec<u32> = [], value: i64 = 0, text: str = "", class: str = "", name: str = "", gives: str = "", takes: Vec<str> = [], into: i64 = -1 }
+
+fn words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let now = ""
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == 32 || c == 58 || c == 46 || c == 44 || c == 40 || c == 41 {
+            if now.len() > 0 { out.push(std.mem.take(mut now)) }
+        } else {
+            now.push_byte(c)
+        }
+    }
+    if now.len() > 0 { out.push(now) }
+    out
+}
+
+fn whole(s: str) -> i64 { std.text.parse_i64(s) catch { _ => 0 } }
+
+fn Method.places(m: Method) -> u32 { m.takes.fold(if m.still { 0u32 } else { 1u32 }) { n, t => n + if t == "J" { 2u32 } else { 1u32 } } }
+
+/// The number of `v3` or `p1`, or -1 for any other word.
+fn register(m: Method, w: str) -> i64 {
+    if w.len() < 2 || w.byte(1) < 48 || w.byte(1) > 57 { return -1 }
+    let n = whole(w.replace("v", "").replace("p", ""))
+    if w.starts_with("v") { return n }
+    if w.starts_with("p") { m.room.to_i64() + n } else { -1 }
+}
+
+fn read(m: Method) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for raw in m.code.lines() {
+        let line = raw.trim()
+        if line.len() == 0 { continue }
+        let w = words(line)
+        let l = Line { op: w[0].clone() }
+        let at: u64 = 1
+        while at < w.len() && register(m, w[at]) >= 0 {
+            l.regs.push(register(m, w[at]).to_u32())
+            at += 1
+        }
+        if l.op == "text" {
+            // All that follows the register, with its spaces and points.
+            l.text = line.replace("text ${w[1]} ", "")
+        } else if is_call(l.op) {
+            l.class = full(w[at])
+            l.name = w[at + 1].clone()
+            let end = w.len()
+            if w[end - 2] == "to" {
+                l.into = register(m, w[end - 1])
+                end -= 2
+            }
+            for i in at + 2..end - 1 { l.takes.push(full(w[i])) }
+            l.gives = full(w[end - 1])
+        } else if l.op.contains("-") {
+            l.class = full(w[at])
+            l.name = w[at + 1].clone()
+            l.gives = full(w[at + 2])
+        } else if l.op == "new" || l.op == "cast" {
+            l.class = full(w[at])
+        } else if at < w.len() {
+            l.text = w[at].clone()
+            l.value = whole(w[at])
+        }
+        out.push(move l)
+    }
+    out
+}
+
+fn is_call(op: str) -> bool { op == "virtual" || op == "super" || op == "direct" || op == "static" || op == "interface" }
+
+fn Line.as_method(l: Line) -> Method { Method { name: l.name.clone(), gives: l.gives.clone(), takes: l.takes.clone() } }
 
 /// What a method gives and takes, as a text that sorts the way the format wants it.
 fn proto_key(types: Vec<str>, m: Method) -> str {
@@ -130,42 +668,178 @@ fn proto_key(types: Vec<str>, m: Method) -> str {
     out
 }
 
+/// Everything has its number, in the order of its letters.
+struct Names { strings: Vec<str> = [], types: Vec<str> = [], protos: Vec<str> = [], fields: Vec<str> = [], methods: Vec<str> = [] }
+
+fn Names.method(n: Names, class: str, m: Method) -> str { key(place(n.types, class), place(n.strings, m.name), place(n.protos, proto_key(n.types, m))) }
+
+fn Names.field(n: Names, class: str, name: str, kind: str) -> str { key(place(n.types, class), place(n.strings, name), place(n.types, kind)) }
+
+fn Names.know(mut n: Names, m: Method) {
+    add(mut n.strings, m.name)
+    add(mut n.strings, short(m))
+    add(mut n.types, m.gives)
+    for t in m.takes { add(mut n.types, t) }
+}
+
+fn collect(list: Vec<Class>) -> Names {
+    let n = Names {}
+    for c in list {
+        for t in [c.name, c.above, c.promise] { if t.len() > 0 { add(mut n.types, t) } }
+        for fields in [c.still, c.own] { for f in fields {
+            add(mut n.strings, f.name)
+            add(mut n.types, f.kind)
+        } }
+        for m in c.methods {
+            n.know(m)
+            for l in read(m) {
+                if l.class.len() > 0 { add(mut n.types, l.class) }
+                if l.op == "text" { add(mut n.strings, l.text) } else if is_call(l.op) { n.know(l.as_method()) } else if l.name.len() > 0 {
+                    add(mut n.strings, l.name)
+                    add(mut n.types, l.gives)
+                }
+            }
+        }
+    }
+    add(mut n.types, "J")
+    n.types.sort()
+    for t in n.types.clone() { add(mut n.strings, t) }
+    n.strings.sort()
+    for c in list {
+        for m in c.methods {
+            add(mut n.protos, proto_key(n.types, m))
+            for l in read(m) { if is_call(l.op) { add(mut n.protos, proto_key(n.types, l.as_method())) } }
+        }
+    }
+    n.protos.sort()
+    for c in list {
+        for fields in [c.still, c.own] { for f in fields { let k = n.field(c.name, f.name, f.kind); add(mut n.fields, k) } }
+        for m in c.methods {
+            let mine = n.method(c.name, m)
+            add(mut n.methods, mine)
+            for l in read(m) {
+                if is_call(l.op) {
+                    let k = n.method(l.class, l.as_method())
+                    add(mut n.methods, k)
+                } else if l.name.len() > 0 {
+                    let k = n.field(l.class, l.name, l.gives)
+                    add(mut n.fields, k)
+                }
+            }
+        }
+    }
+    n.fields.sort()
+    n.methods.sort()
+    n
+}
+
+/// The steps of a method in the numbers of Android's machine, 16 bits each.
+fn assemble(n: Names, m: Method) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let labels: Vec<(str, u32)> = []
+    // Jumps whose way is not known yet: where they begin, where the way is written, and the label.
+    let jumps: Vec<(u64, u64, str)> = []
+    for l in read(m) {
+        let a = if l.regs.len() > 0 { l.regs[0] << 8 } else { 0 }
+        let low = (l.value & 0xFFFF).to_u32()
+        let high = (l.value >> 16 & 0xFFFF).to_u32()
+        if is_call(l.op) {
+            let op: u32 = match l.op {
+                "virtual" => 0x6E
+                "super" => 0x6F
+                "direct" => 0x70
+                "static" => 0x71
+                _ => 0x72
+            }
+            let r = l.regs.clone()
+            let count = r.len().to_u32()
+            assert count == l.as_method().places() - (if l.op == "static" { 1u32 } else { 0u32 })
+            while r.len() < 5 { r.push(0) }
+            for one in r { assert one < 16 }
+            out.push(op | r[4] << 8 | count << 12)
+            out.push(place(n.methods, n.method(l.class, l.as_method())))
+            out.push(r[0] | r[1] << 4 | r[2] << 8 | r[3] << 12)
+            if l.into >= 0 { out.push((if l.gives == "J" { 0x0Bu32 } else if l.gives.len() > 1 { 0x0Cu32 } else { 0x0Au32 }) | l.into.to_u32() << 8) }
+        } else if l.op == "text" {
+            out.push(0x1A | a)
+            out.push(place(n.strings, l.text))
+        } else if l.op == "int" {
+            if l.value >= -8 && l.value < 8 {
+                out.push(0x12 | a | (low & 15) << 12)
+            } else {
+                out.push(0x14 | a)
+                out.push(low)
+                out.push(high)
+            }
+        } else if l.op == "long" {
+            out.push(0x17 | a)
+            out.push(low)
+            out.push(high)
+        } else if l.op == "new" || l.op == "cast" {
+            out.push((if l.op == "new" { 0x22u32 } else { 0x1Fu32 }) | a)
+            out.push(place(n.types, l.class))
+        } else if l.op == "static-get" || l.op == "static-put" {
+            out.push((if l.op == "static-get" { 0x62u32 } else { 0x69u32 }) | a)
+            out.push(place(n.fields, n.field(l.class, l.name, l.gives)))
+        } else if l.op == "field-get" || l.op == "field-put" {
+            out.push((if l.op == "field-get" { 0x52u32 } else { 0x59u32 }) | a | l.regs[1] << 12)
+            out.push(place(n.fields, n.field(l.class, l.name, l.gives)))
+        } else if l.op == "or" || l.op == "plus_small" {
+            out.push((if l.op == "or" { 0xDEu32 } else { 0xD8u32 }) | a)
+            out.push(l.regs[1] | (low & 255) << 8)
+        } else if l.op == "plus" || l.op == "less" || l.op == "compare" {
+            out.push((if l.op == "plus" { 0x9Bu32 } else if l.op == "less" { 0x9Cu32 } else { 0x31u32 }) | a)
+            out.push(l.regs[1] | l.regs[2] << 8)
+        } else if l.op == "label" {
+            labels.push((l.text.clone(), out.len().to_u32()))
+        } else if l.op == "return" {
+            out.push(if l.regs.is_empty() { 0x0E } else { (if m.gives == "J" { 0x10u32 } else if m.gives.len() > 1 { 0x11u32 } else { 0x0Fu32 }) | a })
+        } else {
+            let op: u32 = match l.op {
+                "is_zero" => 0x38
+                "some" => 0x39
+                "under_zero" => 0x3A
+                "over_zero" => 0x3C
+                _ => 0
+            }
+            assert op != 0
+            jumps.push((out.len(), out.len() + 1, l.text.clone()))
+            out.push(op | a)
+            out.push(0)
+        }
+    }
+    for j in jumps {
+        let found = false
+        for l in labels {
+            if l.0 != j.2 { continue }
+            found = true
+            out[j.1] = (l.1.to_i64() - j.0.to_i64() & 0xFFFF).to_u32()
+        }
+        assert found
+    }
+    out
+}
+
+/// The most that one call hands over.
+fn handed(m: Method) -> u32 {
+    let most: u32 = 0
+    for l in read(m) { if is_call(l.op) { most = std.num.max(most, l.regs.len().to_u32()) } }
+    most
+}
+
 fn write(list: Vec<Class>) -> Vec<u8> {
-    // Everything has its number, in the order of its letters.
-    let strings: Vec<str> = []
-    let types: Vec<str> = []
+    let n = collect(list)
+    let strings = n.strings.clone()
+    let types = n.types.clone()
+    let protos = n.protos.clone()
+    // Every method that is named anywhere, for the lists of what they take.
+    let all: Vec<Method> = []
     for c in list {
-        for t in [c.name, c.above, c.promise] { if t.len() > 0 { add(mut types, t) } }
-        if c.app { add(mut strings, "app") }
-        if c.id { add(mut strings, "id") }
         for m in c.methods {
-            add(mut strings, m.name)
-            add(mut strings, short(m))
-            add(mut types, m.gives)
-            for t in m.takes { add(mut types, t) }
+            all.push(m.clone())
+            for l in read(m) { if is_call(l.op) { all.push(l.as_method()) } }
         }
     }
-    add(mut types, "J")
-    types.sort()
-    for t in types { add(mut strings, t) }
-    strings.sort()
-    let protos: Vec<str> = []
-    for c in list { for m in c.methods { add(mut protos, proto_key(types, m)) } }
-    protos.sort()
-    let fields: Vec<str> = []
-    let methods: Vec<str> = []
-    for c in list {
-        let me = place(types, c.name)
-        if c.app { fields.push(key(me, place(strings, "app"))) }
-        if c.id { fields.push(key(me, place(strings, "id"))) }
-        for m in c.methods {
-            methods.push(key(me, place(strings, m.name)))
-            // `super()`
-            if m.body == .Begin { methods.push(key(place(types, c.above), place(strings, m.name))) }
-        }
-    }
-    fields.sort()
-    methods.sort()
 
     let d = Dex {}
     for c in [100u32, 101, 120, 10, 48, 51, 53, 0] { d.b.push(c.to_u8()) }
@@ -176,10 +850,11 @@ fn write(list: Vec<Class>) -> Vec<u8> {
     for t in types { d.word(place(strings, t)) }
     let proto_ids = d.at()
     for _ in protos { for _ in 0..3 { d.word(0) } }
+    // The class, the type, the name; for a method the class, its proto, the name.
     let field_ids = d.at()
-    for f in fields { d.known(f, place(types, "J")) }
+    for f in n.fields { d.known(f) }
     let method_ids = d.at()
-    for m in methods { d.known(m, 0) }
+    for m in n.methods { d.known(m) }
     let class_ids = d.at()
     for _ in list { for _ in 0..8 { d.word(0) } }
     let data = d.at()
@@ -188,27 +863,19 @@ fn write(list: Vec<Class>) -> Vec<u8> {
     let lists = d.at()
     let list_count: u32 = 0
     let done: Vec<str> = []
-    for c in list {
-        for m in c.methods {
-            let p = place(protos, proto_key(types, m))
-            let me = place(methods, key(place(types, c.name), place(strings, m.name)))
-            d.b[(method_ids + me * 8 + 2).to_u64()] = p.to_u8()
-            if m.body == .Begin {
-                let above = place(methods, key(place(types, c.above), place(strings, m.name)))
-                d.b[(method_ids + above * 8 + 2).to_u64()] = p.to_u8()
-            }
-            d.set(proto_ids + p * 12, place(strings, short(m)))
-            d.set(proto_ids + p * 12 + 4, place(types, m.gives))
-            let k = list_key(m)
-            if m.takes.len() == 0 || place_in(done, k) { continue }
-            done.push(k.clone())
-            d.even()
-            // Every method that takes the same shares the list.
-            for c2 in list { for m2 in c2.methods { if list_key(m2) == k { d.set(proto_ids + place(protos, proto_key(types, m2)) * 12 + 8, d.at()) } } }
-            d.word(m.takes.len().to_u32())
-            for t in m.takes { d.half(place(types, t)) }
-            list_count += 1
-        }
+    for m in all {
+        let p = place(protos, proto_key(types, m))
+        d.set(proto_ids + p * 12, place(strings, short(m)))
+        d.set(proto_ids + p * 12 + 4, place(types, m.gives))
+        let k = list_key(m)
+        if m.takes.len() == 0 || place_in(done, k) { continue }
+        done.push(k.clone())
+        d.even()
+        // Every method that takes the same shares the list.
+        for m2 in all { if list_key(m2) == k { d.set(proto_ids + place(protos, proto_key(types, m2)) * 12 + 8, d.at()) } }
+        d.word(m.takes.len().to_u32())
+        for t in m.takes { d.half(place(types, t)) }
+        list_count += 1
     }
     for i in 0..list.len() {
         let at = class_ids + i.to_u32() * 32
@@ -225,29 +892,20 @@ fn write(list: Vec<Class>) -> Vec<u8> {
         list_count += 1
     }
 
-    // The two bodies that are not Blood.
+    // The bodies that are not Blood, each with the name of its method.
     d.even()
     let codes = d.at()
-    let begin: u32 = 0
-    let nothing: u32 = 0
+    let bodies_of: Vec<(str, u32)> = []
     for c in list {
         for m in c.methods {
-            if m.body == .Begin {
-                begin = d.at()
-                // One register, `this`, which is handed on to the constructor above; then return.
-                for v in [1u32, 1, 1, 0] { d.half(v) }
-                d.word(0)
-                d.word(4)
-                for v in [0x1070u32, place(methods, key(place(types, c.above), place(strings, m.name))), 0, 0x0E] { d.half(v) }
-            }
-            if m.body == .Nothing {
-                nothing = d.at()
-                // A register for the answer, null, before `this` and what it takes.
-                for v in [3u32, 2, 0, 0] { d.half(v) }
-                d.word(0)
-                d.word(2)
-                for v in [0x0012u32, 0x0011] { d.half(v) }
-            }
+            if m.code.len() == 0 { continue }
+            d.even()
+            bodies_of.push((n.method(c.name, m), d.at()))
+            let steps = assemble(n, m)
+            for v in [m.room + m.places(), m.places(), handed(m), 0] { d.half(v) }
+            d.word(0)
+            d.word(steps.len().to_u32())
+            for v in steps { d.half(v) }
         }
     }
 
@@ -262,48 +920,39 @@ fn write(list: Vec<Class>) -> Vec<u8> {
     for i in 0..list.len() {
         d.set(class_ids + i.to_u32() * 32 + 24, d.at())
         let c = list[i]
-        let me = place(types, c.name)
-        let direct = c.methods.fold(0u32) { n, m => if m.body == .Begin { n + 1 } else { n } }
-        for v in [if c.app { 1u32 } else { 0u32 }, if c.id { 1u32 } else { 0u32 }, direct, c.methods.len().to_u32() - direct] { d.small(v) }
-        if c.app {
-            d.small(place(fields, key(me, place(strings, "app"))))
-            d.small(9)
-        }
-        if c.id {
-            d.small(place(fields, key(me, place(strings, "id"))))
-            d.small(1)
-        }
-        // In the order of their numbers, each as its distance from the one before. The constructor stands alone.
-        let last: u32 = 0
-        let order: Vec<u32> = []
-        for m in c.methods { order.push(place(methods, key(me, place(strings, m.name)))) }
-        order.sort()
-        for number in order {
-            for m in c.methods {
-                if place(methods, key(me, place(strings, m.name))) != number { continue }
-                d.small(number - last)
-                last = if m.body == .Begin { 0 } else { number }
-                // Public; with "constructor", or with "native".
-                d.small(match m.body {
-                    .Begin => 0x10001
-                    .Nothing => 1
-                    .Blood => 0x101
-                })
-                d.small(match m.body {
-                    .Begin => begin
-                    .Nothing => nothing
-                    .Blood => 0
-                })
+        // Constructors and static methods come first, on their own.
+        let straight = c.methods.fold(0u32) { k, m => if m.is_straight() { k + 1 } else { k } }
+        for v in [c.still.len().to_u32(), c.own.len().to_u32(), straight, c.methods.len().to_u32() - straight] { d.small(v) }
+        d.fields_of(n, c.name, c.still, 9)
+        d.fields_of(n, c.name, c.own, 1)
+        for first in [true, false] {
+            // In the order of their numbers, each as its distance from the one before.
+            let last: u32 = 0
+            let order: Vec<u32> = []
+            for m in c.methods { if m.is_straight() == first { order.push(place(n.methods, n.method(c.name, m))) } }
+            order.sort()
+            for number in order {
+                for m in c.methods {
+                    let me = n.method(c.name, m)
+                    if place(n.methods, me) != number { continue }
+                    d.small(number - last)
+                    last = number
+                    // Public; with "constructor", with "static", or with "native".
+                    d.small(if m.name == "<init>" { 0x10001 } else if m.code.len() == 0 { 0x101 } else if m.still { 9 } else { 1 })
+                    let at: u32 = 0
+                    for b in bodies_of { if b.0 == me { at = b.1 } }
+                    d.small(at)
+                }
             }
         }
     }
     d.even()
     let map = d.at()
-    let n = list.len().to_u32()
+    let count = list.len().to_u32()
     let parts: [(u32, u32, u32); 12] = [
         (0, 1, 0), (1, strings.len().to_u32(), string_ids), (2, types.len().to_u32(), type_ids), (3, protos.len().to_u32(), proto_ids)
-        (4, fields.len().to_u32(), field_ids), (5, methods.len().to_u32(), method_ids), (6, n, class_ids), (0x1001, list_count, lists)
-        (0x2001, 2, codes), (0x2002, strings.len().to_u32(), texts), (0x2000, n, bodies), (0x1000, 1, map)
+        (4, n.fields.len().to_u32(), field_ids), (5, n.methods.len().to_u32(), method_ids), (6, count, class_ids), (0x1001, list_count, lists)
+        (0x2001, bodies_of.len().to_u32(), codes), (0x2002, strings.len().to_u32(), texts), (0x2000, count, bodies), (0x1000, 1, map)
     ]
     d.word(12)
     for p in parts {
@@ -335,16 +984,30 @@ fn write(list: Vec<Class>) -> Vec<u8> {
     d.b
 }
 
-/// A field or a method: its class, its type, its name. The type of a method is filled in later.
-fn Dex.known(mut d: Dex, k: str, kind: u32) {
-    let both: u32 = 0
-    for i in 0..k.len() { both = both * 10 + (k.byte(i) - 48).to_u32() }
-    d.half(both / 10000 - 1000)
-    d.half(kind)
-    d.word(both % 10000 - 1000)
+fn Method.is_straight(m: Method) -> bool { m.still || m.name == "<init>" }
+
+fn Dex.fields_of(mut d: Dex, n: Names, class: str, fields: Vec<Field>, kind: u32) {
+    let order: Vec<u32> = []
+    for f in fields { order.push(place(n.fields, n.field(class, f.name, f.kind))) }
+    order.sort()
+    let last: u32 = 0
+    for number in order {
+        d.small(number - last)
+        d.small(kind)
+        last = number
+    }
+}
+
+/// A field or a method from its key.
+fn Dex.known(mut d: Dex, k: str) {
+    let v: Vec<u32> = [0, 0, 0]
+    for i in 0..k.len() { v[i / 4] = v[i / 4] * 10 + (k.byte(i) - 48).to_u32() }
+    d.half(v[0] - 1000)
+    d.half(v[2] - 1000)
+    d.word(v[1] - 1000)
 }
 
 pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let to = std.os.args()
-    std.sys.Fs.write(to[0], write(all()))?
+    std.sys.Fs.write(to[0], write(all(to.len() > 1 && to[1] == "alarm")))?
 }

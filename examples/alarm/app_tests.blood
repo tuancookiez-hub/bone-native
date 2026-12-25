@@ -1,0 +1,16 @@
+namespace app
+
+test "only the phone's word sets the alarm" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.tap("page/alarm/set")
+    assert t.called("alarm", "set") == "[7,0,\"Good morning\"]"
+    assert t.text("page/state") == "No alarm"
+    t.news("alarm set")
+    assert t.text("page/state") == "The alarm is set"
+    t.news("alarm rings")
+    assert t.text("page/state") == "It rings"
+    t.tap("page/alarm/off")
+    assert t.called("alarm", "off") == "[]"
+    t.news("alarm stopped")
+    assert t.text("page/state") == "No alarm"
+}

@@ -43,6 +43,7 @@ pub fn start(activity: u64, saved: u64, size: u64) {
         std.ffi.MutPtr.from_raw<u64>(calls + 8).write(Calls.resume().raw())
         std.ffi.MutPtr.from_raw<u64>(calls + 112).write(Calls.config().raw())
         d.open()
+        d.wake_page()
         if before == 0 { return }
         if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
             it.host.again()
@@ -105,7 +106,7 @@ pub fn on_night(env: u64, this: u64, intent: u64, flags: i32, id: i32) -> i32 {
     2
 }
 
-/// Buttons outside the app: the lock screen, the notification, a headset.
+/// Buttons outside the app: the lock screen, the notification, a headset. `on_news` also hears of the alarm.
 @c_fn("bone_droid_play")
 pub fn on_play(env: u64, this: u64) { provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { tell(bone.Droid { env, at: bone.app_of(env) }, bone.AT_PLAY, 0, 0) } } } }
 
@@ -114,7 +115,10 @@ pub fn on_pause(env: u64, this: u64) { provide { std.Unsafe } { provide { bone.V
 
 @c_fn("bone_droid_news")
 pub fn on_news(env: u64, this: u64, context: u64, intent: u64) {
-    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { tell(bone.Droid { env, at: bone.app_of(env) }, bone.AT_NEWS, 0, intent) } } }
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } {
+        let e = bone.ear_of(env, this)
+        tell(bone.Droid { env, at: e.at }, e.kind, e.what, intent)
+    } } }
 }
 
 @c_fn("bone_droid_broken")

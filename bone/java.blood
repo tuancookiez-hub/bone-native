@@ -13,6 +13,7 @@ pub extern service Vm {
     @indirect fn call_float(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> f32;
     @indirect fn call_none(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]);
     @indirect fn field_float(f: u64, env: u64, o: u64, m: u64) -> f32;
+    @indirect fn set_float(f: u64, env: u64, o: u64, m: u64, v: f32);
     @indirect fn none0(f: u64, env: u64);
     @indirect fn none3(f: u64, env: u64, a: u64, b: u64, c: u64);
     @indirect fn ints_part(f: u64, env: u64, a: u64, from: i32, n: i32, @ptr mut out: [i32]);
@@ -193,6 +194,11 @@ pub fn Droid.set_int_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.
     if d.calm() && o != 0 && id != 0 { Vm.none3(d.f(109), d.env, o, id, ji(v)) }
 }
 
+pub fn Droid.set_float_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr, v: f32) needs { Vm, std.Unsafe } {
+    let id = Vm.member(d.f(94), d.env, d.class(class), name, c"F")
+    if d.calm() && o != 0 && id != 0 { Vm.set_float(d.f(111), d.env, o, id, v) }
+}
+
 pub fn Droid.float_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr) -> f32 needs { Vm, std.Unsafe } {
     let id = Vm.member(d.f(94), d.env, d.class(class), name, c"F")
     if !d.calm() || o == 0 || id == 0 { return 0.0 }
@@ -312,7 +318,7 @@ priv fn keep(s: str) -> u64 needs { Vm, std.Unsafe } {
 pub struct Behind { pub name: str, pub types: str, pub call: u64 }
 
 /// Our classes in the app, which tools/classes.blood wrote: `Bone` hears all listeners, `Role` answers a screen reader, `Keys` and
-/// `News` hear the buttons outside the app and the headphones, `Night` keeps the sound alive.
+/// `News` hear the buttons outside the app, the headphones and the alarm, `Night` keeps the sound alive.
 pub fn Droid.teach(d: Droid, move bone: Behind, move role: Behind, move keys: Vec<Behind>, move news: Behind, move night: Behind) -> bool needs { Vm, std.Unsafe } {
     let loader = d.hold(d.obj(d.get(D_ACTIVITY), LOADER, [0]))
     let class = d.learn(loader, "bone.Bone", [move bone])

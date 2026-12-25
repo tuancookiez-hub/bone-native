@@ -1,0 +1,47 @@
+/// Writes the sound of the alarm on Android: blood run tools/ring.blood -- ring.wav
+///
+/// Four bells that climb, and a rest. The file is two seconds long and plays over and over: what still sounds at its end goes on at
+/// its beginning. How it grows from soft to loud is in tools/classes.blood.
+namespace ring
+
+const RATE: u64 = 11025
+const LONG: u64 = 22050
+
+pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let sum = Vec.filled<f64>(LONG, 0.0f64)
+    let notes: Vec<(f64, f64)> = [(0.0, 659.26), (0.22, 830.61), (0.44, 987.77), (0.66, 1318.51)]
+    // Each bell has tones of its own, high ones that end soon among them, because small speakers have no low ones.
+    let tones: Vec<(f64, f64, f64)> = [(1.0, 1.0, 0.55), (2.0, 0.6, 0.35), (3.01, 0.35, 0.2), (4.1, 0.15, 0.1)]
+    for note in notes {
+        let start = (note.0 * RATE.to_f64()).to_u64()
+        for i in 0..LONG {
+            let t = i.to_f64() / RATE.to_f64()
+            let v: f64 = 0.0
+            for tone in tones { v += tone.1 * std.f64.exp(0.0 - t / tone.2) * (6.283185307179586 * note.1 * tone.0 * t).sin() }
+            sum[(start + i) % LONG] += v * std.num.min(t / 0.004, 1.0)
+        }
+    }
+    let most: f64 = 0.0
+    for v in sum { most = std.num.max(most, v.abs()) }
+    let out: Vec<u8> = []
+    word(mut out, 0x4646_4952)
+    word(mut out, (36 + LONG * 2).to_u32())
+    word(mut out, 0x4556_4157)
+    word(mut out, 0x2074_6D66)
+    word(mut out, 16)
+    // Plain numbers, one speaker.
+    word(mut out, 0x0001_0001)
+    word(mut out, RATE.to_u32())
+    word(mut out, (RATE * 2).to_u32())
+    word(mut out, 0x0010_0002)
+    word(mut out, 0x6174_6164)
+    word(mut out, (LONG * 2).to_u32())
+    for v in sum {
+        let n = ((v / most * 30000.0).round().to_i64() & 0xFFFF).to_u32()
+        out.push((n & 255).to_u8())
+        out.push((n >> 8).to_u8())
+    }
+    std.sys.Fs.write(std.os.args()[0], out)?
+}
+
+fn word(mut out: Vec<u8>, v: u32) { for i in 0u32..4u32 { out.push((v >> (i * 8) & 255).to_u8()) } }
