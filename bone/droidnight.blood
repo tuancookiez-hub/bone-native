@@ -25,6 +25,9 @@ pub struct DroidNight {
     session: u64 = 0
     /// How the speaker is asked for.
     ask: u64 = 0
+    /// Keeps the phone from sleeping while the sound plays. Android does so itself, but forgets it when its audio system starts
+    /// again in the middle.
+    awake: u64 = 0
     /// The service, while it runs in front, and whether it was asked to.
     service: u64 = 0
     asked: bool = false
@@ -102,6 +105,10 @@ priv const MAIN_THREAD: Java = Java { at: 658, on: c"android/content/Context", n
 priv const NEW_FILTER: Java = Java { at: 659, on: c"android/content/IntentFilter", name: c"<init>", sig: c"()V" }
 priv const FILTER_ADD: Java = Java { at: 660, on: c"android/content/IntentFilter", name: c"addAction", sig: c"(Ljava/lang/String;)V" }
 priv const HEAR_NEWS: Java = Java { at: 661, on: c"android/content/Context", name: c"registerReceiver", sig: c"(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)Landroid/content/Intent;" }
+priv const NEW_AWAKE: Java = Java { at: 664, on: c"android/os/PowerManager", name: c"newWakeLock", sig: c"(ILjava/lang/String;)Landroid/os/PowerManager$$WakeLock;" }
+priv const AWAKE_ONCE: Java = Java { at: 665, on: c"android/os/PowerManager$$WakeLock", name: c"setReferenceCounted", sig: c"(Z)V" }
+priv const AWAKE: Java = Java { at: 666, on: c"android/os/PowerManager$$WakeLock", name: c"acquire", sig: c"()V" }
+priv const ASLEEP: Java = Java { at: 667, on: c"android/os/PowerManager$$WakeLock", name: c"release", sig: c"()V" }
 priv const MAY: Java = Java { at: 662, on: c"android/content/Context", name: c"checkSelfPermission", sig: c"(Ljava/lang/String;)I" }
 priv const MAY_I: Java = Java { at: 663, on: c"android/app/Activity", name: c"requestPermissions", sig: c"([Ljava/lang/String;I)V" }
 
@@ -166,6 +173,7 @@ pub fn DroidHost.night_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about:
         if about & 0xFFFF_FFFF == QUIET.to_u64() {
             if h.sound.playing { return SILENT }
             h.sound.close_droid()
+            h.d.run(h.night.awake, ASLEEP, [0])
             if !h.night.held { h.night_leave() }
             return SILENT
         }
@@ -209,6 +217,7 @@ priv fn DroidHost.night_play<S, Msg>(mut h: DroidHost<S, Msg>, seconds: f32) -> 
     h.sound.playing = ok
     if ok {
         h.night.tries = 0
+        h.d.run(h.night.awake, AWAKE, [0])
         h.sound.want_in(1.0, seconds)
         h.night_watch()
     } else if !h.night.held {
@@ -259,6 +268,7 @@ priv fn DroidHost.night_mend<S, Msg>(mut h: DroidHost<S, Msg>) -> u32 needs { Au
     h.sound.hush()
     if h.sound.start_droid(h.broken, h.d.at) {
         h.night.tries = 0
+        h.sound.want_in(1.0, 4.0)
         return SILENT
     }
     h.night.tries += 1
@@ -332,11 +342,16 @@ priv fn DroidHost.night_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.U
     let _ = d.obj(ask, ASK_LATE, [1])
     let _ = d.obj(ask, ASK_HEARS, [d.listener(c"android/media/AudioManager$$OnAudioFocusChangeListener", AT_HUSH, 0), d.get(D_HANDLER)])
     h.night.ask = d.hold(d.obj(ask, ASK_DONE, [0]))
+    h.night.awake = d.hold(d.obj(h.service(c"power"), NEW_AWAKE, [ji(1), d.words("bone:sound")]))
+    d.run(h.night.awake, AWAKE_ONCE, [0])
     let filter = d.make(NEW_FILTER, [0])
     for action in [BECOMES_NOISY, NEWS_PLAY, NEWS_PAUSE] { d.run(filter, FILTER_ADD, [d.words(action)]) }
     // 4: not for other apps.
     let _ = d.obj(ctx, HEAR_NEWS, [d.ear(d.get(D_NEWS), AT_NEWS, 0), filter, ji(if d.get(D_SDK) >= 33 { 4 } else { 0 })])
 }
+
+/// The name that Android knows the app by.
+pub fn Droid.package(d: Droid) -> str needs { Vm, std.Unsafe } { d.str(d.obj(d.get(D_ACTIVITY), PACKAGE, [0])) }
 
 /// What opens the app.
 priv fn DroidHost.night_page<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Unsafe } {

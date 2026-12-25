@@ -132,7 +132,8 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
         // Every Java object answers these three.
         if name == "hashCode" { return d.box_int(1) }
         if name == "equals" { return d.box_bool(d.same(proxy, d.item(args, 0))) }
-        if name == "toString" { return d.words("Bone") }
+        // With the app's name, because Android tells listeners of two apps apart by this.
+        if name == "toString" { return d.words("bone ${d.package()}") }
         // On a thread of its own: it must not touch the app.
         if e.kind == bone.AT_WORK {
             d.work(e.what)
