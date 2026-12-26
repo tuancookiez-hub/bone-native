@@ -109,6 +109,10 @@ pub fn Cmds.sound_card<Msg>(mut c: Cmds<Msg>, pictures: Vec<str>, seconds: f32, 
 /// Plays together with the music or podcast of another app instead of ending it.
 pub fn Cmds.sound_beside<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("sound", "beside", "[$on]") }
 
+/// Whether the iPhone shows its own player on the lock screen, as it does by itself. Without it an app has the place for a Live Activity.
+/// The music of other apps still stops at the start, but what starts later plays along, and the buttons of headphones do not reach the app.
+pub fn Cmds.sound_player<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("sound", "player", "[$on]") }
+
 /// Keeps the screen on while this app is on it, such as for a clock beside the bed.
 pub fn Cmds.keep_awake<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("screen", "awake", "[$on]") }
 

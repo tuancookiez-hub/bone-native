@@ -88,6 +88,7 @@ pub extern service Kit {
     @objc("recommendation") fn recommendation(o: Obj) -> i64;
     @objc("objectForInfoDictionaryKey:") fn about_app(o: Obj, key: Obj) -> u64;
     @objc("setNowPlayingInfo:") fn set_now_playing(o: Obj, info: Obj);
+    @objc("setNowPlayingInfo:") fn end_now_playing(o: Obj, none: u64);
     @objc("defaultCenter") fn now_playing(class: Obj) -> Obj;
     @objc("sharedCommandCenter") fn commands(class: Obj) -> Obj;
     @objc("playCommand") fn play_command(o: Obj) -> Obj;

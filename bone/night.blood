@@ -33,8 +33,12 @@ pub struct Night {
     left: f64 = 0.0
     since: f64 = 0.0
     beside: bool = false
+    /// Whether the lock screen has the player of iOS.
+    player: bool = true
     /// Whether iOS knows whom to tell.
     wired: bool = false
+    /// The same for the buttons of the player.
+    buttons: bool = false
     /// The sound was cut off and comes back by itself.
     cut: bool = false
     tries: u32 = 0
@@ -103,6 +107,13 @@ pub fn Host.sound_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> b
         h.show_sound()
         return true
     }
+    if method == "player" {
+        let on = list_numbers(args) == [1.0]
+        if on == h.night.player { return true }
+        h.night.player = on
+        h.show_sound()
+        return !h.sound.playing || h.take_speaker()
+    }
     if method != "beside" { return false }
     let on = list_numbers(args) == [1.0]
     if on == h.night.beside { return true }
@@ -149,7 +160,10 @@ priv fn Host.sound_halt<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
 priv fn Host.take_speaker<S, Msg>(h: Host<S, Msg>) -> bool needs { Kit } {
     if mute() { return true }
     let _ = Kit.set_category(session(), words("AVAudioSessionCategoryPlayback"), if h.night.beside { 1 } else { 0 }, 0)
-    Kit.set_active(session(), true, 0)
+    let ok = Kit.set_active(session(), true, 0)
+    // iOS has no player for a sound that others may join. The others were stopped a moment ago all the same.
+    if ok && !h.night.player && !h.night.beside { let _ = Kit.set_category(session(), words("AVAudioSessionCategoryPlayback"), 1, 0) }
+    ok
 }
 
 priv fn Sounder.start(mut s: Sounder, seconds: f32) -> bool needs { Kit, std.Unsafe } {
@@ -313,6 +327,11 @@ pub fn Host.wake_sound<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) -> bool needs {
 /// The title on the lock screen. Without one from the app it is the app's own name.
 priv fn Host.show_sound<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     if !h.night.wired { return }
+    if !h.night.player {
+        if h.night.buttons { Kit.end_now_playing(Kit.now_playing(Kit.class(c"MPNowPlayingInfoCenter")), 0) }
+        return
+    }
+    h.wire_buttons()
     let d = Kit.make(Kit.class(c"NSMutableDictionary"))
     let name = Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words("CFBundleName"))
     if h.night.title.len() > 0 || name == 0 { put_fact(d, c"MPMediaItemPropertyTitle", words(h.night.title)) } else { put_fact(d, c"MPMediaItemPropertyTitle", Obj { raw: name }) }
@@ -384,6 +403,12 @@ priv fn Host.wire<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     }
     // From an add-on of the app, such as a button in a Live Activity.
     Kit.listen(from, root, Kit.sel(c"boneHear:"), words("BoneSoundToggle"), 0)
+}
+
+priv fn Host.wire_buttons<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if h.night.buttons { return }
+    h.night.buttons = true
+    let root = Obj { raw: h.root }
     let center = Kit.commands(Kit.class(c"MPRemoteCommandCenter"))
     for command in [Kit.play_command(center), Kit.pause_command(center), Kit.toggle_command(center), Kit.stop_command(center)] {
         Kit.on_command(command, root, Kit.sel(c"boneRemote:"))
