@@ -43,7 +43,7 @@ priv fn blip_name(b: bone.Blip) -> str {
     }
 }
 
-const TITLES: [str; 3] = ["You win!", "Once more!", "Unstoppable!"]
+const TITLES: [str; 3] = ["You win!", "Once more!", "Perfect!"]
 
 pub fn draw(s: State, mut v: bone.View<Msg>) {
     v.status_bar(.Light)

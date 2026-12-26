@@ -105,7 +105,14 @@ pub fn View.arriving<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
     v.text("all", text, Style { opacity: if there { 1.0 } else { 0.0 }, ..letters })
     if there { return }
     let dir: Dir = .Row
-    let _ = v.begin("letters", V_VIEW, Style { position: .Absolute, top: 0.0, left: 0.0, right: 0.0, dir, wrap: true, justify })
+    // Each letter's room is rounded up, so together they need a little more than the text. Without it the last word would go down a line.
+    let more = -1.5 * at.len().to_f32()
+    let (left, right) = match justify {
+        .Center => (more / 2.0, more / 2.0)
+        .End => (more, 0.0f32)
+        _ => (0.0f32, more)
+    }
+    let _ = v.begin("letters", V_VIEW, Style { position: .Absolute, top: 0.0, left, right, dir, wrap: true, justify })
     let n: u64 = 0
     for w in 0..words.len() {
         let _ = v.begin("w$w", V_VIEW, Style { dir })
