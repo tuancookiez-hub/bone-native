@@ -79,11 +79,6 @@ pub fn View.rolling<Msg>(mut v: View<Msg>, key: str, value: i64, s: Style, group
 pub fn View.arriving<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
     let letters = s.type_part()
     let size = if s.font_size == UNSET { 14.0 } else { s.font_size }
-    let justify: Justify = match s.text_align {
-        .Center => .Center
-        .Right => .End
-        _ => .Start
-    }
     let _ = v.begin(key, V_VIEW, s.box_part(s.align, s.justify))
     defer v.close()
     if v.skips() { return }
@@ -104,28 +99,25 @@ pub fn View.arriving<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
     // The real text is always here, so nothing around it moves.
     v.text("all", text, Style { opacity: if there { 1.0 } else { 0.0 }, ..letters })
     if there { return }
-    let dir: Dir = .Row
-    // Each letter's room is rounded up, so together they need a little more than the text. Without it the last word would go down a line.
-    let more = -1.5 * at.len().to_f32()
-    let (left, right) = match justify {
-        .Center => (more / 2.0, more / 2.0)
-        .End => (more, 0.0f32)
-        _ => (0.0f32, more)
-    }
-    let _ = v.begin("letters", V_VIEW, Style { position: .Absolute, top: 0.0, left, right, dir, wrap: true, justify })
-    let n: u64 = 0
-    for w in 0..words.len() {
-        let _ = v.begin("w$w", V_VIEW, Style { dir })
-        for k in 0..words[w].len() {
-            let x = at[n]
-            n += 1
-            let seen = std.num.max(0.0f32, std.num.min(1.0f32, x * 1.4))
-            // The phones leave out a space at the end of a text, but not one that keeps words together.
-            v.text("$k", words[w][k].replace(" ", "\u{A0}"), Style { opacity: seen, move_y: (1.0 - x) * size * 0.5, scale: 0.7 + 0.3 * x, ..letters })
+    // Each letter is the whole text again with only this letter to be seen. So the phone itself puts it where it will be at the end, with its
+    // spaces, its pairs, its lines and its part of the gradient.
+    let line: Line = .None
+    let unseen = Style { color: Color { argb: 1 }, color_to: CLEAR, outline: 0.0, glow: 0.0, line, position: .Absolute, top: 0.0, left: 0.0, right: 0.0, ..letters }
+    let signs: Vec<str> = []
+    for word in words { for sign in word { signs.push(sign.clone()) } }
+    for n in 0..signs.len() {
+        let x = at[n]
+        let (front, back) = ("", "")
+        for k in 0..signs.len() {
+            if k < n { front.push(signs[k]) }
+            if k > n { back.push(signs[k]) }
         }
+        let _ = v.begin("l$n", V_TEXT, Style { opacity: std.num.max(0.0f32, std.num.min(1.0f32, x * 1.4)), move_y: (1.0 - x) * size * 0.5, ..unseen })
+        v.raw("front", front)
+        v.span("sign", signs[n], letters)
+        v.raw("back", back)
         v.close()
     }
-    v.close()
 }
 
 /// The words of a text with the space behind each, and in them what may arrive by itself.
