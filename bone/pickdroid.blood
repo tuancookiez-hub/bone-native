@@ -1,0 +1,1183 @@
+/// The date picker, photos, files and the camera: Android's part. Its news are 100 to 199; those from 190 come on threads of their own. Its requests to other pages have the same
+/// numbers. Its Java methods have the places 1000 to 1199.
+namespace bone
+
+pub struct PickDroid {
+    /// The date pickers on the page.
+    dates: Vec<PickDate> = []
+    /// Whether the photos asked for are videos, and how many at most.
+    video: bool = false
+    max: u64 = 1
+    /// Where the camera page writes to, and the file that the person finds a place for.
+    output: str = ""
+    export: str = ""
+    lens: PickLens = PickLens {}
+}
+
+/// A date picker: what is built inside its box, for which day and in which look, and the day of a dialog that still asks for the time.
+@derive(Copy)
+priv struct PickDate { slot: u64, built: u32 = 0, shown: i64 = -1, bounds: u64 = 0, day: Day = Day {} }
+
+/// The live camera. All objects of Java here are held.
+@derive(Copy)
+priv struct PickLens {
+    slot: u64 = 0
+    /// The view with the picture. 0 without a live camera.
+    screen: u64 = 0
+    /// Counts the starts, so that late news of an older one are known.
+    turn: u64 = 0
+    tries: u32 = 0
+    opening: bool = false
+    asked: bool = false
+    device: u64 = 0
+    session: u64 = 0
+    reader: u64 = 0
+    surface: u64 = 0
+    front: bool = false
+    torch: bool = false
+    /// The app knows that there are no codes here.
+    told: bool = false
+    /// How the camera is built in, in degrees, and the size of its live picture.
+    built: i32 = 90
+    wide: i32 = 0
+    high: i32 = 0
+}
+
+/// Work on another thread has ended. Then what the date pickers hear: the field, the two dialogs, a wheel, the calendar, and the time below it.
+priv const AT_PICKED: u32 = 100
+priv const AT_DATE_FIELD: u32 = 101
+priv const AT_DATE_SET: u32 = 102
+priv const AT_TIME_SET: u32 = 103
+priv const AT_DATE_WHEEL: u32 = 104
+priv const AT_DATE_DAY: u32 = 105
+priv const AT_DATE_TIME: u32 = 106
+/// The live camera: look whether its view is there, the view has a new size, a photo, the camera itself, and its session.
+priv const AT_LENS_LOOK: u32 = 110
+priv const AT_LENS_SIZE: u32 = 111
+priv const AT_LENS_SHOT: u32 = 112
+priv const AT_LENS_CAMERA: u32 = 120
+priv const AT_LENS_SESSION: u32 = 121
+/// On threads of their own: copies files, reads a picture, and the size of that picture is known.
+priv const AT_PICK_COPY: u32 = 190
+priv const AT_PICK_READ: u32 = 191
+priv const AT_PICK_SIZE: u32 = 192
+
+/// Pages that answer.
+priv const ASK_PHOTOS: u32 = 100
+priv const ASK_FILE: u32 = 101
+priv const ASK_TAKE: u32 = 102
+priv const ASK_EXPORT: u32 = 103
+priv const ASK_CAMERA: u32 = 104
+priv const ASK_LENS: u32 = 105
+
+priv const MAY_CAMERA: str = "android.permission.CAMERA"
+
+priv const PICK_START: Java = Java { at: 1000, on: c"android/app/Activity", name: c"startActivityForResult", sig: c"(Landroid/content/Intent;I)V" }
+priv const PICK_PUT_INT: Java = Java { at: 1001, on: c"android/content/Intent", name: c"putExtra", sig: c"(Ljava/lang/String;I)Landroid/content/Intent;" }
+priv const PICK_PUT_YES: Java = Java { at: 1002, on: c"android/content/Intent", name: c"putExtra", sig: c"(Ljava/lang/String;Z)Landroid/content/Intent;" }
+priv const PICK_PUT_LIST: Java = Java { at: 1003, on: c"android/content/Intent", name: c"putExtra", sig: c"(Ljava/lang/String;[Ljava/lang/String;)Landroid/content/Intent;" }
+priv const PICK_PUT_URI: Java = Java { at: 1004, on: c"android/content/Intent", name: c"putExtra", sig: c"(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;" }
+priv const PICK_CATEGORY: Java = Java { at: 1005, on: c"android/content/Intent", name: c"addCategory", sig: c"(Ljava/lang/String;)Landroid/content/Intent;" }
+priv const PICK_FLAGS: Java = Java { at: 1006, on: c"android/content/Intent", name: c"addFlags", sig: c"(I)Landroid/content/Intent;" }
+priv const PICK_DATA: Java = Java { at: 1007, on: c"android/content/Intent", name: c"getData", sig: c"()Landroid/net/Uri;" }
+priv const PICK_CLIP: Java = Java { at: 1008, on: c"android/content/Intent", name: c"getClipData", sig: c"()Landroid/content/ClipData;" }
+priv const PICK_CLIP_COUNT: Java = Java { at: 1009, on: c"android/content/ClipData", name: c"getItemCount", sig: c"()I" }
+priv const PICK_CLIP_AT: Java = Java { at: 1010, on: c"android/content/ClipData", name: c"getItemAt", sig: c"(I)Landroid/content/ClipData$$Item;" }
+priv const PICK_CLIP_URI: Java = Java { at: 1011, on: c"android/content/ClipData$$Item", name: c"getUri", sig: c"()Landroid/net/Uri;" }
+priv const PICK_LIMIT: Java = Java { at: 1012, on: c"android/provider/MediaStore", name: c"getPickImagesMaxLimit", sig: c"()I" }
+priv const PICK_TYPES: Java = Java { at: 1013, on: c"android/webkit/MimeTypeMap", name: c"getSingleton", sig: c"()Landroid/webkit/MimeTypeMap;" }
+priv const PICK_TYPE_OF: Java = Java { at: 1014, on: c"android/webkit/MimeTypeMap", name: c"getMimeTypeFromExtension", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
+priv const PICK_ENDING_OF: Java = Java { at: 1015, on: c"android/webkit/MimeTypeMap", name: c"getExtensionFromMimeType", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
+
+priv const PICK_STORE: Java = Java { at: 1020, on: c"android/content/Context", name: c"getContentResolver", sig: c"()Landroid/content/ContentResolver;" }
+priv const PICK_IN: Java = Java { at: 1021, on: c"android/content/ContentResolver", name: c"openInputStream", sig: c"(Landroid/net/Uri;)Ljava/io/InputStream;" }
+priv const PICK_OUT: Java = Java { at: 1022, on: c"android/content/ContentResolver", name: c"openOutputStream", sig: c"(Landroid/net/Uri;Ljava/lang/String;)Ljava/io/OutputStream;" }
+priv const PICK_KIND: Java = Java { at: 1023, on: c"android/content/ContentResolver", name: c"getType", sig: c"(Landroid/net/Uri;)Ljava/lang/String;" }
+priv const PICK_QUERY: Java = Java { at: 1024, on: c"android/content/ContentResolver", name: c"query", sig: c"(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" }
+priv const PICK_INSERT: Java = Java { at: 1025, on: c"android/content/ContentResolver", name: c"insert", sig: c"(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;" }
+priv const PICK_DELETE: Java = Java { at: 1026, on: c"android/content/ContentResolver", name: c"delete", sig: c"(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I" }
+priv const PICK_FIRST_ROW: Java = Java { at: 1027, on: c"android/database/Cursor", name: c"moveToFirst", sig: c"()Z" }
+priv const PICK_COLUMN: Java = Java { at: 1028, on: c"android/database/Cursor", name: c"getColumnIndex", sig: c"(Ljava/lang/String;)I" }
+priv const PICK_CELL: Java = Java { at: 1029, on: c"android/database/Cursor", name: c"getString", sig: c"(I)Ljava/lang/String;" }
+priv const PICK_END_ROWS: Java = Java { at: 1030, on: c"android/database/Cursor", name: c"close", sig: c"()V" }
+priv const PICK_VALUES: Java = Java { at: 1031, on: c"android/content/ContentValues", name: c"<init>", sig: c"()V" }
+priv const PICK_VALUE: Java = Java { at: 1032, on: c"android/content/ContentValues", name: c"put", sig: c"(Ljava/lang/String;Ljava/lang/String;)V" }
+priv const PICK_URI_NAME: Java = Java { at: 1033, on: c"android/net/Uri", name: c"getLastPathSegment", sig: c"()Ljava/lang/String;" }
+priv const PICK_URI_FILE: Java = Java { at: 1034, on: c"android/net/Uri", name: c"fromFile", sig: c"(Ljava/io/File;)Landroid/net/Uri;" }
+priv const PICK_CLOSE_IN: Java = Java { at: 1035, on: c"java/io/InputStream", name: c"close", sig: c"()V" }
+
+priv const PICK_HOME: Java = Java { at: 1040, on: c"android/content/Context", name: c"getFilesDir", sig: c"()Ljava/io/File;" }
+priv const PICK_OUTER: Java = Java { at: 1041, on: c"android/content/Context", name: c"getExternalFilesDir", sig: c"(Ljava/lang/String;)Ljava/io/File;" }
+priv const PICK_FILE_AT: Java = Java { at: 1042, on: c"java/io/File", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const PICK_FOLDERS: Java = Java { at: 1043, on: c"java/io/File", name: c"mkdirs", sig: c"()Z" }
+priv const PICK_THERE: Java = Java { at: 1044, on: c"java/io/File", name: c"exists", sig: c"()Z" }
+priv const PICK_DROP: Java = Java { at: 1045, on: c"java/io/File", name: c"delete", sig: c"()Z" }
+priv const PICK_PATH: Java = Java { at: 1046, on: c"java/io/File", name: c"toPath", sig: c"()Ljava/nio/file/Path;" }
+priv const PICK_COPY_IN: Java = Java { at: 1047, on: c"java/nio/file/Files", name: c"copy", sig: c"(Ljava/io/InputStream;Ljava/nio/file/Path;[Ljava/nio/file/CopyOption;)J" }
+priv const PICK_COPY_OUT: Java = Java { at: 1048, on: c"java/nio/file/Files", name: c"copy", sig: c"(Ljava/nio/file/Path;Ljava/io/OutputStream;)J" }
+priv const PICK_READ_ALL: Java = Java { at: 1049, on: c"java/nio/file/Files", name: c"readAllBytes", sig: c"(Ljava/nio/file/Path;)[B" }
+priv const PICK_WRITE_ALL: Java = Java { at: 1050, on: c"java/nio/file/Files", name: c"write", sig: c"(Ljava/nio/file/Path;[B[Ljava/nio/file/OpenOption;)Ljava/nio/file/Path;" }
+priv const PICK_TEXT_OF: Java = Java { at: 1051, on: c"java/lang/String", name: c"<init>", sig: c"([BLjava/lang/String;)V" }
+priv const PICK_POLICY: Java = Java { at: 1052, on: c"android/os/StrictMode$$VmPolicy$$Builder", name: c"<init>", sig: c"()V" }
+priv const PICK_POLICY_MADE: Java = Java { at: 1053, on: c"android/os/StrictMode$$VmPolicy$$Builder", name: c"build", sig: c"()Landroid/os/StrictMode$$VmPolicy;" }
+priv const PICK_SET_POLICY: Java = Java { at: 1054, on: c"android/os/StrictMode", name: c"setVmPolicy", sig: c"(Landroid/os/StrictMode$$VmPolicy;)V" }
+
+priv const PICK_IMAGE_IN: Java = Java { at: 1060, on: c"android/graphics/ImageDecoder", name: c"createSource", sig: c"(Ljava/io/File;)Landroid/graphics/ImageDecoder$$Source;" }
+priv const PICK_IMAGE: Java = Java { at: 1061, on: c"android/graphics/ImageDecoder", name: c"decodeBitmap", sig: c"(Landroid/graphics/ImageDecoder$$Source;Landroid/graphics/ImageDecoder$$OnHeaderDecodedListener;)Landroid/graphics/Bitmap;" }
+priv const PICK_SMALLER: Java = Java { at: 1062, on: c"android/graphics/ImageDecoder", name: c"setTargetSampleSize", sig: c"(I)V" }
+priv const PICK_IMAGE_SIZE: Java = Java { at: 1063, on: c"android/graphics/ImageDecoder$$ImageInfo", name: c"getSize", sig: c"()Landroid/util/Size;" }
+priv const PICK_SIZE_W: Java = Java { at: 1064, on: c"android/util/Size", name: c"getWidth", sig: c"()I" }
+priv const PICK_SIZE_H: Java = Java { at: 1065, on: c"android/util/Size", name: c"getHeight", sig: c"()I" }
+
+priv const DATE_THEME: Java = Java { at: 1080, on: c"android/view/ContextThemeWrapper", name: c"<init>", sig: c"(Landroid/content/Context;I)V" }
+priv const DATE_WORDS: Java = Java { at: 1081, on: c"android/text/format/DateUtils", name: c"formatDateTime", sig: c"(Landroid/content/Context;JI)Ljava/lang/String;" }
+priv const DATE_DIALOG: Java = Java { at: 1082, on: c"android/app/DatePickerDialog", name: c"<init>", sig: c"(Landroid/content/Context;ILandroid/app/DatePickerDialog$$OnDateSetListener;III)V" }
+priv const DATE_INSIDE: Java = Java { at: 1083, on: c"android/app/DatePickerDialog", name: c"getDatePicker", sig: c"()Landroid/widget/DatePicker;" }
+priv const DATE_LEAST: Java = Java { at: 1084, on: c"android/widget/DatePicker", name: c"setMinDate", sig: c"(J)V" }
+priv const DATE_MOST: Java = Java { at: 1085, on: c"android/widget/DatePicker", name: c"setMaxDate", sig: c"(J)V" }
+priv const DATE_SHOW: Java = Java { at: 1086, on: c"android/app/Dialog", name: c"show", sig: c"()V" }
+priv const TIME_DIALOG: Java = Java { at: 1087, on: c"android/app/TimePickerDialog", name: c"<init>", sig: c"(Landroid/content/Context;ILandroid/app/TimePickerDialog$$OnTimeSetListener;IIZ)V" }
+priv const DATE_CLOCK: Java = Java { at: 1088, on: c"java/util/GregorianCalendar", name: c"<init>", sig: c"(IIIII)V" }
+priv const DATE_BEST: Java = Java { at: 1090, on: c"android/text/format/DateFormat", name: c"getBestDateTimePattern", sig: c"(Ljava/util/Locale;Ljava/lang/String;)Ljava/lang/String;" }
+priv const DATE_LOCALE: Java = Java { at: 1091, on: c"java/util/Locale", name: c"getDefault", sig: c"()Ljava/util/Locale;" }
+priv const DATE_NAMES: Java = Java { at: 1092, on: c"java/text/DateFormatSymbols", name: c"<init>", sig: c"()V" }
+priv const DATE_MONTHS: Java = Java { at: 1093, on: c"java/text/DateFormatSymbols", name: c"getShortMonths", sig: c"()[Ljava/lang/String;" }
+priv const DATE_PLACE: Java = Java { at: 1094, on: c"android/widget/LinearLayout$$LayoutParams", name: c"<init>", sig: c"(IIF)V" }
+priv const DATE_DOWN: Java = Java { at: 1095, on: c"android/widget/LinearLayout", name: c"setOrientation", sig: c"(I)V" }
+priv const DATE_EMPTY: Java = Java { at: 1096, on: c"android/view/ViewGroup", name: c"removeAllViews", sig: c"()V" }
+priv const DATE_MONTH: Java = Java { at: 1097, on: c"android/widget/CalendarView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+priv const DATE_MONTH_SET: Java = Java { at: 1098, on: c"android/widget/CalendarView", name: c"setDate", sig: c"(JZZ)V" }
+priv const DATE_MONTH_LEAST: Java = Java { at: 1099, on: c"android/widget/CalendarView", name: c"setMinDate", sig: c"(J)V" }
+priv const DATE_MONTH_MOST: Java = Java { at: 1100, on: c"android/widget/CalendarView", name: c"setMaxDate", sig: c"(J)V" }
+priv const DATE_MONTH_HEARS: Java = Java { at: 1101, on: c"android/widget/CalendarView", name: c"setOnDateChangeListener", sig: c"(Landroid/widget/CalendarView$$OnDateChangeListener;)V" }
+
+priv const LENS_SCREEN: Java = Java { at: 1120, on: c"android/view/TextureView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+priv const LENS_READY: Java = Java { at: 1121, on: c"android/view/TextureView", name: c"isAvailable", sig: c"()Z" }
+priv const LENS_TEXTURE: Java = Java { at: 1122, on: c"android/view/TextureView", name: c"getSurfaceTexture", sig: c"()Landroid/graphics/SurfaceTexture;" }
+priv const LENS_FORM: Java = Java { at: 1123, on: c"android/view/TextureView", name: c"setTransform", sig: c"(Landroid/graphics/Matrix;)V" }
+priv const LENS_BUFFER: Java = Java { at: 1124, on: c"android/graphics/SurfaceTexture", name: c"setDefaultBufferSize", sig: c"(II)V" }
+priv const LENS_SURFACE: Java = Java { at: 1125, on: c"android/view/Surface", name: c"<init>", sig: c"(Landroid/graphics/SurfaceTexture;)V" }
+priv const LENS_END_SURFACE: Java = Java { at: 1126, on: c"android/view/Surface", name: c"release", sig: c"()V" }
+priv const LENS_MATRIX: Java = Java { at: 1127, on: c"android/graphics/Matrix", name: c"<init>", sig: c"()V" }
+priv const LENS_SCALE: Java = Java { at: 1128, on: c"android/graphics/Matrix", name: c"setScale", sig: c"(FFFF)V" }
+priv const LENS_ROTATE: Java = Java { at: 1129, on: c"android/graphics/Matrix", name: c"postRotate", sig: c"(FFF)Z" }
+priv const LENS_WINDOWS: Java = Java { at: 1130, on: c"android/app/Activity", name: c"getWindowManager", sig: c"()Landroid/view/WindowManager;" }
+priv const LENS_DISPLAY: Java = Java { at: 1131, on: c"android/view/WindowManager", name: c"getDefaultDisplay", sig: c"()Landroid/view/Display;" }
+priv const LENS_HELD: Java = Java { at: 1132, on: c"android/view/Display", name: c"getRotation", sig: c"()I" }
+priv const LENS_ALL: Java = Java { at: 1133, on: c"android/hardware/camera2/CameraManager", name: c"getCameraIdList", sig: c"()[Ljava/lang/String;" }
+priv const LENS_FACTS: Java = Java { at: 1134, on: c"android/hardware/camera2/CameraManager", name: c"getCameraCharacteristics", sig: c"(Ljava/lang/String;)Landroid/hardware/camera2/CameraCharacteristics;" }
+priv const LENS_FACT: Java = Java { at: 1135, on: c"android/hardware/camera2/CameraCharacteristics", name: c"get", sig: c"(Landroid/hardware/camera2/CameraCharacteristics$$Key;)Ljava/lang/Object;" }
+priv const LENS_OPEN: Java = Java { at: 1136, on: c"android/hardware/camera2/CameraManager", name: c"openCamera", sig: c"(Ljava/lang/String;Landroid/hardware/camera2/CameraDevice$$StateCallback;Landroid/os/Handler;)V" }
+priv const LENS_SIZES: Java = Java { at: 1137, on: c"android/hardware/camera2/params/StreamConfigurationMap", name: c"getOutputSizes", sig: c"(I)[Landroid/util/Size;" }
+priv const LENS_LIVE_SIZES: Java = Java { at: 1138, on: c"android/hardware/camera2/params/StreamConfigurationMap", name: c"getOutputSizes", sig: c"(Ljava/lang/Class;)[Landroid/util/Size;" }
+priv const LENS_READER: Java = Java { at: 1139, on: c"android/media/ImageReader", name: c"newInstance", sig: c"(IIII)Landroid/media/ImageReader;" }
+priv const LENS_READER_IN: Java = Java { at: 1140, on: c"android/media/ImageReader", name: c"getSurface", sig: c"()Landroid/view/Surface;" }
+priv const LENS_READER_HEARS: Java = Java { at: 1141, on: c"android/media/ImageReader", name: c"setOnImageAvailableListener", sig: c"(Landroid/media/ImageReader$$OnImageAvailableListener;Landroid/os/Handler;)V" }
+priv const LENS_READER_NEXT: Java = Java { at: 1142, on: c"android/media/ImageReader", name: c"acquireNextImage", sig: c"()Landroid/media/Image;" }
+priv const LENS_READER_END: Java = Java { at: 1143, on: c"android/media/ImageReader", name: c"close", sig: c"()V" }
+priv const LENS_PLANES: Java = Java { at: 1144, on: c"android/media/Image", name: c"getPlanes", sig: c"()[Landroid/media/Image$$Plane;" }
+priv const LENS_PLANE_BYTES: Java = Java { at: 1145, on: c"android/media/Image$$Plane", name: c"getBuffer", sig: c"()Ljava/nio/ByteBuffer;" }
+priv const LENS_IMAGE_END: Java = Java { at: 1146, on: c"android/media/Image", name: c"close", sig: c"()V" }
+priv const LENS_LIST: Java = Java { at: 1147, on: c"java/util/Arrays", name: c"asList", sig: c"([Ljava/lang/Object;)Ljava/util/List;" }
+priv const LENS_START: Java = Java { at: 1148, on: c"android/hardware/camera2/CameraDevice", name: c"createCaptureSession", sig: c"(Ljava/util/List;Landroid/hardware/camera2/CameraCaptureSession$$StateCallback;Landroid/os/Handler;)V" }
+priv const LENS_ORDER: Java = Java { at: 1149, on: c"android/hardware/camera2/CameraDevice", name: c"createCaptureRequest", sig: c"(I)Landroid/hardware/camera2/CaptureRequest$$Builder;" }
+priv const LENS_END: Java = Java { at: 1150, on: c"android/hardware/camera2/CameraDevice", name: c"close", sig: c"()V" }
+priv const LENS_TARGET: Java = Java { at: 1151, on: c"android/hardware/camera2/CaptureRequest$$Builder", name: c"addTarget", sig: c"(Landroid/view/Surface;)V" }
+priv const LENS_SET: Java = Java { at: 1152, on: c"android/hardware/camera2/CaptureRequest$$Builder", name: c"set", sig: c"(Landroid/hardware/camera2/CaptureRequest$$Key;Ljava/lang/Object;)V" }
+priv const LENS_ORDERED: Java = Java { at: 1153, on: c"android/hardware/camera2/CaptureRequest$$Builder", name: c"build", sig: c"()Landroid/hardware/camera2/CaptureRequest;" }
+priv const LENS_REPEAT: Java = Java { at: 1154, on: c"android/hardware/camera2/CameraCaptureSession", name: c"setRepeatingRequest", sig: c"(Landroid/hardware/camera2/CaptureRequest;Landroid/hardware/camera2/CameraCaptureSession$$CaptureCallback;Landroid/os/Handler;)I" }
+priv const LENS_ONCE: Java = Java { at: 1155, on: c"android/hardware/camera2/CameraCaptureSession", name: c"capture", sig: c"(Landroid/hardware/camera2/CaptureRequest;Landroid/hardware/camera2/CameraCaptureSession$$CaptureCallback;Landroid/os/Handler;)I" }
+priv const LENS_SESSION_END: Java = Java { at: 1156, on: c"android/hardware/camera2/CameraCaptureSession", name: c"close", sig: c"()V" }
+priv const LENS_FILE: Java = Java { at: 1157, on: c"java/io/FileOutputStream", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const LENS_CHANNEL: Java = Java { at: 1158, on: c"java/io/FileOutputStream", name: c"getChannel", sig: c"()Ljava/nio/channels/FileChannel;" }
+priv const LENS_POUR: Java = Java { at: 1159, on: c"java/nio/channels/FileChannel", name: c"write", sig: c"(Ljava/nio/ByteBuffer;)I" }
+
+/// The function in place `n` of Java's table, for the few calls that `java.blood` has no function for.
+priv fn pick_table(d: Droid, n: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(std.ffi.MutPtr.from_raw<u64>(d.env).read() + n * 8).read() }
+
+/// A call without an answer that may fail: whether it did not.
+priv fn pick_try(d: Droid, o: u64, m: Java, args: [u64]) -> bool needs { Vm, std.Unsafe } {
+    let class = d.class(m.on)
+    if o == 0 || class == 0 { return false }
+    let id = Vm.member(pick_table(d, 33), d.env, class, m.name, m.sig)
+    if !d.calm() || id == 0 { return false }
+    Vm.call_none(pick_table(d, 63), d.env, o, id, args)
+    d.calm()
+}
+
+/// How long a list of Java is.
+priv fn pick_count(d: Droid, list: u64) -> u64 needs { Vm, std.Unsafe } { if list == 0 { 0 } else { Vm.word1(pick_table(d, 171), d.env, list) & 0xFFFF_FFFF } }
+
+/// A look of Android by its name, or 0.
+priv fn pick_style(d: Droid, name: std.ffi.CStr) -> i32 needs { Vm, std.Unsafe } {
+    let class = d.class(c"android/R$$style")
+    let id = if class == 0 { 0 } else { Vm.member(pick_table(d, 144), d.env, class, name, c"I") }
+    if !d.calm() || id == 0 { return 0 }
+    (Vm.word2(pick_table(d, 150), d.env, class, id) & 0xFFFF_FFFF).to_u32().to_i32()
+}
+
+/// A thread of its own, which arrives in `pick_work`.
+priv fn pick_thread(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } { d.run(d.make(NEW_THREAD, [d.listener(c"java/lang/Runnable", kind, about)]), THREAD_GO, [0]) }
+
+// Files.
+
+priv fn pick_home(d: Droid) -> str needs { Vm, std.Unsafe } { "${d.str(d.obj(d.get(D_ACTIVITY), PICK_HOME, [0]))}/picked/" }
+
+/// The place in the phone of an address such as "file:picked/17-0.jpg", or nothing when it is no file.
+pub fn Droid.pick_path(d: Droid, link: str) -> str needs { Vm, std.Unsafe } {
+    if link.starts_with(PICK_FOLDER) { return "${pick_home(d)}${link[PICK_FOLDER.len()..link.len()]}" }
+    if link.starts_with("file:///") { return link[7..link.len()].clone() }
+    if link.starts_with("file:/") { return link[5..link.len()].clone() }
+    ""
+}
+
+priv fn pick_file_at(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.make(PICK_FILE_AT, [d.words(path)]) }
+
+/// Java's name for a place, for `java.nio.file.Files`.
+priv fn pick_place(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.obj(pick_file_at(d, path), PICK_PATH, [0]) }
+
+/// An empty list, where Java wants options.
+priv fn pick_no(d: Droid, class: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
+    let none: Vec<u64> = []
+    d.list(class, none)
+}
+
+/// The place for a new file, and its address. `mark` tells apart those that come in the same moment.
+priv fn pick_fresh(d: Droid, mark: u64, ending: str) -> (str, str) needs { Vm, std.Unsafe } {
+    let folder = pick_home(d)
+    let _ = d.yes(pick_file_at(d, folder), PICK_FOLDERS, [0])
+    let file = "${d.still_long(CLOCK, [0])}-$mark${if ending.len() > 0 { ".$ending" } else { "" }}"
+    ("$folder$file", "$PICK_FOLDER$file")
+}
+
+/// Whether a file is there and has nothing in it. A copy that failed also counts 0 bytes.
+priv fn pick_is_empty(d: Droid, path: str) -> bool needs { Vm, std.Unsafe } {
+    let all = d.still(PICK_READ_ALL, [pick_place(d, path)])
+    all != 0 && pick_count(d, all) == 0
+}
+
+/// Copies what another app offers into our own folder. Its three texts, or nothing.
+priv fn pick_fetch(d: Droid, uri: u64, mark: u64, may_empty: bool) -> str needs { Vm, std.Unsafe } {
+    if uri == 0 { return "" }
+    let store = d.obj(d.get(D_ACTIVITY), PICK_STORE, [0])
+    let name = ""
+    let rows = d.obj(store, PICK_QUERY, [uri, 0, 0, 0, 0])
+    if rows != 0 {
+        let at = d.int(rows, PICK_COLUMN, [d.words("_display_name")])
+        if at >= 0 && d.yes(rows, PICK_FIRST_ROW, [0]) { name = d.str(d.obj(rows, PICK_CELL, [ji(at)])) }
+        d.run(rows, PICK_END_ROWS, [0])
+    }
+    if name.len() == 0 { name = d.str(d.obj(uri, PICK_URI_NAME, [0])) }
+    let ending = pick_ending(name)
+    if ending.len() == 0 {
+        let kind = d.obj(store, PICK_KIND, [uri])
+        if kind != 0 { ending = d.str(d.obj(d.still(PICK_TYPES, [0]), PICK_ENDING_OF, [kind])) }
+        if ending.len() > 0 { name = "$name.$ending" }
+    }
+    let from = d.obj(store, PICK_IN, [uri])
+    if from == 0 { return "" }
+    let (path, link) = pick_fresh(d, mark, ending)
+    let bytes = d.still_long(PICK_COPY_IN, [from, pick_place(d, path), pick_no(d, c"java/nio/file/CopyOption")])
+    d.run(from, PICK_CLOSE_IN, [0])
+    if bytes == 0 && !(may_empty && pick_is_empty(d, path)) {
+        let _ = d.yes(pick_file_at(d, path), PICK_DROP, [0])
+        return ""
+    }
+    pick_three(link, name, "$bytes")
+}
+
+/// Work for `AT_PICK_COPY`. `list` has the addresses of other apps, `path` is our own file. Both are held, and so is the `result`, the news for the app.
+@repr(C) @derive(Copy)
+priv struct PickCopy { kind: u64, count: u64, list: u64, path: u64, result: u64 }
+
+priv const COPY_PHOTOS: u64 = 0
+priv const COPY_FILE: u64 = 1
+priv const COPY_TAKEN: u64 = 2
+priv const COPY_OUT: u64 = 3
+
+priv fn pick_send(d: Droid, kind: u64, uris: Vec<u64>, path: str) needs { Vm, std.Unsafe } {
+    let at = Vm.room(5, 8)
+    std.ffi.MutPtr.from_raw<PickCopy>(at).write(PickCopy { kind, count: uris.len(), list: d.hold(d.list(c"java/lang/Object", uris)), path: d.hold(d.words(path)), result: 0 })
+    pick_thread(d, AT_PICK_COPY, at)
+}
+
+/// On its own thread.
+priv fn pick_copies(d: Droid, at: u64) needs { Vm, std.Unsafe } {
+    let j = std.ffi.MutPtr.from_raw<PickCopy>(at).read()
+    let said = ""
+    if j.kind == COPY_OUT {
+        d.frame()
+        let store = d.obj(d.get(D_ACTIVITY), PICK_STORE, [0])
+        // "wt": an older and longer file there must not show its end.
+        let out = d.obj(store, PICK_OUT, [d.item(j.list, 0), d.words("wt")])
+        let bytes = if out == 0 { 0 } else { d.still_long(PICK_COPY_OUT, [pick_place(d, d.str(j.path)), out]) }
+        if out != 0 { d.run(out, OUT_CLOSE, [0]) }
+        said = if bytes > 0 || out != 0 && pick_is_empty(d, d.str(j.path)) { "pick exported" } else { "pick failed export" }
+        d.end_frame()
+    } else {
+        let all = ""
+        for i in 0..j.count {
+            d.frame()
+            let file = pick_fetch(d, d.item(j.list, i), i, j.kind == COPY_FILE)
+            d.end_frame()
+            if file.len() == 0 { continue }
+            if all.len() > 0 { all.push(",") }
+            all.push(file)
+            // Some camera pages write where they should, others say where they wrote.
+            if j.kind == COPY_TAKEN { break }
+        }
+        // The camera's own file was only a letter box.
+        if j.kind == COPY_TAKEN { pick_forget_uri(d, d.item(j.list, 0)) }
+        let word = if j.kind == COPY_PHOTOS { "photos" } else if j.kind == COPY_FILE { "file" } else { "taken" }
+        said = if all.len() > 0 { "pick $word [$all]" } else { "pick failed ${if j.kind == COPY_TAKEN { "camera" } else { word }}" }
+    }
+    j.result = d.hold(d.words(said))
+    std.ffi.MutPtr.from_raw<PickCopy>(at).write(j)
+    d.later(AT_PICKED, at, 0)
+}
+
+priv fn pick_forget_uri(d: Droid, uri: u64) needs { Vm, std.Unsafe } {
+    if uri != 0 && d.str(uri).starts_with("content:") { let _ = d.int(d.obj(d.get(D_ACTIVITY), PICK_STORE, [0]), PICK_DELETE, [uri, 0, 0]) }
+}
+
+/// What another page chose: one address, or a list of them.
+priv fn pick_uris(d: Droid, intent: u64, max: u64) -> Vec<u64> needs { Vm, std.Unsafe } {
+    let out: Vec<u64> = []
+    if intent == 0 { return out }
+    let clip = d.obj(intent, PICK_CLIP, [0])
+    if clip != 0 {
+        for i in 0..d.int(clip, PICK_CLIP_COUNT, [0]) {
+            if out.len() >= max { break }
+            let uri = d.obj(d.obj(clip, PICK_CLIP_AT, [ji(i)]), PICK_CLIP_URI, [0])
+            if uri != 0 { out.push(uri) }
+        }
+    }
+    if out.is_empty() {
+        let one = d.obj(intent, PICK_DATA, [0])
+        if one != 0 { out.push(one) }
+    }
+    out
+}
+
+/// The kind of file as Android writes it.
+priv fn pick_mime(d: Droid, kind: str) -> str needs { Vm, std.Unsafe } {
+    if kind.contains("/") { return kind.clone() }
+    if kind == "image" || kind == "video" || kind == "audio" || kind == "text" { return "$kind/*" }
+    let ending = pick_ending(if kind.starts_with(".") { "x$kind" } else { "x.$kind" })
+    let found = d.obj(d.still(PICK_TYPES, [0]), PICK_TYPE_OF, [d.words(ending)])
+    if found == 0 { "application/octet-stream" } else { d.str(found) }
+}
+
+/// Opens a page that answers with `request`. False when there is none, or it is not allowed.
+priv fn pick_page(d: Droid, go: u64, request: u32) -> bool needs { Vm, std.Unsafe } { pick_try(d, d.get(D_ACTIVITY), PICK_START, [go, request.to_u64()]) }
+
+/// A text for the app, from inside a call.
+priv fn DroidHost.pick_say<S, Msg>(mut h: DroidHost<S, Msg>, text: str) {
+    h.replies.word(EV_NEWS)
+    h.replies.str(text)
+}
+
+priv fn DroidHost.pick_open<S, Msg>(mut h: DroidHost<S, Msg>, go: u64, request: u32, what: str) -> Did needs { Vm, std.Unsafe } {
+    if pick_page(h.d, go, request) { return .Yes }
+    h.pick_say("pick missing $what")
+    .No
+}
+
+pub fn DroidHost.pick_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    if module != "pick" { return .Unknown }
+    let d = h.d
+    if method == "photos" {
+        let n = list_numbers(args)
+        if n.len() != 2 { return .No }
+        h.pick.max = std.num.max(n[0], 1.0).to_u64()
+        h.pick.video = n[1] == 1.0
+        let kind = d.words(if h.pick.video { "video/*" } else { "image/*" })
+        if d.get(D_SDK) >= 33 {
+            let go = d.make(NEW_INTENT, [d.words("android.provider.action.PICK_IMAGES")])
+            let _ = d.obj(go, INTENT_TYPE, [kind])
+            let most = std.num.min(h.pick.max.to_i32(), d.still_int(PICK_LIMIT, [0]))
+            // Android wants the number only when it is more than one.
+            if most > 1 { let _ = d.obj(go, PICK_PUT_INT, [d.words("android.provider.extra.PICK_IMAGES_MAX"), ji(most)]) }
+            if pick_page(d, go, ASK_PHOTOS) { return .Yes }
+        }
+        let go = d.make(NEW_INTENT, [d.words("android.intent.action.GET_CONTENT")])
+        let _ = d.obj(go, INTENT_TYPE, [kind])
+        let _ = d.obj(go, PICK_CATEGORY, [d.words("android.intent.category.OPENABLE")])
+        let _ = d.obj(go, PICK_PUT_YES, [d.words("android.intent.extra.ALLOW_MULTIPLE"), jb(h.pick.max > 1)])
+        return h.pick_open(go, ASK_PHOTOS, "photos")
+    }
+    if method == "file" {
+        let kinds: Vec<u64> = []
+        for kind in list_words(args) { kinds.push(d.words(pick_mime(d, kind))) }
+        let go = d.make(NEW_INTENT, [d.words("android.intent.action.OPEN_DOCUMENT")])
+        let _ = d.obj(go, PICK_CATEGORY, [d.words("android.intent.category.OPENABLE")])
+        let _ = d.obj(go, INTENT_TYPE, [if kinds.len() == 1 { kinds[0] } else { d.words("*/*") }])
+        if kinds.len() > 1 { let _ = d.obj(go, PICK_PUT_LIST, [d.words("android.intent.extra.MIME_TYPES"), d.list(c"java/lang/String", kinds)]) }
+        return h.pick_open(go, ASK_FILE, "file")
+    }
+    if method == "take" {
+        h.pick.video = list_numbers(args) == [1.0]
+        // An app with `BoneCamera` may open the camera page only when the person allows it the camera.
+        if d.may(MAY_CAMERA) { h.pick_take() } else { d.run(d.get(D_ACTIVITY), ASK_PERSON, [d.list(c"java/lang/String", [d.words(MAY_CAMERA)]), ASK_CAMERA.to_u64()]) }
+        return .Yes
+    }
+    if method == "snap" { return if h.lens_snap() { .Yes } else { .No } }
+    let t = list_words(args)
+    if method == "read" && t.len() == 1 {
+        let path = d.pick_path(t[0])
+        let bytes = if path.len() == 0 { 0 } else { d.still(PICK_READ_ALL, [pick_place(d, path)]) }
+        let text = if bytes == 0 { 0 } else { d.make(PICK_TEXT_OF, [bytes, d.words("UTF-8")]) }
+        if text == 0 {
+            h.pick_say("pick failed text")
+            return .No
+        }
+        h.pick_say("pick text [${quoted(t[0])},${quoted(d.str(text))}]")
+        return .Yes
+    }
+    if method == "keep" && t.len() == 2 {
+        let name = pick_tidy(t[0], true)
+        if !h.pick_put(name, t[1]) {
+            h.pick_say("pick failed text")
+            return .No
+        }
+        h.pick_say("pick kept [${pick_three("$PICK_FOLDER$name", t[0], "${t[1].len()}")}]")
+        return .Yes
+    }
+    if method == "export_text" && t.len() == 2 || method == "export_file" && t.len() == 2 {
+        let text = method == "export_text"
+        // A text waits in a file of our own until the person has found a place for it.
+        if text && !h.pick_put("export.waiting", t[1]) {
+            h.pick_say("pick failed export")
+            return .No
+        }
+        h.pick.export = if text { "${pick_home(d)}export.waiting" } else { d.pick_path(t[0]) }
+        if !text && !d.yes(pick_file_at(d, h.pick.export), PICK_THERE, [0]) {
+            h.pick_say("pick failed export")
+            return .No
+        }
+        let name = pick_tidy(if text { t[0].clone() } else { t[1].clone() }, false)
+        let ending = pick_ending(name)
+        let go = d.make(NEW_INTENT, [d.words("android.intent.action.CREATE_DOCUMENT")])
+        let _ = d.obj(go, PICK_CATEGORY, [d.words("android.intent.category.OPENABLE")])
+        let _ = d.obj(go, INTENT_TYPE, [d.words(if ending.len() > 0 { pick_mime(d, ending) } else { "application/octet-stream" })])
+        let _ = d.obj(go, INTENT_EXTRA, [d.words("android.intent.extra.TITLE"), d.words(name)])
+        return h.pick_open(go, ASK_EXPORT, "file")
+    }
+    if method == "forget" && t.len() == 1 { return if t[0].starts_with(PICK_FOLDER) && d.yes(pick_file_at(d, d.pick_path(t[0])), PICK_DROP, [0]) { .Yes } else { .No } }
+    .No
+}
+
+/// Writes a text into our folder.
+priv fn DroidHost.pick_put<S, Msg>(h: DroidHost<S, Msg>, name: str, text: str) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let folder = pick_home(d)
+    let _ = d.yes(pick_file_at(d, folder), PICK_FOLDERS, [0])
+    d.still(PICK_WRITE_ALL, [pick_place(d, "$folder$name"), d.obj(d.words(text), TEXT_BYTES, [0]), pick_no(d, c"java/nio/file/OpenOption")]) != 0
+}
+
+/// Opens the phone's own camera page. It writes into a file that we made for it.
+priv fn DroidHost.pick_take<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let video = h.pick.video
+    let uri: u64 = 0
+    if d.get(D_SDK) >= 29 {
+        let facts = d.make(PICK_VALUES, [0])
+        d.run(facts, PICK_VALUE, [d.words("_display_name"), d.words("${if video { "video" } else { "photo" }}-${d.still_long(CLOCK, [0])}")])
+        d.run(facts, PICK_VALUE, [d.words("mime_type"), d.words(if video { "video/mp4" } else { "image/jpeg" })])
+        uri = d.obj(d.obj(d.get(D_ACTIVITY), PICK_STORE, [0]), PICK_INSERT, [d.still(URI, [d.words(if video { "content://media/external/video/media" } else { "content://media/external/images/media" })]), facts])
+    } else {
+        // Android 9 would want one more permission for that. A plain file in our outer folder needs none, but Android does not like to pass its address on.
+        let folder = d.obj(d.get(D_ACTIVITY), PICK_OUTER, [0])
+        if folder != 0 {
+            d.still_run(PICK_SET_POLICY, [d.obj(d.make(PICK_POLICY, [0]), PICK_POLICY_MADE, [0])])
+            uri = d.still(PICK_URI_FILE, [pick_file_at(d, "${d.str(folder)}/${if video { "video.mp4" } else { "photo.jpg" }}")])
+        }
+    }
+    if uri == 0 {
+        h.pick_say("pick failed camera")
+        return
+    }
+    // Only one can have the camera.
+    h.lens_shut()
+    h.pick.output = d.str(uri)
+    let go = d.make(NEW_INTENT, [d.words(if video { "android.media.action.VIDEO_CAPTURE" } else { "android.media.action.IMAGE_CAPTURE" })])
+    let _ = d.obj(go, PICK_PUT_URI, [d.words("output"), uri])
+    // That page may read and write this one file.
+    let _ = d.obj(go, PICK_FLAGS, [ji(3)])
+    if pick_page(d, go, ASK_TAKE) { return }
+    pick_forget_uri(d, uri)
+    h.pick.output = ""
+    h.pick_say(if d.may(MAY_CAMERA) { "pick missing camera" } else { "pick denied" })
+    h.lens_begin()
+}
+
+/// Another page has answered (`AT_RESULT`: `code` is -1 for yes, `intent` its answer), or the person was asked for a permission
+/// (`AT_ANSWERED`: look with `d.may`).
+pub fn DroidHost.pick_result<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, request: u32, code: i32, intent: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if what == AT_ANSWERED {
+        // Without `BoneCamera` the answer is always no, but then the camera page needs no permission. It says so itself.
+        if request == ASK_CAMERA { h.pick_take() }
+        if request == ASK_LENS { if d.may(MAY_CAMERA) { h.lens_begin() } else { say_news(mut w, "pick denied") } }
+    } else if request == ASK_TAKE {
+        let output = std.mem.take(mut h.pick.output)
+        let uris: Vec<u64> = []
+        if output.len() > 0 { uris.push(d.still(URI, [d.words(output)])) }
+        if code == -1 {
+            for one in pick_uris(d, intent, 1) { uris.push(one) }
+            pick_send(d, COPY_TAKEN, uris, "")
+        } else {
+            for one in uris { pick_forget_uri(d, one) }
+            say_news(mut w, "pick closed")
+        }
+        h.lens_begin()
+    } else {
+        let uris = if code == -1 { pick_uris(d, intent, if request == ASK_PHOTOS { h.pick.max } else { 1 }) } else { [] }
+        if uris.is_empty() {
+            say_news(mut w, "pick closed")
+        } else {
+            pick_send(d, if request == ASK_PHOTOS { COPY_PHOTOS } else if request == ASK_EXPORT { COPY_OUT } else { COPY_FILE }, uris, h.pick.export)
+        }
+    }
+    h.pick_pass(mut w)
+}
+
+/// What the functions here had to say goes into the news: the host clears its replies before it goes on.
+priv fn DroidHost.pick_pass<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) { for word in std.mem.take(mut h.replies.words) { w.word(word) } }
+
+/// A listener of this part heard something. False when the app need not know.
+pub fn DroidHost.pick_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    if what == AT_PICKED {
+        let j = std.ffi.MutPtr.from_raw<PickCopy>(about).read()
+        say_news(mut w, d.str(j.result))
+        for o in [j.list, j.path, j.result] { d.let_go(o) }
+        Vm.give_back(about)
+    } else if what >= AT_DATE_FIELD && what <= AT_DATE_TIME {
+        h.date_event(mut w, what, about, args)
+    } else {
+        h.lens_event(what, about, args)
+        h.pick_pass(mut w)
+    }
+    !w.words.is_empty()
+}
+
+/// The first page is open, or the app is back in front.
+pub fn DroidHost.pick_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first: bool) needs { Vm, std.Unsafe } {
+    // Android took the camera away while the app was not in front.
+    if !first && h.pick.lens.screen != 0 && h.d.may(MAY_CAMERA) { h.lens_begin() }
+}
+
+/// What a listener gives back to Android. Those that return a truth need `d.box_bool`, or the app crashes.
+pub fn Droid.pick_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs { Vm, std.Unsafe } { 0 }
+
+/// On a thread of its own. It must not touch the app: `d.later(kind, about, 0)` brings the result to `pick_event`.
+pub fn Droid.pick_work(d: Droid, kind: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    if kind == AT_PICK_COPY { pick_copies(d, about) }
+    if kind == AT_PICK_READ { pick_reads(d, about) }
+    if kind == AT_PICK_SIZE {
+        // On the thread that reads the picture, before it does: a photo of the camera would take 50 MB of memory.
+        let size = d.obj(d.item(args, 1), PICK_IMAGE_SIZE, [0])
+        let most = std.num.max(d.int(size, PICK_SIZE_W, [0]), d.int(size, PICK_SIZE_H, [0]))
+        let part: i32 = 1
+        while most / part > 2048 { part *= 2 }
+        if part > 1 { d.run(d.item(args, 0), PICK_SMALLER, [ji(part)]) }
+    }
+}
+
+// Pictures from files, for `View.image`.
+
+/// Reads the picture of a `file:` address on a thread of its own, the right way up. It comes back as `AT_DONE`, like one from the internet.
+pub fn Droid.pick_show(d: Droid, slot: u64, serial: u64, link: str) needs { Vm, std.Unsafe } {
+    let words = d.hold(d.list(c"java/lang/String", [d.words(d.pick_path(link))]))
+    let at = Vm.room(7, 8)
+    std.ffi.MutPtr.from_raw<Job>(at).write(Job { token: 0, slot, serial, words, count: 1, status: 0, result: 0 })
+    pick_thread(d, AT_PICK_READ, at)
+}
+
+priv fn pick_reads(d: Droid, at: u64) needs { Vm, std.Unsafe } {
+    let j = job_at(at)
+    d.frame()
+    let from = d.still(PICK_IMAGE_IN, [d.make(PICK_FILE_AT, [d.item(j.words, 0)])])
+    if from != 0 { j.result = d.hold(d.still(PICK_IMAGE, [from, d.listener(c"android/graphics/ImageDecoder$$OnHeaderDecodedListener", AT_PICK_SIZE, 0)])) }
+    std.ffi.MutPtr.from_raw<Job>(at).write(j)
+    d.later(AT_DONE, at, 0)
+    d.end_frame()
+}
+
+// The date picker.
+
+/// A new view. The caller holds it.
+pub fn DroidHost.pick_make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let box = d.make(NEW_BOX, [d.get(D_ACTIVITY)])
+    if h.app.view.tree.pick_look(h.nodes[slot]) == PICK_CAMERA {
+        h.lens_leave()
+        let screen = d.make(LENS_SCREEN, [d.get(D_ACTIVITY)])
+        d.run(screen, SET_PLACE, [d.make(NEW_PLACE, [ji(-1), ji(-1), ji(51)])])
+        d.run(screen, ON_LAYOUT, [d.listener(c"android/view/View$$OnLayoutChangeListener", AT_LENS_SIZE, 0)])
+        d.run(box, ADD, [screen])
+        h.pick.lens = PickLens { slot, screen: d.hold(screen), turn: h.pick.lens.turn }
+        return box
+    }
+    h.pick.dates.retain { p => p.slot != slot }
+    h.pick.dates.push(PickDate { slot })
+    box
+}
+
+pub fn DroidHost.pick_drop<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+    if h.pick.lens.screen != 0 && h.pick.lens.slot == slot { h.lens_leave() }
+    h.pick.dates.retain { p => p.slot != slot }
+}
+
+/// The place of a date picker in `dates`, or their number when it is gone.
+priv fn DroidHost.date_at<S, Msg>(h: DroidHost<S, Msg>, slot: u64) -> u64 {
+    let i: u64 = 0
+    while i < h.pick.dates.len() && h.pick.dates[i].slot != slot { i += 1 }
+    i
+}
+
+pub fn DroidHost.pick_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+    let node = i.to_u32()
+    let look = h.app.view.tree.pick_look(node)
+    let at = h.date_at(slot)
+    if look == PICK_CAMERA {
+        if h.pick.lens.screen != 0 && h.pick.lens.slot == slot { h.lens_dress(node) }
+        return
+    }
+    if at == h.pick.dates.len() { return }
+    let d = h.d
+    let timed = h.app.view.tree.pick_timed(node)
+    let built = 1 + look + (if timed { 4 } else { 0 }) + (if h.env.dark { 8 } else { 0 })
+    if h.pick.dates[at].built != built {
+        h.pick.dates[at].built = built
+        h.pick.dates[at].shown = -1
+        h.pick.dates[at].bounds = 0
+        d.run(o, DATE_EMPTY, [0])
+        h.date_build(o, slot, node, look, timed)
+    }
+    let day = read_day(h.app.view.tree.attr_str(node, K_VALUE)) ?? Day {}
+    h.pick.dates[at].day = day
+    h.date_show(o, at, node)
+}
+
+/// What Android draws its own controls with: light or dark as the app is, and not as the page was made.
+priv fn DroidHost.date_context<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Unsafe } {
+    let me = h.d.get(D_ACTIVITY)
+    let style = pick_style(h.d, if h.env.dark { c"Theme_DeviceDefault" } else { c"Theme_DeviceDefault_Light" })
+    if style == 0 { me } else { h.d.make(DATE_THEME, [me, ji(style)]) }
+}
+
+/// A field with words in it that can be pressed.
+priv fn DroidHost.date_field<S, Msg>(h: DroidHost<S, Msg>, node: u32, kind: u32, slot: u64) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let field = d.make(NEW_TEXT, [d.get(D_ACTIVITY)])
+    let shape = d.make(NEW_SHAPE, [0])
+    d.run(shape, SHAPE_COLOR, [0x2978_7880])
+    d.run(shape, SHAPE_RADIUS, [jf(8.0 * h.env.scale)])
+    d.run(field, SET_BACK, [shape])
+    d.run(field, TEXT_ALIGN, [ji(17)])
+    d.run(field, TEXT_SIZE, [ji(1), jf(17.0)])
+    let tint = h.app.view.tree.attr_bits(node, K_TINT_COLOR)
+    d.run(field, TEXT_COLOR, [(if tint != 0 { tint } else if h.env.dark { 0xFFFF_FFFFu32 } else { 0xFF00_0000u32 }).to_u64()])
+    d.run(field, TEXT_LINES, [ji(1)])
+    d.run(field, SET_CLICKABLE, [1])
+    d.run(field, ON_CLICK, [d.listener(c"android/view/View$$OnClickListener", kind, slot)])
+    field
+}
+
+/// Milliseconds for a control of Android that counts in the phone's own time zone.
+priv fn date_millis(d: Droid, day: Day) -> u64 needs { Vm, std.Unsafe } {
+    let clock = d.make(DATE_CLOCK, [ji(day.year.to_i32()), ji(day.month.to_i32() - 1), ji(day.day.to_i32()), ji((day.minute / 60).to_i32()), ji((day.minute % 60).to_i32())])
+    if clock == 0 { return 0 }
+    let id = Vm.member(pick_table(d, 33), d.env, d.class(c"java/util/Calendar"), c"getTimeInMillis", c"()J")
+    let ms = Vm.call_word(pick_table(d, 54), d.env, clock, id, [0])
+    if d.calm() { ms } else { 0 }
+}
+
+/// Words for a day as people here write them. `how`: 1 the time, 0x10 the day, 4 the year, 0x10000 a short month.
+priv fn date_words(d: Droid, day: Day, how: i32) -> u64 needs { Vm, std.Unsafe } {
+    // 0x2000: the number is meant without any time zone.
+    d.still(DATE_WORDS, [d.get(D_ACTIVITY), (day.stamp() * 60_000).to_u64(), ji(how | 0x2000)])
+}
+
+priv fn DroidHost.date_build<S, Msg>(h: DroidHost<S, Msg>, o: u64, slot: u64, node: u32, look: u32, timed: bool) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let k = h.env.scale
+    let whole = d.make(NEW_PLACE, [ji(-1), ji(-1), ji(51)])
+    if look == 0 {
+        let field = h.date_field(node, AT_DATE_FIELD, slot)
+        d.run(field, SET_PLACE, [whole])
+        d.run(o, ADD, [field])
+        return
+    }
+    let me = h.date_context()
+    let row = d.make(NEW_ROW, [me])
+    d.run(row, SET_PLACE, [whole])
+    d.run(o, ADD, [row])
+    if look == 2 {
+        d.run(row, DATE_DOWN, [ji(1)])
+        let month = d.make(DATE_MONTH, [me])
+        d.run(month, SET_PLACE, [d.make(DATE_PLACE, [ji(-1), 0, jf(1.0)])])
+        d.run(row, ADD, [month])
+        d.run(month, DATE_MONTH_HEARS, [d.listener(c"android/widget/CalendarView$$OnDateChangeListener", AT_DATE_DAY, slot)])
+        if timed {
+            let field = h.date_field(node, AT_DATE_TIME, slot)
+            d.run(field, SET_PLACE, [d.make(DATE_PLACE, [ji(-1), ji(px(40.0, k)), 0])])
+            d.run(row, ADD, [field])
+        }
+        return
+    }
+    d.run(row, ROW_GRAVITY, [ji(17)])
+    // Without this a tap on a number opens the keyboard.
+    d.run(row, NO_TYPING, [ji(0x60000)])
+    // Day, month and year in the order of this country. A wheel's id says what it is.
+    let form = d.str(d.still(DATE_BEST, [d.still(DATE_LOCALE, [0]), d.words("yMMMd")]))
+    let parts: Vec<i32> = []
+    let quiet = false
+    for i in 0..form.len() {
+        let c = form.byte(i)
+        if c == '\'' { quiet = !quiet }
+        if quiet { continue }
+        let part: i32 = if c == 'd' { PICK_WHEEL_DAY } else if c == 'M' || c == 'L' { PICK_WHEEL_MONTH } else if c == 'y' { PICK_WHEEL_YEAR } else { 0 }
+        if part != 0 && !parts.contains(part) { parts.push(part) }
+    }
+    for part in [PICK_WHEEL_DAY, PICK_WHEEL_MONTH, PICK_WHEEL_YEAR] { if !parts.contains(part) { parts.push(part) } }
+    if timed {
+        parts.push(PICK_WHEEL_HOUR)
+        parts.push(PICK_WHEEL_MINUTE)
+        if !h.env.full_day { parts.push(PICK_WHEEL_HALF) }
+    }
+    let t = h.app.view.tree
+    let from = if read_day(t.attr_str(node, K_LEAST)) is .Some(day) { day.year.to_i32() } else { 1900 }
+    let to = if read_day(t.attr_str(node, K_MOST)) is .Some(day) { day.year.to_i32() } else { 2100 }
+    for part in parts {
+        let p = d.make(NEW_WHEEL, [me])
+        let (least, most): (i32, i32) = match part {
+            PICK_WHEEL_DAY => (1, 31)
+            PICK_WHEEL_MONTH => (1, 12)
+            PICK_WHEEL_YEAR => (from, std.num.max(from, to))
+            PICK_WHEEL_HOUR => if h.env.full_day { (0, 23) } else { (1, 12) }
+            PICK_WHEEL_MINUTE => (0, 59)
+            _ => (0, 1)
+        }
+        d.run(p, SET_TAG, [ji(part)])
+        d.run(p, WHEEL_LEAST, [ji(least)])
+        d.run(p, WHEEL_MOST, [ji(most)])
+        if part == PICK_WHEEL_MONTH {
+            let names = d.obj(d.make(DATE_NAMES, [0]), DATE_MONTHS, [0])
+            if pick_count(d, names) >= 12 { d.run(p, WHEEL_WORDS, [names]) }
+        } else if part >= PICK_WHEEL_MINUTE || part == PICK_WHEEL_HOUR && h.env.full_day {
+            let names: Vec<u64> = []
+            for n in least..most + 1 { names.push(d.words(if part == PICK_WHEEL_HALF { if n == 0 { "AM" } else { "PM" } } else if n < 10 { "0$n" } else { "$n" })) }
+            d.run(p, WHEEL_WORDS, [d.list(c"java/lang/String", names)])
+        }
+        if d.get(D_SDK) >= 29 { d.run(p, WHEEL_SIZE, [jf((if timed { 18.0f32 } else { 22.0 }) * k)]) }
+        d.run(p, SET_PLACE, [d.make(DATE_PLACE, [0, ji(-1), jf(if part == PICK_WHEEL_YEAR || part == PICK_WHEEL_MONTH { 1.3 } else { 1.0 })])])
+        d.run(p, ON_WHEEL, [d.listener(c"android/widget/NumberPicker$$OnValueChangeListener", AT_DATE_WHEEL, slot)])
+        d.run(row, ADD, [p])
+    }
+}
+
+priv const PICK_WHEEL_DAY: i32 = 1
+priv const PICK_WHEEL_MONTH: i32 = 2
+priv const PICK_WHEEL_YEAR: i32 = 3
+priv const PICK_WHEEL_HOUR: i32 = 4
+priv const PICK_WHEEL_MINUTE: i32 = 5
+priv const PICK_WHEEL_HALF: i32 = 6
+
+/// What the wheels show, the day never beyond the end of its month.
+priv fn DroidHost.date_wheels<S, Msg>(h: DroidHost<S, Msg>, row: u64, was: Day) -> Day needs { Vm, std.Unsafe } {
+    let d = h.d
+    let out = was
+    let hour: i64 = -1
+    let minute: i64 = 0
+    let half: i64 = -1
+    for i in 0..d.int(row, COUNT, [0]) {
+        let p = d.obj(row, CHILD_AT, [ji(i)])
+        let n = d.int(p, WHEEL_GET, [0]).to_i64()
+        match d.int(p, TAG, [0]) {
+            PICK_WHEEL_DAY => { out.day = n }
+            PICK_WHEEL_MONTH => { out.month = n }
+            PICK_WHEEL_YEAR => { out.year = n }
+            PICK_WHEEL_HOUR => { hour = n }
+            PICK_WHEEL_MINUTE => { minute = n }
+            _ => { half = n }
+        }
+    }
+    if hour >= 0 { out.minute = (if half >= 0 { hour % 12 + half * 12 } else { hour }) * 60 + minute }
+    out.day = std.num.min(out.day, out.month_length())
+    out
+}
+
+/// Shows the day of `dates[at]`, when it is not there already.
+priv fn DroidHost.date_show<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, at: u64, node: u32) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = h.app.view.tree
+    let day = h.pick.dates[at].day
+    let look = t.pick_look(node)
+    let inside = d.obj(o, CHILD_AT, [0])
+    let same = h.pick.dates[at].shown == day.stamp()
+    h.pick.dates[at].shown = day.stamp()
+    if look == 0 {
+        if !same { d.run(inside, SET_TEXT, [date_words(d, day, if t.pick_timed(node) { 0x1_0015 } else { 0x1_0014 })]) }
+    } else if look == 2 {
+        let month = d.obj(inside, CHILD_AT, [0])
+        let first = t.attr_str(node, K_LEAST)
+        let last = t.attr_str(node, K_MOST)
+        let bounds = std.hash.fnv1a("$first to $last")
+        if bounds != h.pick.dates[at].bounds {
+            h.pick.dates[at].bounds = bounds
+            // The whole first and last day.
+            d.run(month, DATE_MONTH_LEAST, [date_millis(d, Day { minute: 0, ..(read_day(first) ?? Day { year: 1900 }) })])
+            d.run(month, DATE_MONTH_MOST, [date_millis(d, Day { minute: 1439, ..(read_day(last) ?? Day { year: 2100, month: 12, day: 31 }) })])
+        }
+        if same { return }
+        d.run(month, DATE_MONTH_SET, [date_millis(d, day), 0, 0])
+        if t.pick_timed(node) { d.run(d.obj(inside, CHILD_AT, [ji(1)]), SET_TEXT, [date_words(d, day, 1)]) }
+    } else {
+        // Without asking `same`: a wheel may have turned to a day that was not allowed.
+        for i in 0..d.int(inside, COUNT, [0]) {
+            let p = d.obj(inside, CHILD_AT, [ji(i)])
+            let hour = (day.minute / 60).to_i32()
+            let n: i32 = match d.int(p, TAG, [0]) {
+                PICK_WHEEL_DAY => {
+                    d.run(p, WHEEL_MOST, [ji(day.month_length().to_i32())])
+                    day.day.to_i32()
+                }
+                PICK_WHEEL_MONTH => day.month.to_i32()
+                PICK_WHEEL_YEAR => day.year.to_i32()
+                PICK_WHEEL_HOUR => if h.env.full_day { hour } else if hour % 12 == 0 { 12 } else { hour % 12 }
+                PICK_WHEEL_MINUTE => (day.minute % 60).to_i32()
+                _ => hour / 12
+            }
+            if d.int(p, WHEEL_GET, [0]) != n { d.run(p, WHEEL_SET, [ji(n)]) }
+        }
+    }
+}
+
+/// Makes the number of every day larger than 0, so that it fits beside a slot.
+priv const DATE_ZERO: i64 = 1_000_000
+
+/// The person did something with a date picker.
+priv fn DroidHost.date_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let slot = about & 0xFFFF_FFFF
+    let at = h.date_at(slot)
+    if at == h.pick.dates.len() || slot >= h.parts.len() || slot >= h.nodes.len() || h.nodes[slot] == NONE { return }
+    let node = h.nodes[slot]
+    let o = h.parts[slot].obj
+    let day = h.pick.dates[at].day
+    if what == AT_DATE_FIELD {
+        h.date_ask(slot, node, day)
+        return
+    }
+    if what == AT_DATE_TIME {
+        h.time_ask(slot, day)
+        return
+    }
+    if what == AT_DATE_SET || what == AT_DATE_DAY {
+        day = Day { year: d.int(d.item(args, 1), NUMBER, [0]).to_i64(), month: d.int(d.item(args, 2), NUMBER, [0]).to_i64() + 1, day: d.int(d.item(args, 3), NUMBER, [0]).to_i64(), minute: day.minute }
+        if what == AT_DATE_SET && h.app.view.tree.pick_timed(node) {
+            // The time comes next, in a dialog of its own. Going back there takes the day back as well.
+            h.time_ask(slot | (day.number() + DATE_ZERO).to_u64() << 32, day)
+            return
+        }
+    } else if what == AT_TIME_SET {
+        // After a day was chosen in the first dialog, that is the day meant.
+        if about >> 32 != 0 { day = Day.of_number((about >> 32).to_i64() - DATE_ZERO, day.minute) }
+        day.minute = d.int(d.item(args, 1), NUMBER, [0]).to_i64() * 60 + d.int(d.item(args, 2), NUMBER, [0]).to_i64()
+    } else {
+        day = h.date_wheels(d.obj(o, CHILD_AT, [0]), day)
+    }
+    h.date_chosen(mut w, slot, at, node, day)
+}
+
+priv fn DroidHost.date_chosen<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u64, at: u64, node: u32, wish: Day) needs { Vm, std.Unsafe } {
+    let day = h.app.view.tree.pick_within(node, wish)
+    let was = h.pick.dates[at].day
+    h.pick.dates[at].day = day
+    h.date_show(h.parts[slot].obj, at, node)
+    if day != was { view_says(mut w, slot.to_u32(), day.text()) }
+}
+
+priv fn DroidHost.date_ask<S, Msg>(h: DroidHost<S, Msg>, slot: u64, node: u32, day: Day) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let hears = d.listener(c"android/app/DatePickerDialog$$OnDateSetListener", AT_DATE_SET, slot)
+    let box = d.make(DATE_DIALOG, [d.get(D_ACTIVITY), ji(h.dialog_style()), hears, ji(day.year.to_i32()), ji(day.month.to_i32() - 1), ji(day.day.to_i32())])
+    let inside = d.obj(box, DATE_INSIDE, [0])
+    let t = h.app.view.tree
+    if read_day(t.attr_str(node, K_LEAST)) is .Some(first) { d.run(inside, DATE_LEAST, [date_millis(d, Day { minute: 0, ..first })]) }
+    if read_day(t.attr_str(node, K_MOST)) is .Some(last) { d.run(inside, DATE_MOST, [date_millis(d, Day { minute: 1439, ..last })]) }
+    d.run(box, DATE_SHOW, [0])
+}
+
+priv fn DroidHost.time_ask<S, Msg>(h: DroidHost<S, Msg>, about: u64, day: Day) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let hears = d.listener(c"android/app/TimePickerDialog$$OnTimeSetListener", AT_TIME_SET, about)
+    d.run(d.make(TIME_DIALOG, [d.get(D_ACTIVITY), ji(h.dialog_style()), hears, ji((day.minute / 60).to_i32()), ji((day.minute % 60).to_i32()), jb(h.env.full_day)]), DATE_SHOW, [0])
+}
+
+priv fn DroidHost.dialog_style<S, Msg>(h: DroidHost<S, Msg>) -> i32 needs { Vm, std.Unsafe } { pick_style(h.d, if h.env.dark { c"Theme_DeviceDefault_Dialog_Alert" } else { c"Theme_DeviceDefault_Light_Dialog_Alert" }) }
+
+// The live camera. Android opens it in steps, and each answer comes back as news: the view is there, the camera is open, its session is ready.
+
+/// Begins, unless it runs or is about to.
+priv fn DroidHost.lens_begin<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.pick.lens.screen == 0 || h.pick.lens.device != 0 || h.pick.lens.opening { return }
+    h.pick.lens.turn += 1
+    h.pick.lens.tries = 0
+    h.d.later(AT_LENS_LOOK, h.pick.lens.turn, 0)
+}
+
+/// Lets go of the camera. The view stays.
+priv fn DroidHost.lens_shut<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let l = h.pick.lens
+    // What is still on its way is late now.
+    h.pick.lens.turn += 1
+    h.pick.lens.opening = false
+    h.pick.lens.device = 0
+    h.pick.lens.session = 0
+    h.pick.lens.reader = 0
+    h.pick.lens.surface = 0
+    d.run(l.session, LENS_SESSION_END, [0])
+    d.run(l.device, LENS_END, [0])
+    d.run(l.reader, LENS_READER_END, [0])
+    d.run(l.surface, LENS_END_SURFACE, [0])
+    for o in [l.session, l.device, l.reader, l.surface] { d.let_go(o) }
+}
+
+/// Its view goes away too.
+priv fn DroidHost.lens_leave<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.pick.lens.screen == 0 { return }
+    h.lens_shut()
+    h.d.let_go(h.pick.lens.screen)
+    h.pick.lens.screen = 0
+}
+
+priv fn DroidHost.lens_dress<S, Msg>(mut h: DroidHost<S, Msg>, node: u32) needs { Vm, std.Unsafe } {
+    let t = h.app.view.tree
+    let front = t.attr_true(node, PICK_FRONT)
+    let torch = t.attr_true(node, PICK_TORCH)
+    if t.attr_true(node, PICK_CODES) && !h.pick.lens.told {
+        h.pick.lens.told = true
+        h.pick_say("pick missing codes")
+    }
+    if front != h.pick.lens.front { h.lens_shut() }
+    h.pick.lens.front = front
+    let lit = torch != h.pick.lens.torch
+    h.pick.lens.torch = torch
+    if lit && h.pick.lens.session != 0 { h.lens_run() }
+    h.lens_begin()
+}
+
+/// Something about the camera that Android keeps under a name of its own.
+priv fn lens_fact(d: Droid, facts: u64, name: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
+    d.obj(facts, LENS_FACT, [d.constant(c"android/hardware/camera2/CameraCharacteristics", name, c"Landroid/hardware/camera2/CameraCharacteristics$$Key;")])
+}
+
+/// The largest of these sizes that is no wider than `most`. With `like` only those of the same shape count.
+priv fn lens_best(d: Droid, sizes: u64, most: i32, like: (i32, i32)) -> (i32, i32) needs { Vm, std.Unsafe } {
+    let (wide, high): (i32, i32) = (0, 0)
+    for i in 0..pick_count(d, sizes) {
+        d.frame()
+        let size = d.item(sizes, i)
+        let w = d.int(size, PICK_SIZE_W, [0])
+        let h = d.int(size, PICK_SIZE_H, [0])
+        d.end_frame()
+        if w > most || h > most || w.to_i64() * h.to_i64() <= wide.to_i64() * high.to_i64() { continue }
+        // Within a hundredth: 1920 by 1088 counts as 16 to 9.
+        if like.1 > 0 && ((w.to_f64() / h.to_f64()) / (like.0.to_f64() / like.1.to_f64()) - 1.0).abs() > 0.01 { continue }
+        wide = w
+        high = h
+    }
+    (wide, high)
+}
+
+/// Finds the camera and opens it. The view is there, and the person has allowed it.
+priv fn DroidHost.lens_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let manager = d.system("camera")
+    let names = d.obj(manager, LENS_ALL, [0])
+    let name: u64 = 0
+    let facts: u64 = 0
+    for i in 0..pick_count(d, names) {
+        let one = d.item(names, i)
+        let about = d.obj(manager, LENS_FACTS, [one])
+        let side = lens_fact(d, about, c"LENS_FACING")
+        if about == 0 || side == 0 { continue }
+        // 0 looks at the person, 1 away. Another one is better than none.
+        let fits = d.int(side, NUMBER, [0]) == (if h.pick.lens.front { 0 } else { 1 })
+        if name == 0 || fits {
+            name = one
+            facts = about
+        }
+        if fits { break }
+    }
+    let map = if name == 0 { 0 } else { lens_fact(d, facts, c"SCALER_STREAM_CONFIGURATION_MAP") }
+    let call = if map == 0 { 0 } else { d.teller("bone.Camera", AT_LENS_CAMERA, h.pick.lens.turn) }
+    if call == 0 {
+        h.pick_say("pick missing camera")
+        return
+    }
+    let (wide, high) = lens_best(d, d.obj(map, LENS_SIZES, [ji(256)]), 4640, (0, 0))
+    let live = d.obj(map, LENS_LIVE_SIZES, [d.class(c"android/graphics/SurfaceTexture")])
+    let shown = lens_best(d, live, 1920, (wide, high))
+    if shown.0 == 0 { shown = lens_best(d, live, 1920, (0, 0)) }
+    let reader = if wide == 0 || shown.0 == 0 { 0 } else { d.still(LENS_READER, [ji(wide), ji(high), ji(256), ji(2)]) }
+    if reader == 0 {
+        h.pick_say("pick failed camera")
+        return
+    }
+    d.run(reader, LENS_READER_HEARS, [d.listener(c"android/media/ImageReader$$OnImageAvailableListener", AT_LENS_SHOT, h.pick.lens.turn), d.get(D_HANDLER)])
+    let built = lens_fact(d, facts, c"SENSOR_ORIENTATION")
+    h.pick.lens.reader = d.hold(reader)
+    h.pick.lens.wide = shown.0
+    h.pick.lens.high = shown.1
+    h.pick.lens.built = if built == 0 { 90 } else { d.int(built, NUMBER, [0]) }
+    h.pick.lens.opening = true
+    h.lens_fit()
+    if pick_try(d, manager, LENS_OPEN, [name, call, d.get(D_HANDLER)]) { return }
+    h.lens_shut()
+    h.pick_say("pick failed camera")
+}
+
+/// The camera is open: the live picture goes to the view, and photos to the reader.
+priv fn DroidHost.lens_start<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let l = h.pick.lens
+    let texture = d.obj(l.screen, LENS_TEXTURE, [0])
+    let call = d.teller("bone.Shots", AT_LENS_SESSION, l.turn)
+    d.run(texture, LENS_BUFFER, [ji(l.wide), ji(l.high)])
+    let surface = if texture == 0 { 0 } else { d.make(LENS_SURFACE, [texture]) }
+    h.pick.lens.surface = d.hold(surface)
+    let ok = surface != 0 && call != 0 && pick_try(d, l.device, LENS_START, [d.still(LENS_LIST, [d.list(c"java/lang/Object", [surface, d.obj(l.reader, LENS_READER_IN, [0])])]), call, d.get(D_HANDLER)])
+    if ok { return }
+    h.lens_shut()
+    h.pick_say("pick failed camera")
+}
+
+/// What the camera should do. `kind`: 1 the live picture, 2 a photo.
+priv fn DroidHost.lens_order<S, Msg>(h: DroidHost<S, Msg>, kind: i32, to: u64) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let order = d.obj(h.pick.lens.device, LENS_ORDER, [ji(kind)])
+    d.run(order, LENS_TARGET, [to])
+    if h.pick.lens.torch { d.lens_wish(order, c"FLASH_MODE", 2) }
+    order
+}
+
+pub fn Droid.lens_wish(d: Droid, order: u64, name: std.ffi.CStr, value: i32) needs { Vm, std.Unsafe } {
+    let key = d.constant(c"android/hardware/camera2/CaptureRequest", name, c"Landroid/hardware/camera2/CaptureRequest$$Key;")
+    if key != 0 { d.run(order, LENS_SET, [key, d.box_int(value)]) }
+}
+
+/// The live picture runs, with the light or without.
+priv fn DroidHost.lens_run<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let order = h.lens_order(1, h.pick.lens.surface)
+    let _ = h.d.int(h.pick.lens.session, LENS_REPEAT, [h.d.obj(order, LENS_ORDERED, [0]), 0, 0])
+}
+
+/// How the phone is held: 0, 90, 180 or 270 degrees away from its usual way.
+priv fn lens_held(d: Droid) -> i32 needs { Vm, std.Unsafe } { d.int(d.obj(d.obj(d.get(D_ACTIVITY), LENS_WINDOWS, [0]), LENS_DISPLAY, [0]), LENS_HELD, [0]) * 90 }
+
+/// Android stretches the picture over the whole view. This gives it its own shape again, upright, and cuts off what is too much.
+priv fn DroidHost.lens_fit<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let l = h.pick.lens
+    let w = d.int(l.screen, WIDTH, [0]).to_f32()
+    let t = d.int(l.screen, HEIGHT, [0]).to_f32()
+    if w <= 0.0 || t <= 0.0 || l.wide == 0 { return }
+    let held = lens_held(d)
+    // Android turns the picture only for a phone that stands, where width and height of the camera change places.
+    let across = l.high.to_f32()
+    let down = l.wide.to_f32()
+    let k = if held == 90 || held == 270 { std.num.max(w / down, t / across) } else { std.num.max(w / across, t / down) }
+    let form = d.make(LENS_MATRIX, [0])
+    d.run(form, LENS_SCALE, [jf(across * k / w), jf(down * k / t), jf(w / 2.0), jf(t / 2.0)])
+    if held != 0 { let _ = d.yes(form, LENS_ROTATE, [jf(if held == 180 { 180.0 } else { (held - 180).to_f32() }), jf(w / 2.0), jf(t / 2.0)]) }
+    d.run(l.screen, LENS_FORM, [form])
+}
+
+priv fn DroidHost.lens_snap<S, Msg>(mut h: DroidHost<S, Msg>) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let l = h.pick.lens
+    if l.session == 0 {
+        h.pick_say("pick failed camera")
+        return false
+    }
+    let order = h.lens_order(2, d.obj(l.reader, LENS_READER_IN, [0]))
+    let held = lens_held(d)
+    d.lens_wish(order, c"JPEG_ORIENTATION", (l.built + (if l.front { held } else { 360 - held })) % 360)
+    if pick_try(d, l.session, LENS_ONCE, [d.obj(order, LENS_ORDERED, [0]), 0, 0]) { return true }
+    h.pick_say("pick failed camera")
+    false
+}
+
+/// A photo is there: its bytes are a whole JPEG file.
+priv fn DroidHost.lens_shot<S, Msg>(mut h: DroidHost<S, Msg>, reader: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let image = d.obj(reader, LENS_READER_NEXT, [0])
+    if image == 0 { return }
+    let bytes = d.obj(d.item(d.obj(image, LENS_PLANES, [0]), 0), LENS_PLANE_BYTES, [0])
+    let (path, link) = pick_fresh(d, 0, "jpg")
+    let out = d.make(LENS_FILE, [d.words(path)])
+    let n = if bytes == 0 { 0 } else { d.int(d.obj(out, LENS_CHANNEL, [0]), LENS_POUR, [bytes]) }
+    d.run(out, OUT_CLOSE, [0])
+    d.run(image, LENS_IMAGE_END, [0])
+    h.pick_say(if n > 0 { "pick snap [${pick_three(link, "photo.jpg", "$n")}]" } else { "pick failed camera" })
+}
+
+priv fn DroidHost.lens_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let now = about == h.pick.lens.turn && h.pick.lens.screen != 0
+    if what == AT_LENS_LOOK {
+        if !now || h.pick.lens.device != 0 || h.pick.lens.opening { return }
+        if !d.may(MAY_CAMERA) {
+            // An app without `BoneCamera` has no such class, and Android would say no by itself.
+            if d.teller("bone.Camera", AT_LENS_CAMERA, 0) == 0 {
+                h.pick_say("pick missing camera")
+                return
+            }
+            if !h.pick.lens.asked { d.run(d.get(D_ACTIVITY), ASK_PERSON, [d.list(c"java/lang/String", [d.words(MAY_CAMERA)]), ASK_LENS.to_u64()]) }
+            h.pick.lens.asked = true
+        } else if d.yes(h.pick.lens.screen, LENS_READY, [0]) {
+            h.lens_open()
+        } else if h.pick.lens.tries < 200 {
+            // The view gets its place first.
+            h.pick.lens.tries += 1
+            d.later(AT_LENS_LOOK, about, 50)
+        }
+    } else if what == AT_LENS_SIZE {
+        if h.pick.lens.screen != 0 { h.lens_fit() }
+    } else if what == AT_LENS_SHOT {
+        if now { h.lens_shot(d.item(args, 0)) }
+    } else if what == AT_LENS_CAMERA {
+        let name = d.told(args)
+        let camera = d.item(args, 1)
+        if name == "onOpened" {
+            if !now {
+                d.run(camera, LENS_END, [0])
+                return
+            }
+            h.pick.lens.opening = false
+            h.pick.lens.device = d.hold(camera)
+            h.lens_start()
+        } else if name == "onDisconnected" || name == "onError" {
+            d.run(camera, LENS_END, [0])
+            if !now { return }
+            h.lens_shut()
+            // 3: Android takes it away from an app that is not in front. It comes back with the page, see `pick_look`.
+            if name == "onError" && d.int(d.item(args, 2), NUMBER, [0]) != 3 { h.pick_say("pick failed camera") }
+        }
+    } else if what == AT_LENS_SESSION {
+        let name = d.told(args)
+        if name == "onConfigured" && now && h.pick.lens.device != 0 {
+            h.pick.lens.session = d.hold(d.item(args, 1))
+            h.lens_run()
+        } else if name == "onConfigureFailed" && now {
+            h.lens_shut()
+            h.pick_say("pick failed camera")
+        }
+    }
+}

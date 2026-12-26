@@ -1,0 +1,23 @@
+/// The places where the host asks this part on Android. It needs none of them: the alarm is in droidalarm.blood, and what a development
+/// build does is in tools/live/droid.blood. Its news are 400 to 499, its Java methods have the places 1600 to 1799.
+namespace bone
+
+pub struct LiveDroid { }
+
+pub fn DroidHost.live_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Vm, std.Unsafe } { .Unknown }
+
+/// A listener of this part heard something. False when the app need not know.
+pub fn DroidHost.live_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } { false }
+
+/// Another page has answered (`AT_RESULT`: `code` is -1 for yes, `intent` its answer), or the person was asked for a permission
+/// (`AT_ANSWERED`: look with `d.may`).
+pub fn DroidHost.live_result<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, request: u32, code: i32, intent: u64) needs { Vm, std.Unsafe } { }
+
+/// The first page is open, or the app is back in front.
+pub fn DroidHost.live_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first: bool) needs { Vm, std.Unsafe } { }
+
+/// What a listener gives back to Android. Those that return a truth need `d.box_bool`, or the app crashes.
+pub fn Droid.live_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs { Vm, std.Unsafe } { 0 }
+
+/// On a thread of its own. It must not touch the app: `d.later(kind, about, 0)` brings the result to `live_event`.
+pub fn Droid.live_work(d: Droid, kind: u32, about: u64, args: u64) needs { Vm, std.Unsafe } { }

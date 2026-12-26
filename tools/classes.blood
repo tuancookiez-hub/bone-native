@@ -1,5 +1,5 @@
 /// Writes the Java classes that a bone app needs on Android, byte by byte, so there is no Java file and no Java compiler:
-/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes]
+/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes] [face] [camera] [web] [push]
 ///
 /// They are part of the app and not made when it starts, because Android itself must find them. A method without `code` is `native`,
 /// which means that it is written in Blood. In Java the first five would be:
@@ -28,6 +28,24 @@
 ///         public long id;
 ///         public native void onReceive(Context context, Intent intent);
 ///     }
+///     public final class Main extends NativeActivity {        // the page: it hears what other pages answer
+///         public Main() { super(); }
+///         public native void onActivityResult(int request, int code, Intent intent);
+///         public native void onRequestPermissionsResult(int request, String[] names, int[] answers);
+///         public native void onNewIntent(Intent intent);
+///     }
+///
+/// Callbacks of Android that are abstract classes, such as `Unlock`, need a class each, because a listener made by `Proxy` can only be an
+/// interface. They all look the same (see `teller`): each method puts its name and what it was given into a list and hands that to a `Bone`,
+/// so that Blood hears it like any other listener. In Java:
+///
+///     public final class Unlock extends BiometricPrompt.AuthenticationCallback {
+///         public InvocationHandler ear;
+///         public Unlock(InvocationHandler ear) { super(); this.ear = ear; }
+///         public void onAuthenticationError(int code, CharSequence text) { ear.invoke(null, null, new Object[] { "onAuthenticationError", code, text }); }
+///     }
+///
+/// A part makes one with `Droid.teller`. An app has only those that its Info.plist asks for. To add one, write a line in `all`.
 ///
 /// `Notes` and `Tap` are there only for apps that show notifications, for the same reason as the next two, and written the same way.
 /// `Alarm` and `Ring` are there only for apps that ask for an alarm. It must ring when the app is gone, and then no Blood is loaded.
@@ -47,7 +65,7 @@ fn number() -> Vec<Field> { [Field { name: "id", kind: "J" }] }
 /// `super()`
 fn begin(above: str) -> Method { Method { name: "<init>", gives: "V", code: "direct p0 : $above.<init>() void\nreturn" } }
 
-fn all(alarm: bool, notes: bool) -> Vec<Class> {
+fn all(wants: Vec<str>) -> Vec<Class> {
     let list: Vec<Class> = [
         Class {
             name: "Lbone/Bone;", above: "Ljava/lang/Object;", promise: "Ljava/lang/reflect/InvocationHandler;", still: [Field { name: "app", kind: "J" }], own: number()
@@ -73,22 +91,128 @@ fn all(alarm: bool, notes: bool) -> Vec<Class> {
             methods: [Method { name: "onReceive", gives: "V", takes: ["Landroid/content/Context;", "Landroid/content/Intent;"] }]
         }
     ]
-    if alarm {
+    list.push(Class {
+        name: "Lbone/Main;", above: "Landroid/app/NativeActivity;"
+        methods: [
+            begin("NativeActivity")
+            Method { name: "onActivityResult", gives: "V", takes: ["I", "I", "Landroid/content/Intent;"] }
+            Method { name: "onNewIntent", gives: "V", takes: ["Landroid/content/Intent;"] }
+            Method { name: "onRequestPermissionsResult", gives: "V", takes: ["I", "[Ljava/lang/String;", "[I"] }
+        ]
+    })
+    if place_in(wants, "alarm") {
         list.push(alarm_class())
         list.push(ring_class())
     }
-    if notes {
+    if place_in(wants, "notes") {
         list.push(notes_class())
         list.push(tap_class())
     }
+    if place_in(wants, "face") {
+        list.push(teller("Unlock", "Landroid/hardware/biometrics/BiometricPrompt$$AuthenticationCallback;", [
+            told("onAuthenticationError", "V", ["I", "Ljava/lang/CharSequence;"])
+            told("onAuthenticationSucceeded", "V", ["Landroid/hardware/biometrics/BiometricPrompt$$AuthenticationResult;"])
+        ]))
+    }
+    if place_in(wants, "camera") {
+        list.push(teller("Camera", "Landroid/hardware/camera2/CameraDevice$$StateCallback;", [
+            told("onOpened", "V", ["Landroid/hardware/camera2/CameraDevice;"])
+            told("onDisconnected", "V", ["Landroid/hardware/camera2/CameraDevice;"])
+            told("onError", "V", ["Landroid/hardware/camera2/CameraDevice;", "I"])
+            told("onClosed", "V", ["Landroid/hardware/camera2/CameraDevice;"])
+        ]))
+        list.push(teller("Shots", "Landroid/hardware/camera2/CameraCaptureSession$$StateCallback;", [
+            told("onConfigured", "V", ["Landroid/hardware/camera2/CameraCaptureSession;"])
+            told("onConfigureFailed", "V", ["Landroid/hardware/camera2/CameraCaptureSession;"])
+        ]))
+    }
+    if place_in(wants, "web") {
+        list.push(teller("Page", "Landroid/webkit/WebViewClient;", [
+            told("onPageStarted", "V", ["Landroid/webkit/WebView;", "Ljava/lang/String;", "Landroid/graphics/Bitmap;"])
+            told("onPageFinished", "V", ["Landroid/webkit/WebView;", "Ljava/lang/String;"])
+            told("onReceivedError", "V", ["Landroid/webkit/WebView;", "Landroid/webkit/WebResourceRequest;", "Landroid/webkit/WebResourceError;"])
+            told("doUpdateVisitedHistory", "V", ["Landroid/webkit/WebView;", "Ljava/lang/String;", "Z"])
+            told("shouldOverrideUrlLoading", "Z", ["Landroid/webkit/WebView;", "Landroid/webkit/WebResourceRequest;"])
+            told("onReceivedSslError", "V", ["Landroid/webkit/WebView;", "Landroid/webkit/SslErrorHandler;", "Landroid/net/http/SslError;"])
+            told("onRenderProcessGone", "Z", ["Landroid/webkit/WebView;", "Landroid/webkit/RenderProcessGoneDetail;"])
+        ]))
+        list.push(teller("Chrome", "Landroid/webkit/WebChromeClient;", [
+            told("onReceivedTitle", "V", ["Landroid/webkit/WebView;", "Ljava/lang/String;"])
+            told("onJsPrompt", "Z", ["Landroid/webkit/WebView;", "Ljava/lang/String;", "Ljava/lang/String;", "Ljava/lang/String;", "Landroid/webkit/JsPromptResult;"])
+        ]))
+    }
+    if place_in(wants, "push") { list.push(push_class()) }
     list
+}
+
+const EAR: str = "Ljava/lang/reflect/InvocationHandler;"
+
+fn told(name: str, gives: str, takes: Vec<str>) -> Method { Method { name: name.clone(), gives: gives.clone(), takes: takes.clone() } }
+
+/// A class whose calls all go to Blood. See the head of this file.
+fn teller(name: str, above: str, methods: Vec<Method>) -> Class {
+    let me = "Lbone/$name;"
+    let list: Vec<Method> = [
+        Method { name: "<init>", gives: "V", takes: [EAR.clone()], code: "direct p0 : $above.<init>() void\nkeep p1 p0 : $me.ear $EAR\nreturn" }
+    ]
+    for m in methods { list.push(telling(m, "take v2 p0 : $me.ear $EAR")) }
+    Class { name: me.clone(), above: above.clone(), own: [Field { name: "ear", kind: EAR.clone() }], methods: list }
+}
+
+/// The body of a method that tells Blood of itself. `ear` is the step that puts the listener into v2. Without one nobody is told.
+fn telling(m: Method, ear: str) -> Method {
+    let code = "$ear\nis_zero v2 quiet\nint v0 ${m.takes.len() + 1}\narray v1 v0 [Ljava/lang/Object;\nint v0 0\ntext v2 ${m.name}\ninto v2 v1 v0\n"
+    // p0 is `this`, and a long takes two places.
+    let at: u64 = 1
+    for i in 0..m.takes.len() {
+        let t = m.takes[i]
+        code.push("int v0 ${i + 1}\n")
+        let box = if t == "I" { "Integer.valueOf(int) Integer" } else if t == "Z" { "Boolean.valueOf(boolean) Boolean" } else if t == "J" { "Long.valueOf(long) Long" } else { "" }
+        if box.len() == 0 {
+            code.push("into p$at v1 v0\n")
+        } else {
+            let two = if t == "J" { " p${at + 1}" } else { "" }
+            code.push("static p$at$two : $box to v2\ninto v2 v1 v0\n")
+        }
+        at += if t == "J" { 2 } else { 1 }
+    }
+    code.push("$ear\nint v0 0\ninterface v2 v0 v0 v1 : $EAR.invoke(Object, Ljava/lang/reflect/Method;, [Ljava/lang/Object;) Object to v0\n")
+    if m.gives == "V" {
+        code.push("label quiet\nreturn")
+    } else if m.gives == "Z" {
+        code.push("is_zero v0 quiet\ncast v0 Boolean\nvirtual v0 : Boolean.booleanValue() boolean to v0\nreturn v0\nlabel quiet\nint v0 0\nreturn v0")
+    } else {
+        // Numbers are not needed so far.
+        assert m.gives.len() > 1
+        code.push("cast v0 ${m.gives}\nreturn v0\nlabel quiet\nint v0 0\nreturn v0")
+    }
+    Method { name: m.name.clone(), gives: m.gives.clone(), takes: m.takes.clone(), room: 3, code }
+}
+
+/// Messages from a server, through Google's library. Android makes this one itself, perhaps without the app being open: then `ear` is empty, and
+/// the library has already shown what there is to show. Otherwise Blood hears it, on a thread of the library.
+fn push_class() -> Class {
+    let me = "Lbone/Push;"
+    let above = "Lcom/google/firebase/messaging/FirebaseMessagingService;"
+    let ear = "static-take v2 $me.ear $EAR"
+    Class {
+        name: me.clone(), above: above.clone(), still: [Field { name: "ear", kind: EAR.clone() }]
+        methods: [
+            Method { name: "<init>", gives: "V", code: "direct p0 : $above.<init>() void\nreturn" }
+            Method { name: "hear", gives: "V", takes: [EAR.clone()], still: true, code: "static-keep p0 $me.ear $EAR\nreturn" }
+            telling(told("onMessageReceived", "V", ["Lcom/google/firebase/messaging/RemoteMessage;"]), ear)
+            telling(told("onRegistered", "V", ["Ljava/lang/String;"]), ear)
+        ]
+    }
 }
 
 fn nobody() -> Method { Method { name: "onBind", gives: "Landroid/os/IBinder;", takes: ["Landroid/content/Intent;"], room: 1, code: "int v0 0\nreturn v0" } }
 
-/// The short names of the `code` below.
+/// The short names of the `code` below. A name in Java's own notation stays as it is.
 fn full(name: str) -> str {
+    if name.ends_with(";") { return name.clone() }
     let known: Vec<(str, str)> = [
+        ("Integer", "Ljava/lang/Integer;"), ("Boolean", "Ljava/lang/Boolean;"), ("Long", "Ljava/lang/Long;")
         ("void", "V"), ("int", "I"), ("long", "J"), ("boolean", "Z"), ("Object", "Ljava/lang/Object;"), ("String", "Ljava/lang/String;"), ("CharSequence", "Ljava/lang/CharSequence;")
         ("System", "Ljava/lang/System;"), ("Calendar", "Ljava/util/Calendar;"), ("Context", "Landroid/content/Context;"), ("Intent", "Landroid/content/Intent;")
         ("ComponentName", "Landroid/content/ComponentName;"), ("Prefs", "Landroid/content/SharedPreferences;"), ("Editor", "Landroid/content/SharedPreferences$$Editor;")
@@ -99,7 +223,7 @@ fn full(name: str) -> str {
         ("AudioManager", "Landroid/media/AudioManager;"), ("FocusListener", "Landroid/media/AudioManager$$OnAudioFocusChangeListener;"), ("SurfaceHolder", "Landroid/view/SurfaceHolder;")
         ("Use", "Landroid/media/AudioAttributes;"), ("UseBuilder", "Landroid/media/AudioAttributes$$Builder;"), ("Player", "Landroid/media/MediaPlayer;")
         ("Shaper", "Landroid/media/VolumeShaper;"), ("Shape", "Landroid/media/VolumeShaper$$Configuration;"), ("ShapeBuilder", "Landroid/media/VolumeShaper$$Configuration$$Builder;")
-        ("Operation", "Landroid/media/VolumeShaper$$Operation;"), ("Notes", "Lbone/Notes;"), ("Activity", "Landroid/app/Activity;"), ("Bundle", "Landroid/os/Bundle;"), ("Map", "Ljava/util/Map;"), ("Set", "Ljava/util/Set;"), ("Iterator", "Ljava/util/Iterator;")
+        ("Operation", "Landroid/media/VolumeShaper$$Operation;"), ("Notes", "Lbone/Notes;"), ("Activity", "Landroid/app/Activity;"), ("NativeActivity", "Landroid/app/NativeActivity;"), ("Bundle", "Landroid/os/Bundle;"), ("Map", "Ljava/util/Map;"), ("Set", "Ljava/util/Set;"), ("Iterator", "Ljava/util/Iterator;")
         ("LongText", "Landroid/app/Notification$$BigTextStyle;"), ("NoticeStyle", "Landroid/app/Notification$$Style;"), ("Alarm", "Lbone/Alarm;"), ("Ring", "Lbone/Ring;")
     ]
     for k in known { if k.0 == name { return k.1.clone() } }
@@ -160,7 +284,7 @@ fn alarm_class() -> Class {
                 new v0 Intent
                 text v1 android.intent.action.MAIN
                 direct v0 v1 : Intent.<init>(String) void
-                text v1 android.app.NativeActivity
+                text v1 bone.Main
                 virtual v0 p0 v1 : Intent.setClassName(Context, String) Intent
                 int v1 268435456
                 virtual v0 v1 : Intent.addFlags(int) Intent
@@ -793,7 +917,7 @@ fn tap_class() -> Class {
                 new v0 Intent
                 text v1 android.intent.action.MAIN
                 direct v0 v1 : Intent.<init>(String) void
-                text v1 android.app.NativeActivity
+                text v1 bone.Main
                 virtual v0 p0 v1 : Intent.setClassName(Context, String) Intent
                 int v1 268435456
                 virtual v0 v1 : Intent.addFlags(int) Intent
@@ -920,11 +1044,11 @@ fn read(m: Method) -> Vec<Line> {
             }
             for i in at + 2..end - 1 { l.takes.push(full(w[i])) }
             l.gives = full(w[end - 1])
-        } else if l.op.contains("-") {
+        } else if l.op.contains("-") || l.op == "take" || l.op == "keep" {
             l.class = full(w[at])
             l.name = w[at + 1].clone()
             l.gives = full(w[at + 2])
-        } else if l.op == "new" || l.op == "cast" {
+        } else if l.op == "new" || l.op == "cast" || l.op == "array" {
             l.class = full(w[at])
         } else if at < w.len() {
             l.text = w[at].clone()
@@ -1058,6 +1182,23 @@ fn assemble(n: Names, m: Method) -> Vec<u32> {
         } else if l.op == "new" || l.op == "cast" {
             out.push((if l.op == "new" { 0x22u32 } else { 0x1Fu32 }) | a)
             out.push(place(n.types, l.class))
+        } else if l.op == "array" {
+            // A new list for so many objects: where it goes, and how many.
+            assert l.regs[0] < 16 && l.regs[1] < 16
+            out.push(0x23 | a | l.regs[1] << 12)
+            out.push(place(n.types, l.class))
+        } else if l.op == "into" {
+            // An object, the list, and its place in there.
+            out.push(0x4D | a)
+            out.push(l.regs[1] | l.regs[2] << 8)
+        } else if l.op == "take" || l.op == "keep" {
+            // A field that holds an object: `take` reads it, `keep` writes it.
+            assert l.regs[0] < 16 && l.regs[1] < 16
+            out.push((if l.op == "take" { 0x54u32 } else { 0x5Bu32 }) | a | l.regs[1] << 12)
+            out.push(place(n.fields, n.field(l.class, l.name, l.gives)))
+        } else if l.op == "static-take" || l.op == "static-keep" {
+            out.push((if l.op == "static-take" { 0x62u32 } else { 0x69u32 }) | a)
+            out.push(place(n.fields, n.field(l.class, l.name, l.gives)))
         } else if l.op == "static-get" || l.op == "static-put" {
             out.push((if l.op == "static-get" { 0x62u32 } else { 0x69u32 }) | a)
             out.push(place(n.fields, n.field(l.class, l.name, l.gives)))
@@ -1289,5 +1430,5 @@ fn Dex.known(mut d: Dex, k: str) {
 
 pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let to = std.os.args()
-    std.sys.Fs.write(to[0], write(all(to.any { x => x == "alarm" }, to.any { x => x == "notes" })))?
+    std.sys.Fs.write(to[0], write(all(to)))?
 }

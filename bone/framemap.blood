@@ -1,0 +1,947 @@
+/// The map on Android. The phone has none without Google's shop and a key, so this one is drawn here: square pictures from a tile server, on one
+/// ordinary view, with lines, pins and the person above them. The pictures are kept on the phone for a week, as the servers ask.
+namespace bone
+
+pub struct DroidMap {
+    id: u32 = 0
+    slot: u32 = NONE
+    box: u64 = 0
+    /// Shows everything and hears the fingers. `credit` stands above it.
+    glass: u64 = 0
+    credit: u64 = 0
+    failed: bool = false
+    asked: str = ""
+    pins_text: str = ""
+    pins: Vec<MapPin> = []
+    lines_text: str = ""
+    lines: Vec<MapLine> = []
+    tiles: str = ""
+    thanks: str = ""
+    nearest: f64 = 19.0
+    free: bool = true
+    /// Whether it was ever put somewhere. `told` is what the app knows.
+    placed: bool = false
+    eye: MapEye = MapEye {}
+    told: MapEye = MapEye {}
+    w: f64 = 0.0
+    h: f64 = 0.0
+    /// The pin whose title shows.
+    picked: str = ""
+    touch: MapTouch = MapTouch {}
+    /// How it moves by itself: 0 not at all, 1 on after a push of a finger, 2 to `to`. Each move has a number, so that an older one ends.
+    glide: u32 = 0
+    glides: u32 = 0
+    from: MapEye = MapEye {}
+    to: MapEye = MapEye {}
+    began: u64 = 0
+    /// The person.
+    person: bool = false
+    asks: bool = false
+    ear: u64 = 0
+    found: bool = false
+    finds: bool = false
+    spot: MapSpot = MapSpot { lat: 0.0, lon: 0.0 }
+}
+
+/// The fingers: their middle, how far apart they are, and how fast they go, in dots of the screen and milliseconds.
+@derive(Copy)
+pub struct MapTouch {
+    count: i32 = 0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    wide: f64 = 0.0
+    down_x: f64 = 0.0
+    down_y: f64 = 0.0
+    down_at: u64 = 0
+    last_at: u64 = 0
+    moves: bool = false
+    many: bool = false
+    fast_x: f64 = 0.0
+    fast_y: f64 = 0.0
+    /// A tap waits a moment, because a second one may follow.
+    tap: u32 = 0
+    waits: bool = false
+}
+
+/// The pictures of all maps that are in memory.
+pub struct MapShelf { tiles: Vec<MapTile> = [], turn: u32 = 0, busy: u32 = 0, home: str = "", tidied: bool = false }
+
+/// `state`: 1 on its way, 2 here, 3 not to be had before `again`.
+@derive(Copy)
+pub struct MapTile { key: u64, picture: u64 = 0, state: u32 = 1, turn: u32 = 0, again: u64 = 0 }
+
+/// A picture that the view needs and nobody has asked for yet.
+priv struct MapWish { key: u64, far: f64, address: str }
+
+pub const MAP_ASKS: u32 = 500
+pub const AT_MAP_FIRST: u32 = 530
+priv const AT_MAP_TOUCH: u32 = 530
+priv const AT_MAP_LAID: u32 = 531
+priv const AT_MAP_FIT: u32 = 532
+priv const AT_MAP_GLIDE: u32 = 533
+priv const AT_MAP_TAP: u32 = 534
+priv const AT_MAP_PERSON: u32 = 535
+priv const AT_MAP_TILE: u32 = 536
+priv const AT_MAP_CREDIT: u32 = 537
+priv const AT_MAP_FETCH: u32 = 590
+priv const AT_MAP_TIDY: u32 = 591
+
+priv const MAP_TILES: str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+priv const MAP_THANKS: str = "\u{a9} OpenStreetMap contributors"
+priv const MAP_RIGHTS: str = "https://www.openstreetmap.org/copyright"
+/// How many pictures stay in memory: about 40 MB.
+priv const MAP_ROOM: u64 = 150
+priv const MAP_DAY: u64 = 86_400_000
+priv const MAY_FINE: str = "android.permission.ACCESS_FINE_LOCATION"
+priv const MAY_COARSE: str = "android.permission.ACCESS_COARSE_LOCATION"
+
+priv const TOUCH_X: Java = Java { at: 1900, on: c"android/view/MotionEvent", name: c"getX", sig: c"(I)F" }
+priv const TOUCH_Y: Java = Java { at: 1901, on: c"android/view/MotionEvent", name: c"getY", sig: c"(I)F" }
+priv const KEEP_TOUCH: Java = Java { at: 1902, on: c"android/view/ViewParent", name: c"requestDisallowInterceptTouchEvent", sig: c"(Z)V" }
+priv const MAP_PAPER: Java = Java { at: 1903, on: c"android/graphics/Canvas", name: c"drawColor", sig: c"(I)V" }
+priv const MAP_BITMAP: Java = Java { at: 1904, on: c"android/graphics/Canvas", name: c"drawBitmap", sig: c"(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/Rect;Landroid/graphics/Paint;)V" }
+priv const MAP_CIRCLE: Java = Java { at: 1905, on: c"android/graphics/Canvas", name: c"drawCircle", sig: c"(FFFLandroid/graphics/Paint;)V" }
+priv const MAP_BUBBLE: Java = Java { at: 1906, on: c"android/graphics/Canvas", name: c"drawRoundRect", sig: c"(FFFFFFLandroid/graphics/Paint;)V" }
+priv const MAP_WORDS: Java = Java { at: 1907, on: c"android/graphics/Canvas", name: c"drawText", sig: c"(Ljava/lang/String;FFLandroid/graphics/Paint;)V" }
+priv const MAP_LETTERS: Java = Java { at: 1908, on: c"android/graphics/Paint", name: c"setTextSize", sig: c"(F)V" }
+priv const MAP_LONG: Java = Java { at: 1909, on: c"android/graphics/Paint", name: c"measureText", sig: c"(Ljava/lang/String;)F" }
+priv const NEW_RECT: Java = Java { at: 1910, on: c"android/graphics/Rect", name: c"<init>", sig: c"(IIII)V" }
+priv const BITMAP_WIDE: Java = Java { at: 1911, on: c"android/graphics/Bitmap", name: c"getWidth", sig: c"()I" }
+priv const DECODE_FILE: Java = Java { at: 1912, on: c"android/graphics/BitmapFactory", name: c"decodeFile", sig: c"(Ljava/lang/String;)Landroid/graphics/Bitmap;" }
+priv const CACHE_DIR: Java = Java { at: 1913, on: c"android/content/Context", name: c"getCacheDir", sig: c"()Ljava/io/File;" }
+priv const NEW_FILE: Java = Java { at: 1914, on: c"java/io/File", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const FILE_AGE: Java = Java { at: 1915, on: c"java/io/File", name: c"lastModified", sig: c"()J" }
+priv const FILE_LONG: Java = Java { at: 1916, on: c"java/io/File", name: c"length", sig: c"()J" }
+priv const FILE_FOLDER: Java = Java { at: 1917, on: c"java/io/File", name: c"mkdirs", sig: c"()Z" }
+priv const FILE_LIST: Java = Java { at: 1918, on: c"java/io/File", name: c"listFiles", sig: c"()[Ljava/io/File;" }
+priv const FILE_GONE: Java = Java { at: 1919, on: c"java/io/File", name: c"delete", sig: c"()Z" }
+priv const FILE_NAME: Java = Java { at: 1920, on: c"java/io/File", name: c"renameTo", sig: c"(Ljava/io/File;)Z" }
+priv const FILE_PATH: Java = Java { at: 1921, on: c"java/io/File", name: c"toPath", sig: c"()Ljava/nio/file/Path;" }
+priv const FILE_COPY: Java = Java { at: 1922, on: c"java/nio/file/Files", name: c"copy", sig: c"(Ljava/io/InputStream;Ljava/nio/file/Path;[Ljava/nio/file/CopyOption;)J" }
+priv const STREAM_END: Java = Java { at: 1923, on: c"java/io/InputStream", name: c"close", sig: c"()V" }
+priv const PLACE_ASK: Java = Java { at: 1924, on: c"android/location/LocationManager", name: c"requestLocationUpdates", sig: c"(Ljava/lang/String;JFLandroid/location/LocationListener;)V" }
+priv const PLACE_END: Java = Java { at: 1925, on: c"android/location/LocationManager", name: c"removeUpdates", sig: c"(Landroid/location/LocationListener;)V" }
+priv const PLACE_LAST: Java = Java { at: 1926, on: c"android/location/LocationManager", name: c"getLastKnownLocation", sig: c"(Ljava/lang/String;)Landroid/location/Location;" }
+priv const PLACE: std.ffi.CStr = c"android/location/Location"
+priv const PLACE_TIME: Java = Java { at: 1927, on: c"android/location/Location", name: c"getTime", sig: c"()J" }
+
+// The view and what the app says about it.
+
+pub fn DroidHost.map_make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, box: u64, id: u32) needs { Vm, std.Unsafe } {
+    for k in 0..h.frame.maps.len() {
+        if h.frame.maps[k].slot != slot { continue }
+        map_end(h.d, mut h.frame.maps[k])
+        h.d.let_go(h.frame.maps[k].box)
+        // The app says again what it shows, but the person may have moved it.
+        let old = h.frame.maps[k].eye
+        let was = h.frame.maps[k].placed
+        let asked = h.frame.maps[k].asked.clone()
+        h.frame.maps[k] = DroidMap { id, slot, box, eye: old, told: old, placed: was, asked: move asked }
+        return
+    }
+    h.frame.maps.push(DroidMap { id, slot, box })
+}
+
+pub fn DroidHost.map_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u32) needs { Vm, std.Unsafe } {
+    let k: u64 = 0
+    while k < h.frame.maps.len() && h.frame.maps[k].slot != slot { k += 1 }
+    if k == h.frame.maps.len() { return }
+    let d = h.d
+    let asked = h.app.view.tree.attr_str(node, K_VALUE).clone()
+    let pins = h.app.view.tree.attr_str(node, K_PINS).clone()
+    let lines = h.app.view.tree.attr_str(node, K_D).clone()
+    let tiles = h.app.view.tree.attr_str(node, K_URI).clone()
+    let thanks = h.app.view.tree.attr_str(node, K_TITLE).clone()
+    let person = h.app.view.tree.attr_true(node, K_SELECTED)
+    h.frame.maps[k].free = h.app.view.tree.attr_true(node, K_SCROLL_ENABLED)
+    h.frame.maps[k].nearest = std.f64.clamp(h.app.view.tree.attr_num(node, K_MOST).to_f64(), 0.0, 22.0)
+    if tiles.len() == 0 {
+        tiles = MAP_TILES.clone()
+        thanks = MAP_THANKS.clone()
+    }
+    if h.frame.maps[k].glass == 0 {
+        map_begin(d, mut h.frame.maps[k], h.env.scale)
+        h.map_home()
+    }
+    h.frame.maps[k].tiles = move tiles
+    if thanks != h.frame.maps[k].thanks {
+        d.run(h.frame.maps[k].credit, SET_TEXT, [d.words(thanks)])
+        // Whoever taps the thanks sees the rules of the map.
+        let ours = thanks == MAP_THANKS
+        d.run(h.frame.maps[k].credit, ON_CLICK, [if ours { d.listener(c"android/view/View$$OnClickListener", AT_MAP_CREDIT, 0) } else { 0 }])
+        d.run(h.frame.maps[k].credit, SET_CLICKABLE, [jb(ours)])
+        h.frame.maps[k].thanks = move thanks
+    }
+    if pins != h.frame.maps[k].pins_text {
+        h.frame.maps[k].pins = frame_pins(pins)
+        let names = ""
+        for p in h.frame.maps[k].pins { if p.title.len() > 0 { names.push("${p.title}, ") } }
+        d.run(h.frame.maps[k].glass, SET_LABEL, [d.words(names)])
+        h.frame.maps[k].pins_text = move pins
+    }
+    if lines != h.frame.maps[k].lines_text {
+        h.frame.maps[k].lines = frame_lines(lines)
+        h.frame.maps[k].lines_text = move lines
+    }
+    if asked != h.frame.maps[k].asked {
+        let to = frame_eye(list_numbers(asked))
+        h.frame.maps[k].asked = move asked
+        h.map_goes(k, to)
+    }
+    if person != h.frame.maps[k].person {
+        h.frame.maps[k].person = person
+        if person {
+            let w = Wire {}
+            h.map_seek(mut w, k, true)
+            for word in w.words { h.replies.word(word) }
+        } else {
+            map_lose(d, mut h.frame.maps[k])
+            h.frame.maps[k].found = false
+            h.frame.maps[k].finds = false
+        }
+    }
+    h.map_draw(k)
+}
+
+priv fn map_begin(d: Droid, mut m: DroidMap, scale: f32) needs { Vm, std.Unsafe } {
+    let me = d.get(D_ACTIVITY)
+    let id = m.id.to_u64()
+    let glass = d.hold(d.make(NEW_BOX, [me]))
+    m.glass = glass
+    d.run(glass, SET_PLACE, [frame_whole(d)])
+    d.run(glass, ON_TOUCH, [d.listener(c"android/view/View$$OnTouchListener", AT_MAP_TOUCH, id)])
+    d.run(glass, ON_LAYOUT, [d.listener(c"android/view/View$$OnLayoutChangeListener", AT_MAP_LAID, id)])
+    d.run(m.box, ADD, [glass])
+    let credit = d.hold(d.make(NEW_TEXT, [me]))
+    m.credit = credit
+    d.run(credit, TEXT_SIZE, [ji(1), jf(10.0)])
+    d.run(credit, TEXT_COLOR, [0xFF33_3333])
+    d.run(credit, BACK_COLOR, [0xC0FF_FFFF])
+    d.run(credit, PADDING, [ji(px(5.0, scale)), ji(px(2.0, scale)), ji(px(5.0, scale)), ji(px(2.0, scale))])
+    // -2: as large as its words. 85: at the bottom, on the right.
+    d.run(credit, SET_PLACE, [d.make(NEW_PLACE, [ji(-2), ji(-2), ji(85)])])
+    d.run(m.box, ADD, [credit])
+}
+
+priv fn map_end(d: Droid, mut m: DroidMap) needs { Vm, std.Unsafe } {
+    map_lose(d, mut m)
+    m.glides += 1
+    m.glide = 0
+    if m.glass == 0 { return }
+    d.run(m.glass, SET_BACK, [0])
+    d.run(d.obj(m.glass, PARENT, [0]), REMOVE, [m.glass])
+    d.run(d.obj(m.credit, PARENT, [0]), REMOVE, [m.credit])
+    d.let_go(m.glass)
+    d.let_go(m.credit)
+    m.glass = 0
+    m.credit = 0
+}
+
+pub fn DroidHost.map_call<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, method: str, n: Vec<f64>) -> bool needs { Vm, std.Unsafe } {
+    for k in 0..h.frame.maps.len() {
+        if h.frame.maps[k].slot != slot { continue }
+        if method == "go" && n.len() == 3 {
+            h.frame.maps[k].finds = false
+            h.map_goes(k, frame_eye(n))
+            h.map_draw(k)
+            return true
+        }
+        if method != "me" { return false }
+        if h.frame.maps[k].found { h.map_to_person(k) } else { h.frame.maps[k].finds = true }
+        return true
+    }
+    false
+}
+
+/// Goes where the app wants it: smoothly when that is near, at once when it is far away or the map is new.
+pub fn DroidHost.map_goes<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, to: MapEye) needs { Vm, std.Unsafe } {
+    let now = h.frame.maps[k].eye
+    let was = h.frame.maps[k].placed
+    h.frame.maps[k].told = to
+    h.frame.maps[k].placed = true
+    if was && to.near(now) { return }
+    let size = map_size(to.zoom, h.env.scale)
+    let far = std.f64.max((map_x(to.lon) - map_x(now.lon)).abs(), (map_y(to.lat) - map_y(now.lat)).abs()) * size
+    if !was || h.frame.maps[k].w <= 0.0 || h.env.reduce_motion || far > 3.0 * (h.frame.maps[k].w + h.frame.maps[k].h) || (to.zoom - now.zoom).abs() > 4.0 {
+        h.frame.maps[k].glide = 0
+        h.frame.maps[k].eye = to
+        return
+    }
+    h.map_glide(k, 2, to)
+}
+
+/// Some streets around the person.
+pub fn DroidHost.map_to_person<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
+    h.frame.maps[k].finds = false
+    let spot = h.frame.maps[k].spot
+    let known = h.frame.maps[k].told
+    h.map_goes(k, MapEye { lat: spot.lat, lon: spot.lon, zoom: std.f64.max(h.frame.maps[k].eye.zoom, 15.0) })
+    // The app did not say where that is, so it hears of it when the map is there.
+    h.frame.maps[k].told = known
+    if h.frame.maps[k].glide == 0 { h.map_glide(k, 2, h.frame.maps[k].eye) }
+    h.map_draw(k)
+}
+
+/// How wide the whole earth is, in dots of the screen.
+priv fn map_size(zoom: f64, scale: f32) -> f64 { 256.0 * std.f64.exp2(zoom) * scale.to_f64() }
+
+/// Keeps the map on the screen: never smaller than the view, never nearer than two steps beyond its best pictures.
+priv fn map_held(m: DroidMap, eye: MapEye, scale: f32) -> MapEye {
+    if m.w <= 0.0 { return eye }
+    let least = std.f64.max((m.h / (256.0 * scale.to_f64())).log2(), 0.0)
+    let zoom = std.f64.clamp(eye.zoom, least, std.f64.max(m.nearest + 2.0, least))
+    let half = std.f64.min(m.h / 2.0 / map_size(zoom, scale), 0.5)
+    MapEye { lat: map_lat(std.f64.clamp(map_y(eye.lat), half, 1.0 - half)), lon: eye.lon, zoom }
+}
+
+/// The way from the middle of the view to a place, in dots. The shorter way around the earth.
+priv fn map_way(eye: MapEye, lat: f64, lon: f64, scale: f32) -> (f64, f64) {
+    let size = map_size(eye.zoom, scale)
+    let x = map_x(lon) - map_x(eye.lon)
+    x -= x.round()
+    (x * size, (map_y(lat) - map_y(eye.lat)) * size)
+}
+
+/// The place that is so many dots away from the middle.
+priv fn map_there(eye: MapEye, x: f64, y: f64, scale: f32) -> MapSpot {
+    let size = map_size(eye.zoom, scale)
+    MapSpot { lat: map_lat(std.f64.clamp(map_y(eye.lat) + y / size, 0.0, 1.0)), lon: map_lon(map_x(eye.lon) + x / size) }
+}
+
+/// The eye that shows a place at a point of the view, with another zoom.
+priv fn map_around(spot: MapSpot, x: f64, y: f64, zoom: f64, scale: f32) -> MapEye {
+    let at = map_there(MapEye { lat: spot.lat, lon: spot.lon, zoom }, 0.0 - x, 0.0 - y, scale)
+    MapEye { lat: at.lat, lon: at.lon, zoom }
+}
+
+// Drawing.
+
+/// Draws the whole map anew as a list of what to paint, and asks for the pictures that are missing.
+pub fn DroidHost.map_draw<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if h.frame.maps[k].glass == 0 || h.frame.maps[k].w <= 0.0 || h.frame.maps[k].h <= 0.0 || !h.frame.maps[k].placed { return }
+    let scale = h.env.scale
+    h.frame.maps[k].eye = map_held(h.frame.maps[k], h.frame.maps[k].eye, scale)
+    // What the app knows has the same limits, or each touch would be news.
+    h.frame.maps[k].told = map_held(h.frame.maps[k], h.frame.maps[k].told, scale)
+    d.frame()
+    let picture = d.make(NEW_PICTURE, [0])
+    let canvas = d.obj(picture, PICTURE_BEGIN, [ji(h.frame.maps[k].w.to_i32()), ji(h.frame.maps[k].h.to_i32())])
+    // 1: smooth edges, 2: smooth pictures.
+    let brush = d.make(NEW_PAINT, [3])
+    d.run(canvas, MAP_PAPER, [0xFFE6_E3DC])
+    h.map_tiles(k, canvas, brush)
+    let look = MapBrush { canvas, brush, scale, fill: map_style(d, c"FILL"), stroke: map_style(d, c"STROKE") }
+    map_paint(d, h.frame.maps[k], look)
+    d.run(picture, PICTURE_END, [0])
+    d.run(h.frame.maps[k].glass, SET_BACK, [d.make(NEW_PICTURE_VIEW, [picture])])
+    d.end_frame()
+}
+
+@derive(Copy)
+priv struct MapBrush { canvas: u64, brush: u64, scale: f32, fill: u64, stroke: u64 }
+
+priv fn map_style(d: Droid, name: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } { d.constant(c"android/graphics/Paint$$Style", name, c"Landroid/graphics/Paint$$Style;") }
+
+priv fn map_address(tiles: str, z: i64, x: i64, y: i64, sharp: bool) -> str {
+    let out = tiles.clone()
+    for one in [("{z}", "$z"), ("{x}", "$x"), ("{y}", "$y"), ("{r}", if sharp { "@2x" } else { "" }), ("{s}", "a")] { out = frame_swap(out, one.0, one.1) }
+    out
+}
+
+pub fn DroidHost.map_tiles<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, canvas: u64, brush: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let scale = h.env.scale
+    let sharp = scale >= 1.5
+    let eye = h.frame.maps[k].eye
+    let tiles = h.frame.maps[k].tiles.clone()
+    let level = std.f64.clamp(eye.zoom.round(), 0.0, h.frame.maps[k].nearest.floor())
+    let z = level.to_i64()
+    let many = std.f64.exp2(level)
+    let count = many.to_i64()
+    let size = map_size(eye.zoom, scale) / many
+    let (half_w, half_h) = (h.frame.maps[k].w / 2.0, h.frame.maps[k].h / 2.0)
+    // Where the middle is, counted in tiles.
+    let mid_x = map_x(eye.lon) * many
+    let mid_y = map_y(eye.lat) * many
+    let first_x = (mid_x - half_w / size).floor().to_i64()
+    let last_x = (mid_x + half_w / size).floor().to_i64()
+    let first_y = std.num.max((mid_y - half_h / size).floor().to_i64(), 0)
+    let last_y = std.num.min((mid_y + half_h / size).floor().to_i64(), count - 1)
+    h.frame.shelf.turn += 1
+    let turn = h.frame.shelf.turn
+    let now = d.still_long(CLOCK, [0])
+    let wishes: Vec<MapWish> = []
+    for y in first_y..last_y + 1 {
+        for x in first_x..last_x + 1 {
+            d.frame()
+            let left = (half_w + (x.to_f64() - mid_x) * size).round().to_i32()
+            let right = (half_w + (x.to_f64() + 1.0 - mid_x) * size).round().to_i32()
+            let top = (half_h + (y.to_f64() - mid_y) * size).round().to_i32()
+            let bottom = (half_h + (y.to_f64() + 1.0 - mid_y) * size).round().to_i32()
+            let to = d.make(NEW_RECT, [ji(left), ji(top), ji(right), ji(bottom)])
+            // The earth begins again where it ends.
+            let round_x = (x % count + count) % count
+            let address = map_address(tiles, z, round_x, y, sharp)
+            let key = std.hash.fnv1a(address)
+            let here = h.frame.shelf.take(key, turn)
+            if here != 0 {
+                d.run(canvas, MAP_BITMAP, [here, 0, to, brush])
+            } else {
+                if h.frame.shelf.wants(key, now) {
+                    let far = (x.to_f64() + 0.5 - mid_x).abs() + (y.to_f64() + 0.5 - mid_y).abs()
+                    wishes.push(MapWish { key, far, address: move address })
+                }
+                // Until it comes, a part of a picture from further away.
+                for up in 1i64..5i64 {
+                    if up > z { break }
+                    let step = 1i64 << up
+                    let above = h.frame.shelf.take(std.hash.fnv1a(map_address(tiles, z - up, round_x / step, y / step, sharp)), turn)
+                    if above == 0 { continue }
+                    let part = d.int(above, BITMAP_WIDE, [0]).to_i64() / step
+                    if part < 1 { break }
+                    let from_x = (round_x % step * part).to_i32()
+                    let from_y = (y % step * part).to_i32()
+                    d.run(canvas, MAP_BITMAP, [above, d.make(NEW_RECT, [ji(from_x), ji(from_y), ji(from_x + part.to_i32()), ji(from_y + part.to_i32())]), to, brush])
+                    break
+                }
+            }
+            d.end_frame()
+        }
+    }
+    h.map_order(wishes)
+    h.frame.shelf.tidy(d)
+}
+
+/// The picture with this key, or 0. It is marked as in use.
+priv fn MapShelf.take(mut s: MapShelf, key: u64, turn: u32) -> u64 {
+    for i in 0..s.tiles.len() {
+        if s.tiles[i].key != key { continue }
+        s.tiles[i].turn = turn
+        return if s.tiles[i].state == 2 { s.tiles[i].picture } else { 0 }
+    }
+    0
+}
+
+/// Whether somebody should fetch it: it is not on its way, and the last try is long enough ago.
+priv fn MapShelf.wants(s: MapShelf, key: u64, now: u64) -> bool {
+    for t in s.tiles { if t.key == key { return t.state == 3 && now >= t.again } }
+    true
+}
+
+/// Throws away what was not on the screen for the longest time.
+priv fn MapShelf.tidy(mut s: MapShelf, d: Droid) needs { Vm, std.Unsafe } {
+    while s.tiles.len() > MAP_ROOM {
+        let oldest: u64 = s.tiles.len()
+        for i in 0..s.tiles.len() {
+            if s.tiles[i].state == 1 || s.tiles[i].turn == s.turn { continue }
+            if oldest == s.tiles.len() || s.tiles[i].turn < s.tiles[oldest].turn { oldest = i }
+        }
+        if oldest == s.tiles.len() { return }
+        d.let_go(s.tiles[oldest].picture)
+        let _ = try s.tiles.swap_remove(oldest)
+    }
+}
+
+/// Lines, pins, the person, and the title of a pin.
+priv fn map_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
+    let k = b.scale.to_f64()
+    let (mid_x, mid_y) = (m.w / 2.0, m.h / 2.0)
+    d.run(b.brush, PAINT_STYLE, [b.stroke])
+    d.run(b.brush, PAINT_CAP, [d.constant(c"android/graphics/Paint$$Cap", c"ROUND", c"Landroid/graphics/Paint$$Cap;")])
+    d.run(b.brush, PAINT_JOIN, [d.constant(c"android/graphics/Paint$$Join", c"ROUND", c"Landroid/graphics/Paint$$Join;")])
+    for l in m.lines {
+        d.frame()
+        let path = d.make(NEW_PATH, [0])
+        // The first point may be anywhere on earth, all others follow the shorter way from the one before.
+        let size = map_size(m.eye.zoom, b.scale)
+        let (x, y) = map_way(m.eye, l.points[0].lat, l.points[0].lon, b.scale)
+        let open = false
+        let (put_x, put_y) = (x, y)
+        for i in 1..l.points.len() {
+            let step = map_x(l.points[i].lon) - map_x(l.points[i - 1].lon)
+            step -= step.round()
+            let next_x = x + step * size
+            let next_y = (map_y(l.points[i].lat) - map_y(m.eye.lat)) * size
+            let last = i + 1 == l.points.len()
+            // Both ends beyond the same edge: nobody sees that part.
+            let hidden = std.f64.max(x, next_x) < 0.0 - m.w || std.f64.min(x, next_x) > m.w || std.f64.max(y, next_y) < 0.0 - m.h || std.f64.min(y, next_y) > m.h
+            x = next_x
+            y = next_y
+            if hidden {
+                open = false
+                put_x = x
+                put_y = y
+                continue
+            }
+            // Points closer than a dot or two look like one.
+            if open && !last && (x - put_x).abs() + (y - put_y).abs() < 2.0 { continue }
+            if !open { d.run(path, PATH_MOVE, [map_dot(mid_x + put_x), map_dot(mid_y + put_y)]) }
+            d.run(path, PATH_LINE, [map_dot(mid_x + x), map_dot(mid_y + y)])
+            open = true
+            put_x = x
+            put_y = y
+        }
+        d.run(b.brush, PAINT_COLOR, [l.color.argb.to_u64()])
+        d.run(b.brush, PAINT_WIDTH, [jf(l.width * b.scale)])
+        d.run(b.canvas, DRAW_PATH, [path, b.brush])
+        d.end_frame()
+    }
+    if m.person && m.found {
+        let (x, y) = map_way(m.eye, m.spot.lat, m.spot.lon, b.scale)
+        d.run(b.brush, PAINT_STYLE, [b.fill])
+        for one in [(18.0f64, 0x331A_73E8u64), (9.0, 0xFFFF_FFFFu64), (6.5, 0xFF1A_73E8u64)] {
+            d.run(b.brush, PAINT_COLOR, [one.1])
+            d.run(b.canvas, MAP_CIRCLE, [map_dot(mid_x + x), map_dot(mid_y + y), map_dot(one.0 * k), b.brush])
+        }
+    }
+    for p in m.pins {
+        let (x, y) = map_way(m.eye, p.lat, p.lon, b.scale)
+        let (px_, py_) = (mid_x + x, mid_y + y)
+        if px_ < -20.0 * k || px_ > m.w + 20.0 * k || py_ < -10.0 * k || py_ > m.h + 50.0 * k { continue }
+        d.frame()
+        let path = d.make(NEW_PATH, [0])
+        // A drop that stands on its tip.
+        d.run(path, PATH_MOVE, [map_dot(px_), map_dot(py_)])
+        for c in MAP_DROP {
+            let v: [u64; 6] = [0; 6]
+            for j in 0u64..3u64 {
+                v[j * 2] = map_dot(px_ + c[j * 2] * k)
+                v[j * 2 + 1] = map_dot(py_ + c[j * 2 + 1] * k)
+            }
+            d.run(path, PATH_CURVE, v)
+        }
+        d.run(path, PATH_CLOSE, [0])
+        d.run(b.brush, PAINT_STYLE, [b.fill])
+        d.run(b.brush, PAINT_COLOR, [p.color.argb.to_u64()])
+        d.run(b.canvas, DRAW_PATH, [path, b.brush])
+        d.run(b.brush, PAINT_COLOR, [0xFFFF_FFFF])
+        d.run(b.canvas, MAP_CIRCLE, [map_dot(px_), map_dot(py_ - 22.0 * k), map_dot(4.0 * k), b.brush])
+        d.run(b.brush, PAINT_STYLE, [b.stroke])
+        d.run(b.brush, PAINT_WIDTH, [map_dot(1.5 * k)])
+        d.run(b.canvas, DRAW_PATH, [path, b.brush])
+        d.end_frame()
+    }
+    for p in m.pins {
+        if p.id != m.picked || p.title.len() == 0 || m.picked.len() == 0 { continue }
+        d.frame()
+        let (x, y) = map_way(m.eye, p.lat, p.lon, b.scale)
+        let text = d.words(p.title)
+        d.run(b.brush, PAINT_STYLE, [b.fill])
+        d.run(b.brush, MAP_LETTERS, [map_dot(14.0 * k)])
+        let long = d.float(b.brush, MAP_LONG, [text]).to_f64()
+        let wide = long + 20.0 * k
+        // Beside the edge rather than beyond it.
+        let left = std.f64.max(std.f64.min(mid_x + x - wide / 2.0, m.w - wide - 4.0 * k), 4.0 * k)
+        let top = mid_y + y - 70.0 * k
+        for one in [(1.0f64, 0x4000_0000u64), (0.0, 0xFFFF_FFFFu64)] {
+            d.run(b.brush, PAINT_COLOR, [one.1])
+            d.run(b.canvas, MAP_BUBBLE, [map_dot(left - one.0 * k), map_dot(top), map_dot(left + wide + one.0 * k), map_dot(top + (30.0 + one.0 * 2.0) * k), map_dot(8.0 * k), map_dot(8.0 * k), b.brush])
+        }
+        d.run(b.brush, PAINT_COLOR, [0xFF20_2124])
+        d.run(b.canvas, MAP_WORDS, [text, map_dot(left + 10.0 * k), map_dot(top + 20.0 * k), b.brush])
+        d.end_frame()
+        break
+    }
+}
+
+/// The drop of a pin, 33 points high, as four curves from its tip around and back.
+priv const MAP_DROP: [[f64; 6]; 4] = [
+    [-4.0, -9.0, -11.0, -14.0, -11.0, -22.0]
+    [-11.0, -28.1, -6.1, -33.0, 0.0, -33.0]
+    [6.1, -33.0, 11.0, -28.1, 11.0, -22.0]
+    [11.0, -14.0, 4.0, -9.0, 0.0, 0.0]
+]
+
+priv fn map_dot(v: f64) -> u64 { jf(v.to_f32()) }
+
+// Fingers.
+
+pub fn DroidHost.map_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if what == AT_MAP_TILE {
+        h.map_came(about)
+        return
+    }
+    if what == AT_MAP_CREDIT {
+        let go = d.make(NEW_INTENT, [d.words("android.intent.action.VIEW")])
+        d.run(d.get(D_ACTIVITY), GO, [d.obj(go, INTENT_DATA, [d.still(URI, [d.words(MAP_RIGHTS)])])])
+        return
+    }
+    // The number of the view, and for some the number of the move or the tap.
+    let id = (about & 0xFFFF_FFFF).to_u32()
+    let turn = (about >> 32).to_u32()
+    let k: u64 = 0
+    while k < h.frame.maps.len() && h.frame.maps[k].id != id { k += 1 }
+    if k == h.frame.maps.len() || h.frame.maps[k].glass == 0 { return }
+    let slot = h.frame.maps[k].slot
+    if what == AT_MAP_TOUCH {
+        h.map_touch(mut w, k, d.item(args, 1))
+    } else if what == AT_MAP_LAID {
+        let glass = h.frame.maps[k].glass
+        if d.int(glass, WIDTH, [0]).to_f64() != h.frame.maps[k].w || d.int(glass, HEIGHT, [0]).to_f64() != h.frame.maps[k].h { d.later(AT_MAP_FIT, about, 0) }
+    } else if what == AT_MAP_FIT {
+        h.frame.maps[k].w = d.int(h.frame.maps[k].glass, WIDTH, [0]).to_f64()
+        h.frame.maps[k].h = d.int(h.frame.maps[k].glass, HEIGHT, [0]).to_f64()
+        h.map_draw(k)
+    } else if what == AT_MAP_GLIDE {
+        if h.frame.maps[k].glide != 0 && h.frame.maps[k].glides == turn { h.map_step(mut w, k) }
+    } else if what == AT_MAP_TAP {
+        if !h.frame.maps[k].touch.waits || h.frame.maps[k].touch.tap != turn { return }
+        h.frame.maps[k].touch.waits = false
+        let t = h.frame.maps[k].touch
+        let at = map_there(h.frame.maps[k].eye, t.down_x - h.frame.maps[k].w / 2.0, t.down_y - h.frame.maps[k].h / 2.0, h.env.scale)
+        view_says(mut w, slot, "tap ${at.lat} ${at.lon}")
+        if h.frame.maps[k].picked.len() > 0 {
+            h.frame.maps[k].picked = ""
+            h.map_draw(k)
+        }
+    } else if what == AT_MAP_PERSON {
+        h.map_found(mut w, k)
+    }
+}
+
+pub fn DroidHost.map_touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64, e: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let scale = h.env.scale
+    let act = d.int(e, ACTION, [0])
+    let all = d.int(e, FINGERS, [0])
+    // The finger that leaves now does not count any more.
+    let gone = if act == 6 { d.int(e, ACTION_INDEX, [0]) } else { -1 }
+    let count: i32 = 0
+    let (x, y): (f64, f64) = (0.0, 0.0)
+    for i in 0..all {
+        if i == gone { continue }
+        x += d.float(e, TOUCH_X, [ji(i)]).to_f64()
+        y += d.float(e, TOUCH_Y, [ji(i)]).to_f64()
+        count += 1
+    }
+    if count == 0 { return }
+    x /= count.to_f64()
+    y /= count.to_f64()
+    let wide: f64 = 0.0
+    for i in 0..all {
+        if i == gone { continue }
+        wide += std.f64.hypot(d.float(e, TOUCH_X, [ji(i)]).to_f64() - x, d.float(e, TOUCH_Y, [ji(i)]).to_f64() - y)
+    }
+    wide /= count.to_f64()
+    let now = d.still_long(UPTIME, [0])
+    let t = h.frame.maps[k].touch
+    if act == 0 {
+        // A finger holds a map that still slides.
+        h.frame.maps[k].glide = 0
+        h.frame.maps[k].touch = MapTouch { count, x, y, wide, down_x: x, down_y: y, down_at: now, last_at: now, tap: t.tap, waits: t.waits }
+        // A page that scrolls must not take the finger away.
+        if h.frame.maps[k].free { d.run(d.obj(h.frame.maps[k].glass, PARENT, [0]), KEEP_TOUCH, [1]) }
+        return
+    }
+    if act == 1 || act == 3 {
+        h.map_lift(mut w, k, act == 3, now)
+        return
+    }
+    if count != t.count || act == 5 || act == 6 {
+        // Another number of fingers has another middle.
+        h.frame.maps[k].touch = MapTouch { count, x, y, wide, last_at: now, moves: true, many: true, waits: false, fast_x: 0.0, fast_y: 0.0, ..t }
+        return
+    }
+    if act != 2 || !h.frame.maps[k].free { return }
+    if !t.moves {
+        if std.f64.hypot(x - t.down_x, y - t.down_y) < 8.0 * scale.to_f64() { return }
+        h.frame.maps[k].touch = MapTouch { x, y, last_at: now, moves: true, waits: false, ..t }
+        return
+    }
+    let (mid_x, mid_y) = (h.frame.maps[k].w / 2.0, h.frame.maps[k].h / 2.0)
+    let eye = h.frame.maps[k].eye
+    // The place that was under the fingers stays under them.
+    let held = map_there(eye, t.x - mid_x, t.y - mid_y, scale)
+    let zoom = eye.zoom
+    if count > 1 && wide > 1.0 && t.wide > 1.0 { zoom += (wide / t.wide).log2() }
+    h.frame.maps[k].eye = map_around(held, x - mid_x, y - mid_y, map_held(h.frame.maps[k], MapEye { zoom, ..eye }, scale).zoom, scale)
+    let ms = std.num.max(now - std.num.min(t.last_at, now), 1).to_f64()
+    h.frame.maps[k].touch = MapTouch { x, y, wide, last_at: now, fast_x: t.fast_x * 0.5 + (x - t.x) / ms * 0.5, fast_y: t.fast_y * 0.5 + (y - t.y) / ms * 0.5, ..t }
+    h.map_draw(k)
+}
+
+/// The last finger is gone: a tap, a push, or just the end.
+pub fn DroidHost.map_lift<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64, taken: bool, now: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let scale = h.env.scale
+    let t = h.frame.maps[k].touch
+    h.frame.maps[k].touch.count = 0
+    if t.moves || taken {
+        h.frame.maps[k].touch.waits = false
+        // Fast enough, and the finger did not rest before it left.
+        if !taken && !t.many && now - std.num.min(t.last_at, now) < 60 && std.f64.hypot(t.fast_x, t.fast_y) > 0.25 * scale.to_f64() && !h.env.reduce_motion {
+            h.map_glide(k, 1, h.frame.maps[k].eye)
+        } else {
+            h.map_rests(mut w, k)
+        }
+        return
+    }
+    // The finger may have stopped the map.
+    h.map_rests(mut w, k)
+    if now - std.num.min(t.down_at, now) > 600 { return }
+    let eye = h.frame.maps[k].eye
+    let (x, y) = (t.down_x - h.frame.maps[k].w / 2.0, t.down_y - h.frame.maps[k].h / 2.0)
+    // The pin that was drawn last lies on top.
+    let near = scale.to_f64()
+    let hit = ""
+    let any = false
+    for p in h.frame.maps[k].pins {
+        let (at_x, at_y) = map_way(eye, p.lat, p.lon, scale)
+        if (x - at_x).abs() < 22.0 * near && y > at_y - 44.0 * near && y < at_y + 8.0 * near {
+            hit = p.id.clone()
+            any = true
+        }
+    }
+    if any {
+        h.frame.maps[k].touch.waits = false
+        view_says(mut w, h.frame.maps[k].slot, "pin $hit")
+        h.frame.maps[k].picked = move hit
+        h.map_draw(k)
+        return
+    }
+    if t.waits && h.frame.maps[k].free {
+        // The second tap: one step nearer, around the finger.
+        h.frame.maps[k].touch.waits = false
+        let zoom = map_held(h.frame.maps[k], MapEye { zoom: eye.zoom.round() + 1.0, ..eye }, scale).zoom
+        h.map_glide(k, 2, map_around(map_there(eye, x, y, scale), x, y, zoom, scale))
+        return
+    }
+    h.frame.maps[k].touch.waits = true
+    h.frame.maps[k].touch.tap += 1
+    d.later(AT_MAP_TAP, h.frame.maps[k].touch.tap.to_u64() << 32 | h.frame.maps[k].id.to_u64(), 300)
+}
+
+/// Begins to move by itself: 1 goes on as the finger pushed it, 2 goes to `to`.
+pub fn DroidHost.map_glide<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, how: u32, to: MapEye) needs { Vm, std.Unsafe } {
+    h.frame.maps[k].glide = how
+    h.frame.maps[k].glides += 1
+    h.frame.maps[k].from = h.frame.maps[k].eye
+    h.frame.maps[k].to = map_held(h.frame.maps[k], to, h.env.scale)
+    h.frame.maps[k].began = h.d.still_long(UPTIME, [0])
+    h.frame.maps[k].touch.last_at = h.frame.maps[k].began
+    h.d.later(AT_MAP_GLIDE, h.frame.maps[k].glides.to_u64() << 32 | h.frame.maps[k].id.to_u64(), 10)
+}
+
+pub fn DroidHost.map_step<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let scale = h.env.scale
+    let now = d.still_long(UPTIME, [0])
+    let over = false
+    if h.frame.maps[k].glide == 2 {
+        let (a, b) = (h.frame.maps[k].from, h.frame.maps[k].to)
+        let t = std.f64.min((now - std.num.min(h.frame.maps[k].began, now)).to_f64() / 300.0, 1.0)
+        // Fast at first, then ever slower.
+        let s = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+        let x = map_x(b.lon) - map_x(a.lon)
+        x -= x.round()
+        over = t >= 1.0
+        h.frame.maps[k].eye = if over { b } else {
+            MapEye { lat: map_lat(map_y(a.lat) + (map_y(b.lat) - map_y(a.lat)) * s), lon: map_lon(map_x(a.lon) + x * s), zoom: a.zoom + (b.zoom - a.zoom) * s }
+        }
+    } else {
+        let t = h.frame.maps[k].touch
+        let ms = std.f64.min((now - std.num.min(t.last_at, now)).to_f64(), 50.0)
+        let at = map_there(h.frame.maps[k].eye, 0.0 - t.fast_x * ms, 0.0 - t.fast_y * ms, scale)
+        h.frame.maps[k].eye = MapEye { lat: at.lat, lon: at.lon, zoom: h.frame.maps[k].eye.zoom }
+        // Half as fast after a sixth of a second.
+        let less = std.f64.exp2(0.0 - ms / 160.0)
+        h.frame.maps[k].touch = MapTouch { fast_x: t.fast_x * less, fast_y: t.fast_y * less, last_at: now, ..t }
+        over = std.f64.hypot(t.fast_x, t.fast_y) < 0.03 * scale.to_f64()
+    }
+    h.map_draw(k)
+    if over {
+        h.frame.maps[k].glide = 0
+        h.map_rests(mut w, k)
+    } else {
+        d.later(AT_MAP_GLIDE, h.frame.maps[k].glides.to_u64() << 32 | h.frame.maps[k].id.to_u64(), 12)
+    }
+}
+
+/// It stands still. The app hears where, when that is news.
+pub fn DroidHost.map_rests<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64) {
+    let eye = h.frame.maps[k].eye
+    if eye.near(h.frame.maps[k].told) { return }
+    h.frame.maps[k].told = eye
+    view_says(mut w, h.frame.maps[k].slot, "moved ${eye.lat} ${eye.lon} ${eye.zoom}")
+}
+
+// The pictures.
+
+/// The folder for them, and once for each start of the app a look for old ones.
+pub fn DroidHost.map_home<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.frame.shelf.tidied { return }
+    h.frame.shelf.tidied = true
+    let d = h.d
+    h.frame.shelf.home = "${d.str(d.obj(d.get(D_ACTIVITY), CACHE_DIR, [0]))}/bone_tiles"
+    let folder = d.words(h.frame.shelf.home)
+    let _ = d.yes(d.make(NEW_FILE, [folder]), FILE_FOLDER, [0])
+    d.run(d.make(NEW_THREAD, [d.listener(c"java/lang/Runnable", AT_MAP_TIDY, d.hold(folder))]), THREAD_GO, [0])
+}
+
+/// Asks for pictures, the nearest to the middle first. Two at a time from OpenStreetMap, as its rules once said, and four from others.
+pub fn DroidHost.map_order<S, Msg>(mut h: DroidHost<S, Msg>, wishes: Vec<MapWish>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let done = Vec.filled<bool>(wishes.len(), false)
+    for _ in 0..wishes.len() {
+        let next = wishes.len()
+        for i in 0..wishes.len() { if !done[i] && (next == wishes.len() || wishes[i].far < wishes[next].far) { next = i } }
+        if next == wishes.len() { return }
+        let most: u32 = if wishes[next].address.starts_with("https://tile.openstreetmap.org/") { 2 } else { 4 }
+        if h.frame.shelf.busy >= most { return }
+        done[next] = true
+        let key = wishes[next].key
+        let known = false
+        for i in 0..h.frame.shelf.tiles.len() {
+            if h.frame.shelf.tiles[i].key != key { continue }
+            h.frame.shelf.tiles[i].state = 1
+            known = true
+        }
+        if !known { h.frame.shelf.tiles.push(MapTile { key, turn: h.frame.shelf.turn }) }
+        h.frame.shelf.busy += 1
+        // The address, the file, the key and room for the picture.
+        let job = Vm.room(4, 8)
+        frame_poke(job, 0, d.hold(d.words(wishes[next].address)))
+        frame_poke(job, 1, d.hold(d.words("${h.frame.shelf.home}/$key")))
+        frame_poke(job, 2, key)
+        d.run(d.make(NEW_THREAD, [d.listener(c"java/lang/Runnable", AT_MAP_FETCH, job)]), THREAD_GO, [0])
+    }
+}
+
+/// A picture came, or did not.
+pub fn DroidHost.map_came<S, Msg>(mut h: DroidHost<S, Msg>, job: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let key = frame_peek(job, 2)
+    let picture = frame_peek(job, 3)
+    d.let_go(frame_peek(job, 0))
+    d.let_go(frame_peek(job, 1))
+    Vm.give_back(job)
+    if h.frame.shelf.busy > 0 { h.frame.shelf.busy -= 1 }
+    let kept = false
+    for i in 0..h.frame.shelf.tiles.len() {
+        if h.frame.shelf.tiles[i].key != key { continue }
+        h.frame.shelf.tiles[i].picture = picture
+        h.frame.shelf.tiles[i].state = if picture != 0 { 2 } else { 3 }
+        // Half a minute, so that a phone without internet does not ask all the time.
+        h.frame.shelf.tiles[i].again = d.still_long(CLOCK, [0]) + 30_000
+        kept = true
+    }
+    if !kept { d.let_go(picture) }
+    // This also asks for the next ones. When the last of them failed, all is tried again later.
+    for k in 0..h.frame.maps.len() {
+        h.map_draw(k)
+        if picture == 0 && h.frame.shelf.busy == 0 { d.later(AT_MAP_FIT, h.frame.maps[k].id.to_u64(), 31_000) }
+    }
+}
+
+/// On a thread of its own.
+pub fn Droid.map_work(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } {
+    d.frame()
+    if kind == AT_MAP_FETCH { map_fetch(d, about) }
+    if kind == AT_MAP_TIDY { map_sweep(d, about) }
+    d.end_frame()
+}
+
+/// From the phone when it is younger than a week, or else from the internet. Without internet an old one is better than none.
+priv fn map_fetch(d: Droid, job: u64) needs { Vm, std.Unsafe } {
+    let path = frame_peek(job, 1)
+    let file = d.make(NEW_FILE, [path])
+    let there = frame_long(d, file, FILE_LONG) > 0
+    let picture: u64 = 0
+    if there && d.still_long(CLOCK, [0]) < frame_long(d, file, FILE_AGE) + 7 * MAP_DAY { picture = d.still(DECODE_FILE, [path]) }
+    if picture == 0 {
+        let link = d.obj(d.make(NEW_URL, [frame_peek(job, 0)]), URL_OPEN, [0])
+        d.run(link, HTTP_WAIT, [ji(15000)])
+        d.run(link, HTTP_READ_WAIT, [ji(30000)])
+        // Whoever runs the server wants to know which app asks.
+        d.run(link, HTTP_HEADER, [d.words("User-Agent"), d.words("${d.package()} (Android; Bone Native)")])
+        let from = if d.int(link, HTTP_STATUS, [0]) == 200 { d.obj(link, HTTP_IN, [0]) } else { 0 }
+        if from != 0 {
+            // First under another name: a picture that broke off must not stay.
+            let fresh = d.make(NEW_FILE, [d.words("${d.str(path)}.part")])
+            let over = d.constant(c"java/nio/file/StandardCopyOption", c"REPLACE_EXISTING", c"Ljava/nio/file/StandardCopyOption;")
+            let bytes = d.still_long(FILE_COPY, [from, d.obj(fresh, FILE_PATH, [0]), d.list(c"java/nio/file/CopyOption", [over])])
+            d.run(from, STREAM_END, [0])
+            if bytes > 0 && d.yes(fresh, FILE_NAME, [file]) { picture = d.still(DECODE_FILE, [path]) }
+        }
+        if picture == 0 && there { picture = d.still(DECODE_FILE, [path]) }
+    }
+    frame_poke(job, 3, d.hold(picture))
+    d.later(AT_MAP_TILE, job, 0)
+}
+
+/// Pictures of a month ago go, and when there are very many, those of a week ago too.
+priv fn map_sweep(d: Droid, home: u64) needs { Vm, std.Unsafe } {
+    let list = d.obj(d.make(NEW_FILE, [home]), FILE_LIST, [0])
+    let count = frame_count(d, list)
+    let keep = if count > 4000 { 7 * MAP_DAY } else { 30 * MAP_DAY }
+    let now = d.still_long(CLOCK, [0])
+    for i in 0..count {
+        d.frame()
+        let file = d.item(list, i)
+        if frame_long(d, file, FILE_AGE) + keep < now { let _ = d.yes(file, FILE_GONE, [0]) }
+        d.end_frame()
+    }
+    d.let_go(home)
+}
+
+// The person.
+
+/// Looks for the person. `asks`: when nobody was asked yet, Android asks now.
+pub fn DroidHost.map_seek<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64, asks: bool) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if h.frame.maps[k].ear != 0 { return }
+    if !d.may(MAY_FINE) && !d.may(MAY_COARSE) {
+        if !asks { return }
+        h.frame.maps[k].asks = true
+        d.run(d.get(D_ACTIVITY), ASK_PERSON, [d.list(c"java/lang/String", [d.words(MAY_FINE), d.words(MAY_COARSE)]), ji(MAP_ASKS.to_i32())])
+        return
+    }
+    h.frame_life()
+    let ear = d.hold(d.listener(c"android/location/LocationListener", AT_MAP_PERSON, h.frame.maps[k].id.to_u64()))
+    h.frame.maps[k].ear = ear
+    // Every five seconds, after five metres. A phone may lack one of the two.
+    for way in ["gps", "network"] { d.run(d.system("location"), PLACE_ASK, [d.words(way), 5000, jf(5.0), ear]) }
+    h.map_found(mut w, k)
+}
+
+priv fn map_lose(d: Droid, mut m: DroidMap) needs { Vm, std.Unsafe } {
+    if m.ear == 0 { return }
+    d.run(d.system("location"), PLACE_END, [m.ear])
+    d.let_go(m.ear)
+    m.ear = 0
+}
+
+/// The person has answered.
+pub fn DroidHost.map_answered<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    let yes = h.d.may(MAY_FINE) || h.d.may(MAY_COARSE)
+    for k in 0..h.frame.maps.len() {
+        if !h.frame.maps[k].asks { continue }
+        h.frame.maps[k].asks = false
+        if !h.frame.maps[k].person { continue }
+        if yes { h.map_seek(mut w, k, false) } else { view_says(mut w, h.frame.maps[k].slot, "failed place denied") }
+    }
+}
+
+/// Reads the newest place that Android knows. What the listener is given differs from one Android to the next, this does not.
+pub fn DroidHost.map_found<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let best: u64 = 0
+    let time: u64 = 0
+    for way in ["gps", "network"] {
+        let at = d.obj(d.system("location"), PLACE_LAST, [d.words(way)])
+        let when = frame_long(d, at, PLACE_TIME)
+        if at != 0 && when > time {
+            best = at
+            time = when
+        }
+    }
+    if best == 0 { return }
+    let spot = MapSpot { lat: frame_real(d, best, PLACE, c"getLatitude"), lon: frame_real(d, best, PLACE, c"getLongitude") }
+    if h.frame.maps[k].found && spot == h.frame.maps[k].spot { return }
+    h.frame.maps[k].spot = spot
+    h.frame.maps[k].found = true
+    view_says(mut w, h.frame.maps[k].slot, "person ${spot.lat} ${spot.lon}")
+    if h.frame.maps[k].finds { h.map_to_person(k) } else { h.map_draw(k) }
+}

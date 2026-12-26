@@ -13,7 +13,7 @@ RN=0.89.1
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | head -1)
 apps="bone react-native flutter kotlin"
 part() { case $1 in
-  bone) echo app.tuandev.bonerain/android.app.NativeActivity;;
+  bone) echo app.tuandev.bonerain/bone.Main;;
   react-native) echo com.rnsame/.MainActivity;;
   flutter) echo app.tuandev.flsame/.MainActivity;;
   kotlin) echo app.tuandev.ktrain/.Rain;;

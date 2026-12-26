@@ -1,0 +1,438 @@
+/// Video, maps and web pages inside the app: what an app writes, the same for both phones.
+///
+/// Each of the three is a view with a size from its style, and tells the app what happens in it. The commands name the view by its path,
+/// as `Cmds.focus` does.
+namespace bone
+
+/// Between the parts of one entry, and between entries, in the texts that travel to the phone's side.
+pub const FRAME_PART: u8 = 31
+pub const FRAME_NEXT: u8 = 30
+
+// Video.
+
+/// How a film plays. `playing` says what the app wants: when it changes, the film follows. With the phone's own controls the person may
+/// decide otherwise, and then the app hears `.Playing` or `.Paused`.
+@derive(Copy, Eq)
+pub struct VideoLook {
+    pub playing: bool = true
+    /// Begins again at its end, without `.Ended`.
+    pub loops: bool = false
+    /// Without sound. Then the music of other apps goes on.
+    pub quiet: bool = false
+    /// Only the picture, without the phone's controls.
+    pub bare: bool = false
+    /// Where it starts, in seconds.
+    pub from: f32 = 0.0
+    /// `.Contain` shows all of it, `.Cover` fills the view and cuts off the rest, `.Stretch` distorts it.
+    pub fit: Fit = .Contain
+}
+
+pub enum VideoNews {
+    /// It can play. `seconds` is how long it is, 0 for a live stream.
+    Ready { seconds: f32 }
+    Playing
+    Paused
+    Ended
+    /// Why, in the phone's words. "video missing" when the app's Info.plist does not say `BoneVideo`.
+    Failed { why: str }
+    /// Twice a second while it plays, and after `Cmds.video_seek`: the place in seconds.
+    At { seconds: f32 }
+    /// It fills the whole screen, or does no longer.
+    Full { on: bool }
+}
+
+/// A film from the internet (`https://...`), from the app's assets (`asset:film.mp4`) or from a file (`file:/...`). MP4 with H.264 plays on
+/// every phone, HLS (`.m3u8`) too. Needs `BoneVideo` in the app's Info.plist.
+pub fn View.video<Msg>(mut v: View<Msg>, key: str, link: str, look: VideoLook, s: Style, send: |move VideoNews| -> Msg) {
+    let id = v.id(key)
+    let i = frame_leaf(mut v, key, V_VIDEO, s)
+    v.set_str(i, K_LINK, link)
+    v.set_bool(i, K_PLAYING, look.playing)
+    v.set_bool(i, K_LOOPS, look.loops)
+    v.set_bool(i, K_QUIET, look.quiet)
+    v.set_bool(i, K_BARE, look.bare)
+    v.set_num(i, K_LEAST, look.from)
+    v.set_name(i, K_RESIZE_MODE, match look.fit {
+        .Cover => S_COVER
+        .Stretch => S_STRETCH
+        _ => S_CONTAIN
+    })
+    if v.probing(id, P_TEXT) { if video_news(v.probe.text) is .Some(news) { v.reply = .Some(send(move news)) } }
+}
+
+/// Goes to a place in the film, in seconds.
+pub fn Cmds.video_seek<Msg>(mut c: Cmds<Msg>, path: str, seconds: f32) {
+    let which = frame_which(path)
+    c.call("video", "seek", "[$which,${std.num.max(seconds, 0.0)}]")
+}
+
+/// Shows the film on the whole screen, or puts it back. The person can close it too, so listen for `.Full`.
+pub fn Cmds.video_full<Msg>(mut c: Cmds<Msg>, path: str, on: bool) {
+    let which = frame_which(path)
+    c.call("video", "full", "[$which,$on]")
+}
+
+/// The word that a phone sent about a film.
+priv fn video_news(text: str) -> Option<VideoNews> {
+    let (word, rest) = frame_word(text)
+    let n = list_numbers(rest)
+    let first: f32 = if n.is_empty() { 0.0 } else { n[0].to_f32() }
+    match word {
+        "ready" => .Some(.Ready { seconds: first })
+        "playing" => .Some(.Playing)
+        "paused" => .Some(.Paused)
+        "ended" => .Some(.Ended)
+        "failed" => .Some(.Failed { why: rest.clone() })
+        "at" => .Some(.At { seconds: first })
+        "full" => .Some(.Full { on: first > 0.0 })
+        _ => .None
+    }
+}
+
+// Web pages.
+
+/// What a web page may do.
+pub struct WebLook {
+    /// The page itself, as HTML. Then the address is not used.
+    pub html: str = ""
+    /// Where links and pictures in `html` begin: `https://...`, or `asset:` for the app's own files.
+    pub base: str = ""
+    /// Lets the page open addresses that are neither http, https nor the app's own files.
+    pub other: bool = false
+}
+
+pub enum WebNews {
+    /// A new page begins to load.
+    Loading { address: str }
+    /// The page has another address now, also when a script changed it. `back` and `forward`: whether there is a page to go to.
+    Address { address: str, back: bool, forward: bool }
+    Title { title: str }
+    Done
+    /// "web missing" when the app's Info.plist does not say `BoneWeb`, or this phone has no web view.
+    Failed { why: str }
+    /// A link that is not opened here, such as `mailto:` or `tel:`. `Cmds.open_url` gives it to the phone.
+    Refused { address: str }
+    /// The page called `bone.say(text)`.
+    Says { text: str }
+    /// What the script of `Cmds.web_run` with this name gave, as JSON: `"text"`, `12`, `null`. It is `null` also when the script failed.
+    Answer { name: str, json: str }
+}
+
+/// A web page inside the app: `https://...`, or `asset:page.html` from the app's assets, or HTML from `WebLook`. It loads again when the address
+/// changes here, not when the person follows a link. Needs `BoneWeb` in the app's Info.plist.
+///
+/// The page talks to the app with `bone.say("text")`. In a page of your own wait for it, because it may come a moment after the first scripts:
+/// `if (window.bone) start(); else document.addEventListener("bone", start)`. Any page that is shown can do so: do not trust what it says.
+pub fn View.web<Msg>(mut v: View<Msg>, key: str, address: str, look: WebLook, s: Style, send: |move WebNews| -> Msg) {
+    let id = v.id(key)
+    let i = frame_leaf(mut v, key, V_WEB, s)
+    v.set_str(i, K_LINK, address)
+    v.set_str(i, K_SOURCE, look.html)
+    v.set_str(i, K_URI, look.base)
+    v.set_bool(i, K_MODE_MORE, look.other)
+    if v.probing(id, P_TEXT) { if web_news(v.probe.text) is .Some(news) { v.reply = .Some(send(move news)) } }
+}
+
+pub fn Cmds.web_back<Msg>(mut c: Cmds<Msg>, path: str) { c.call("web", "back", "[${frame_which(path)}]") }
+
+pub fn Cmds.web_forward<Msg>(mut c: Cmds<Msg>, path: str) { c.call("web", "forward", "[${frame_which(path)}]") }
+
+pub fn Cmds.web_reload<Msg>(mut c: Cmds<Msg>, path: str) { c.call("web", "reload", "[${frame_which(path)}]") }
+
+pub fn Cmds.web_stop<Msg>(mut c: Cmds<Msg>, path: str) { c.call("web", "stop", "[${frame_which(path)}]") }
+
+/// Runs JavaScript in the page. What its last line gives comes back as `.Answer` with this `name`. Put texts of the app into a script with
+/// `quoted`, which adds the quotes and keeps them from ending the text early.
+pub fn Cmds.web_run<Msg>(mut c: Cmds<Msg>, path: str, name: str, script: str) {
+    let which = frame_which(path)
+    let n = quoted(name)
+    let s = quoted(script)
+    c.call("web", "run", "[$which,$n,$s]")
+}
+
+priv fn web_news(text: str) -> Option<WebNews> {
+    let (word, rest) = frame_word(text)
+    let parts = frame_parts(rest, FRAME_PART)
+    let first = parts[0].clone()
+    match word {
+        "loading" => .Some(.Loading { address: rest.clone() })
+        "address" => .Some(.Address { address: first, back: frame_part(parts, 1) == "1", forward: frame_part(parts, 2) == "1" })
+        "title" => .Some(.Title { title: rest.clone() })
+        "done" => .Some(.Done)
+        "failed" => .Some(.Failed { why: rest.clone() })
+        "refused" => .Some(.Refused { address: rest.clone() })
+        "says" => .Some(.Says { text: rest.clone() })
+        "answer" => .Some(.Answer { name: first, json: frame_part(parts, 1) })
+        _ => .None
+    }
+}
+
+// Maps.
+
+/// A place on earth: how far north and how far east, in degrees.
+@derive(Copy, Eq)
+pub struct MapSpot { pub lat: f64, pub lon: f64 }
+
+/// A pin. Its `title` shows above it when it is tapped.
+pub struct MapPin {
+    pub id: str
+    pub lat: f64
+    pub lon: f64
+    pub title: str = ""
+    pub color: Color = Color { argb: 0xFFE5_3935 }
+}
+
+/// A line from place to place, such as a way that was walked.
+pub struct MapLine {
+    pub points: Vec<MapSpot>
+    pub color: Color = Color { argb: 0xFF1E_88E5 }
+    pub width: f32 = 4.0
+}
+
+/// What a map shows. The middle and the zoom are what the app wants: the map goes there when they change, and the person may move it away.
+pub struct MapLook {
+    pub lat: f64 = 0.0
+    pub lon: f64 = 0.0
+    /// 0 is the whole earth, 10 a city, 16 a few streets. Each step is twice as near.
+    pub zoom: f32 = 12.0
+    pub pins: Vec<MapPin> = []
+    pub lines: Vec<MapLine> = []
+    /// Shows where the person is, and asks for the permission. Needs `BoneLocation` in the app's Info.plist too.
+    pub person: bool = false
+    /// Only a picture: it cannot be moved. Taps still count.
+    pub fixed: bool = false
+    /// Android only: where the pictures of the map come from, such as `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, which it is without one.
+    /// `{r}` becomes `@2x` on sharp screens. Read the rules of whoever runs that server: OpenStreetMap's own is not for apps with many people.
+    pub tiles: str = ""
+    /// Android only: whom to thank for them. It always shows, because every such server asks for it.
+    pub credit: str = ""
+    /// Android only: the nearest zoom that the server has.
+    pub nearest: f32 = 19.0
+}
+
+pub enum MapNews {
+    Pin { id: str }
+    /// The map was tapped, but no pin.
+    Tap { lat: f64, lon: f64 }
+    /// It stands still again, somewhere else than before.
+    Moved { lat: f64, lon: f64, zoom: f32 }
+    /// The person's own place.
+    Person { lat: f64, lon: f64 }
+    /// "place denied" when the person does not want to be found, "map missing" when the app's Info.plist does not say `BoneMaps`.
+    Failed { why: str }
+}
+
+/// A map: Apple's own on the iPhone, one of tiles on Android, so that neither needs a key. Needs `BoneMaps` in the app's Info.plist.
+pub fn View.map<Msg>(mut v: View<Msg>, key: str, look: MapLook, s: Style, send: |move MapNews| -> Msg) {
+    let id = v.id(key)
+    let i = frame_leaf(mut v, key, V_MAP, s)
+    v.set_str(i, K_VALUE, "${look.lat} ${look.lon} ${look.zoom}")
+    let pins = std.bytes.Bytes.new()
+    for p in look.pins {
+        if pins.len() > 0 { pins.push_byte(FRAME_NEXT) }
+        pins.push_str(p.id)
+        pins.push_byte(FRAME_PART)
+        pins.push_str("${p.lat} ${p.lon} ${p.color.argb}")
+        pins.push_byte(FRAME_PART)
+        pins.push_str(p.title)
+    }
+    v.set_str(i, K_PINS, pins.into_str_lossy())
+    let ways = std.bytes.Bytes.new()
+    for l in look.lines {
+        if l.points.len() < 2 { continue }
+        if ways.len() > 0 { ways.push_byte(FRAME_NEXT) }
+        ways.push_str("${l.color.argb} ${l.width}")
+        for p in l.points { ways.push_str(" ${p.lat} ${p.lon}") }
+    }
+    v.set_str(i, K_D, ways.into_str_lossy())
+    v.set_bool(i, K_SELECTED, look.person)
+    v.set_bool(i, K_SCROLL_ENABLED, !look.fixed)
+    if v.env.platform is .Android {
+        v.set_str(i, K_URI, look.tiles)
+        v.set_str(i, K_TITLE, look.credit)
+        v.set_num(i, K_MOST, look.nearest)
+    }
+    if v.probing(id, P_TEXT) { if map_news(v.probe.text) is .Some(news) { v.reply = .Some(send(move news)) } }
+}
+
+/// Moves the map, also back to where the app wanted it before.
+pub fn Cmds.map_go<Msg>(mut c: Cmds<Msg>, path: str, lat: f64, lon: f64, zoom: f32) {
+    let which = frame_which(path)
+    c.call("map", "go", "[$which,$lat,$lon,$zoom]")
+}
+
+/// Moves the map to the person, as soon as the phone knows where that is. The map must have `person: true`.
+pub fn Cmds.map_find_me<Msg>(mut c: Cmds<Msg>, path: str) { c.call("map", "me", "[${frame_which(path)}]") }
+
+priv fn map_news(text: str) -> Option<MapNews> {
+    let (word, rest) = frame_word(text)
+    if word == "pin" { return .Some(.Pin { id: rest.clone() }) }
+    if word == "failed" { return .Some(.Failed { why: rest.clone() }) }
+    let n = list_numbers(rest)
+    if n.len() < 2 { return .None }
+    let zoom: f32 = if n.len() > 2 { n[2].to_f32() } else { 0.0 }
+    match word {
+        "tap" => .Some(.Tap { lat: n[0], lon: n[1] })
+        "moved" => .Some(.Moved { lat: n[0], lon: n[1], zoom })
+        "person" => .Some(.Person { lat: n[0], lon: n[1] })
+        _ => .None
+    }
+}
+
+// What both phones need for these.
+
+priv fn frame_leaf<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
+    let overflow: Overflow = .Hidden
+    let i = v.leaf(key, view, Style { overflow, ..s })
+    v.tree.nodes[i.to_u64()].flags |= F_TELLS
+    i
+}
+
+/// The name of a view in the arguments of a call: its id as two numbers, because a list's numbers are exact only so far.
+priv fn frame_which(path: str) -> str {
+    let id = Id.of(path)
+    "${id.bits >> 32},${id.bits & 0xFFFF_FFFF}"
+}
+
+/// The slot of the view that a call means, or `NONE`, and the numbers after its name.
+pub fn Tree.frame_named(t: Tree, args: str) -> (u32, Vec<f64>) {
+    let end: u64 = 0
+    while end < args.len() && args.byte(end) != '"' { end += 1 }
+    let n = list_numbers(args[0..end])
+    let rest: Vec<f64> = []
+    if n.len() < 2 { return (NONE, rest) }
+    let node = t.find(Id { bits: n[0].to_u64() << 32 | n[1].to_u64() })
+    for i in 2..n.len() { rest.push(n[i]) }
+    (if node == NONE { NONE } else { t.nodes[node.to_u64()].slot }, rest)
+}
+
+/// The first word, and the rest.
+pub fn frame_word(text: str) -> (str, str) {
+    let i: u64 = 0
+    while i < text.len() && text.byte(i) != ' ' { i += 1 }
+    (text[0..i].clone(), if i < text.len() { text[i + 1..text.len()].clone() } else { "" })
+}
+
+/// Cuts a text at a sign. There is always at least one part.
+pub fn frame_parts(text: str, sign: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) == sign {
+            out.push(text[from..i].clone())
+            from = i + 1
+        }
+    }
+    out.push(text[from..text.len()].clone())
+    out
+}
+
+pub fn frame_part(parts: Vec<str>, i: u64) -> str { if i < parts.len() { parts[i].clone() } else { "" } }
+
+/// Puts something else in the place of a word.
+pub fn frame_swap(text: str, word: str, by: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < text.len() {
+        if frame_is_at(text, i, word) {
+            out.push_str(by)
+            i += word.len()
+        } else {
+            out.push_byte(text.byte(i))
+            i += 1
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn frame_is_at(text: str, at: u64, word: str) -> bool {
+    if word.len() == 0 || at + word.len() > text.len() { return false }
+    for i in 0..word.len() { if text.byte(at + i) != word.byte(i) { return false } }
+    true
+}
+
+/// The pins of a map again.
+pub fn frame_pins(text: str) -> Vec<MapPin> {
+    let out: Vec<MapPin> = []
+    if text.len() == 0 { return out }
+    for one in frame_parts(text, FRAME_NEXT) {
+        let p = frame_parts(one, FRAME_PART)
+        let n = list_numbers(frame_part(p, 1))
+        if n.len() == 3 { out.push(MapPin { id: p[0].clone(), lat: n[0], lon: n[1], title: frame_part(p, 2), color: Color { argb: n[2].to_u32() } }) }
+    }
+    out
+}
+
+pub fn frame_lines(text: str) -> Vec<MapLine> {
+    let out: Vec<MapLine> = []
+    if text.len() == 0 { return out }
+    for one in frame_parts(text, FRAME_NEXT) {
+        let n = list_numbers(one)
+        if n.len() < 6 { continue }
+        let points: Vec<MapSpot> = []
+        let i: u64 = 2
+        while i + 1 < n.len() {
+            points.push(MapSpot { lat: n[i], lon: n[i + 1] })
+            i += 2
+        }
+        out.push(MapLine { points: move points, color: Color { argb: n[0].to_u32() }, width: n[1].to_f32() })
+    }
+    out
+}
+
+/// A view of a map: its middle and how near it is.
+@derive(Copy, Eq)
+pub struct MapEye { pub lat: f64 = 0.0, pub lon: f64 = 0.0, pub zoom: f64 = 0.0 }
+
+pub fn frame_eye(n: Vec<f64>) -> MapEye {
+    if n.len() < 3 { return MapEye {} }
+    MapEye { lat: std.f64.clamp(n[0], -MAP_POLE, MAP_POLE), lon: map_lon(map_x(n[1])), zoom: std.f64.clamp(n[2], 0.0, 22.0) }
+}
+
+/// Whether two views of a map look the same: closer than two points on the screen.
+pub fn MapEye.near(a: MapEye, b: MapEye) -> bool {
+    let point = 720.0 / (256.0 * std.f64.exp2(a.zoom))
+    (a.lat - b.lat).abs() < point && (a.lon - b.lon).abs() < point && (a.zoom - b.zoom).abs() < 0.02
+}
+
+/// The usual map of the web is a square that ends here in the north and the south.
+pub const MAP_POLE: f64 = 85.05112878
+
+/// How far east and south a place is on that square, from 0 to 1.
+pub fn map_x(lon: f64) -> f64 { lon / 360.0 + 0.5 }
+
+pub fn map_y(lat: f64) -> f64 {
+    let a = std.f64.clamp(lat, -MAP_POLE, MAP_POLE) * std.f64.PI / 180.0
+    0.5 - (a.tan() + 1.0 / a.cos()).ln() / std.f64.TAU
+}
+
+/// And back. The east goes on in the west.
+pub fn map_lon(x: f64) -> f64 { (x - x.floor()) * 360.0 - 180.0 }
+
+pub fn map_lat(y: f64) -> f64 { ((0.5 - y) * std.f64.TAU).sinh().atan() * 180.0 / std.f64.PI }
+
+/// Whether a page may open an address. `inside` is for a part of a page, `home` is where the app's own files are.
+pub fn frame_opens(address: str, inside: bool, other: bool, home: str) -> bool {
+    let a = frame_low(address)
+    if a.starts_with("http://") || a.starts_with("https://") || a.starts_with("about:") { return true }
+    // Parts of a page may be made by its own scripts.
+    if inside && (a.starts_with("data:") || a.starts_with("blob:")) { return true }
+    if a.starts_with("file:") { return home.len() > 0 && address.starts_with(home) }
+    // A script instead of an address could come from anywhere, so nobody opens it.
+    other && !a.starts_with("javascript:")
+}
+
+/// The beginning of an address in small letters: as far as it says what kind it is.
+priv fn frame_low(address: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..std.num.min(address.len(), 16) {
+        let c = address.byte(i)
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    out.into_str_lossy()
+}
+
+/// Gives a page the function `bone.say`. `call` is how it reaches this phone, with the text in `t`.
+pub fn frame_bridge(call: str) -> str {
+    "if(!window.bone){window.bone={say:function(t){t=String(t);$call}};document.dispatchEvent(new Event('bone'))}"
+}

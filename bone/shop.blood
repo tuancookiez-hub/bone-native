@@ -1,0 +1,438 @@
+/// Purchases, and notifications from a server: what an app writes, the same for both phones.
+///
+/// The shop needs `BoneShop` in the app's Info.plist, and the products must exist at App Store Connect and in the Play Console. An app opens it once,
+/// when it starts, with all that it sells:
+///
+///     cmds.shop_open([Ware { id: "pro" }, Ware { id: "coins", kind: .Consumable }, Ware { id: "plus", kind: .Subscription }])
+///
+/// All answers come to `View.on_news`, and `read_shop` reads them. What somebody has paid for is `Bought`: give it to the person, keep that,
+/// and only then call `cmds.delivered(purchase.id)`. Until then the phone tells of it again at each start, so nothing is lost when the app ends in
+/// between. Google gives the money back after three days without `delivered`.
+///
+/// Notifications from a server need `BonePush`. `cmds.push_on()` asks the person, `read_push` reads what comes of it: first the address
+/// of this phone, which the app sends to its server.
+namespace bone
+
+/// `Once` is bought one time and stays, `Consumable` is used up and can be bought again, `Subscription` is paid for again and again.
+@derive(Copy, Eq)
+pub enum WareKind { Once, Consumable, Subscription }
+
+/// Something that the app sells: the id that it has in both shops.
+pub struct Ware {
+    pub id: str
+    pub kind: WareKind = .Once
+}
+
+/// A product as the shop describes it, in the person's language and money.
+pub struct Product {
+    pub id: str
+    pub kind: WareKind = .Once
+    pub title: str = ""
+    pub text: str = ""
+    /// Ready to show, such as "4,99 €". Never write a price into the app yourself.
+    pub price: str = ""
+    /// The same as a number, and the money's three letters, such as "EUR".
+    pub amount: f64 = 0.0
+    pub currency: str = ""
+    /// How long a subscription runs until it is paid again: "P1W" is a week, "P1M" a month, "P1Y" a year. "" for the others.
+    pub period: str = ""
+    /// How long a new customer pays nothing, in the same form, or "".
+    pub trial: str = ""
+    /// What a new customer pays at first, when that is less but not nothing, or "".
+    pub first_price: str = ""
+    /// Other ways to buy the same, on Android only: the base plans and offers of the Play Console. See `Cmds.buy_offer`.
+    pub offers: Vec<Offer> = []
+}
+
+pub struct Offer {
+    pub id: str
+    pub price: str = ""
+    pub amount: f64 = 0.0
+    pub currency: str = ""
+    pub period: str = ""
+    pub trial: str = ""
+    pub first_price: str = ""
+}
+
+/// `id` names this one purchase: for `Cmds.delivered`, and for the app's server, which can ask Google about it. (Apple's shop is asked with
+/// `Cmds.shop_receipt`, or with this id.)
+pub struct Purchase {
+    pub id: str
+    pub product: str
+    pub count: i64 = 1
+}
+
+pub enum ShopNews {
+    /// What `Cmds.shop_open` found.
+    Products(Vec<Product>)
+    /// These ids are unknown to the shop: not yet there, not for this country, or misspelled.
+    Unknown(Vec<str>)
+    /// Paid. Give it to the person, then call `Cmds.delivered`.
+    Bought(Purchase)
+    /// `Cmds.delivered` has reached the shop. The text is the purchase's id.
+    Delivered(str)
+    /// All that is owned now: what stays, and the subscriptions that run. It comes after `shop_open`, `shop_restore` and `shop_owned`.
+    Owned(Vec<Purchase>)
+    /// Not paid yet: a parent must agree, or the person pays in a store. `Bought` comes later, perhaps in some days. The text is the product's id.
+    Pending(str)
+    /// The person has changed their mind. The text is the product's id, or "".
+    Cancelled(str)
+    /// It could not be bought: the product's id, or "", and why, in words for you and not for the person.
+    Refused(str, str)
+    /// Apple's proof of all purchases, for the app's server. "" on Android.
+    Receipt(str)
+    /// This phone has no shop, or the app's Info.plist does not say `BoneShop`.
+    Missing
+    /// The shop did not answer. Without internet, for example. The text says why.
+    Failed(str)
+}
+
+/// Opens the shop with all that the app sells. Call it once, when the app starts. It answers with `Products`, `Owned`, and with a `Bought` for everything that
+/// was paid and not delivered.
+pub fn Cmds.shop_open<Msg>(mut c: Cmds<Msg>, wares: Vec<Ware>) {
+    let list = ""
+    for w in wares {
+        if list.len() > 0 { list.push(",") }
+        list.push("\"${shop_kind_word(w.kind)}\",${quoted(w.id)}")
+    }
+    c.call("shop", "open", "[$list]")
+}
+
+/// Opens the phone's own page to buy this. Answers with `Bought`, `Pending`, `Cancelled` or `Refused`.
+pub fn Cmds.buy<Msg>(mut c: Cmds<Msg>, product: str) {
+    let id = quoted(product)
+    c.call("shop", "buy", "[$id,\"\"]")
+}
+
+/// The same with one of the product's `offers`. The iPhone does not know these and takes the usual price.
+pub fn Cmds.buy_offer<Msg>(mut c: Cmds<Msg>, product: str, offer: str) {
+    let id = quoted(product)
+    let o = quoted(offer)
+    c.call("shop", "buy", "[$id,$o]")
+}
+
+/// Changes from one subscription to another. `old` is the `id` of the purchase that `Owned` told. Google ends that one and counts what was left of it.
+/// On the iPhone Apple does the same by itself for subscriptions of one group, so there it is like `buy`.
+pub fn Cmds.buy_instead<Msg>(mut c: Cmds<Msg>, product: str, old: str) {
+    let id = quoted(product)
+    let o = quoted(old)
+    c.call("shop", "buy", "[$id,\"\",$o]")
+}
+
+/// The person has what they paid for, and the app has written that down. Until this is called, the purchase is told again at each start.
+pub fn Cmds.delivered<Msg>(mut c: Cmds<Msg>, purchase: str) {
+    let id = quoted(purchase)
+    c.call("shop", "done", "[$id]")
+}
+
+/// Brings back what was bought on another phone. Apple wants a button for this in every app that sells something that stays. The iPhone may ask for
+/// the person's password, so do not call it without that button. Answers with `Owned`.
+pub fn Cmds.shop_restore<Msg>(mut c: Cmds<Msg>) { c.call("shop", "restore", "[]") }
+
+/// Asks for `Owned` again, without a password. Good after a while in the background, because a subscription may have ended.
+pub fn Cmds.shop_owned<Msg>(mut c: Cmds<Msg>) { c.call("shop", "owned", "[]") }
+
+/// Opens the page of the phone where the person ends or changes subscriptions.
+pub fn Cmds.shop_manage<Msg>(mut c: Cmds<Msg>) { c.call("shop", "manage", "[]") }
+
+/// Asks for `Receipt`.
+pub fn Cmds.shop_receipt<Msg>(mut c: Cmds<Msg>) { c.call("shop", "receipt", "[]") }
+
+/// What the shop says in a text of `View.on_news`, or nothing when the text is about something else.
+pub fn read_shop(news: str) -> Option<ShopNews> {
+    if !news.starts_with("shop ") { return .None }
+    let (what, rest) = shop_cut(news[5..news.len()])
+    let t = if rest.starts_with("[") { list_words(rest) } else { [] }
+    match what {
+        "products" => .Some(.Products(shop_products_of(t)))
+        "unknown" => .Some(.Unknown(t))
+        "bought" => {
+            let list = shop_purchases_of(t)
+            if list.len() == 1 { .Some(.Bought(list[0].clone())) } else { .None }
+        }
+        "delivered" => .Some(.Delivered(rest))
+        "owned" => .Some(.Owned(shop_purchases_of(t)))
+        "pending" => .Some(.Pending(rest))
+        "cancelled" => .Some(.Cancelled(rest))
+        "refused" => if t.len() == 2 { .Some(.Refused(t[0].clone(), t[1].clone())) } else { .None }
+        "receipt" => .Some(.Receipt(rest))
+        "missing" => .Some(.Missing)
+        "failed" => .Some(.Failed(rest))
+        _ => .None
+    }
+}
+
+/// A message from the app's server. `data` is what the server sent along for the app: names and texts.
+pub struct Push {
+    pub title: str = ""
+    pub text: str = ""
+    pub data: Vec<(str, str)> = []
+}
+
+/// One value of the data, or "".
+pub fn Push.get(p: Push, name: str) -> str {
+    for d in p.data { if d.0 == name { return d.1.clone() } }
+    ""
+}
+
+pub enum PushNews {
+    /// Where the server reaches this phone. It may change: send it to the server each time it comes. The iPhone's is for Apple's service (APNs),
+    /// Android's for Google's (Firebase, a `fid`), so the server must also know which phone it is.
+    Address(str)
+    /// A message came while the app is open. With a title or a text it also shows as a notification; one with nothing but data is only told here.
+    Message(Push)
+    /// The person tapped on one, perhaps that is why the app has started.
+    Opened(Push)
+    /// The person does not want any. The phone does not ask twice, only its settings can change that.
+    Denied
+    /// This phone cannot, or the app's Info.plist does not say `BonePush`.
+    Missing
+    /// No address, and why. Without internet, for example, or when google-services.json was missing in the app's folder.
+    Failed(str)
+}
+
+/// Asks the person once whether the app may show notifications, and for the phone's address. Call it at each start after the person has agreed, because the
+/// address may be another one.
+pub fn Cmds.push_on<Msg>(mut c: Cmds<Msg>) { c.call("push", "on", "[]") }
+
+/// No messages from the server any more, until `push_on`.
+pub fn Cmds.push_off<Msg>(mut c: Cmds<Msg>) { c.call("push", "off", "[]") }
+
+/// The red number at the app's icon, 0 for none. It needs the permission of `push_on`. Android counts by itself, there it does nothing.
+pub fn Cmds.badge<Msg>(mut c: Cmds<Msg>, count: u32) { c.call("push", "badge", "[$count]") }
+
+/// What came of notifications from a server in a text of `View.on_news`, or nothing when the text is about something else.
+pub fn read_push(news: str) -> Option<PushNews> {
+    if !news.starts_with("push ") { return .None }
+    let (what, rest) = shop_cut(news[5..news.len()])
+    match what {
+        "address" => .Some(.Address(rest))
+        "message" => .Some(.Message(push_of(list_words(rest))))
+        "opened" => .Some(.Opened(push_of(list_words(rest))))
+        "denied" => .Some(.Denied)
+        "missing" => .Some(.Missing)
+        "failed" => .Some(.Failed(rest))
+        _ => .None
+    }
+}
+
+// How both phones write these news.
+
+/// The first word, and what follows it.
+priv fn shop_cut(s: str) -> (str, str) {
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) != ' ' { i += 1 }
+    (s[0..i].clone(), if i < s.len() { s[i + 1..s.len()].clone() } else { "" })
+}
+
+pub fn shop_kind_word(kind: WareKind) -> str {
+    match kind {
+        .Once => "once"
+        .Consumable => "used"
+        .Subscription => "sub"
+    }
+}
+
+pub fn shop_kind_of(word: str) -> WareKind { if word == "used" { .Consumable } else if word == "sub" { .Subscription } else { .Once } }
+
+/// What `Cmds.shop_open` wrote.
+pub fn shop_wares(args: str) -> Vec<Ware> {
+    let t = list_words(args)
+    let out: Vec<Ware> = []
+    for i in 0..t.len() / 2 { out.push(Ware { id: t[i * 2 + 1].clone(), kind: shop_kind_of(t[i * 2]) }) }
+    out
+}
+
+pub fn shop_kind_in(wares: Vec<Ware>, id: str) -> WareKind {
+    for w in wares { if w.id == id { return w.kind } }
+    .Once
+}
+
+/// Texts as a list that `list_words` reads.
+pub fn shop_list(texts: Vec<str>) -> str {
+    let out = "["
+    for i in 0..texts.len() {
+        if i > 0 { out.push(",") }
+        out.push(quoted(texts[i]))
+    }
+    out.push("]")
+    out
+}
+
+/// A product takes nine texts, and each of its offers nine more, with the kind "offer".
+pub fn shop_put_product(mut out: Vec<str>, p: Product) {
+    for t in [shop_kind_word(p.kind), p.id.clone(), p.title.clone(), p.text.clone(), p.price.clone(), "${p.amount} ${p.currency}", p.period.clone(), p.trial.clone(), p.first_price.clone()] {
+        out.push(t.clone())
+    }
+    for o in p.offers {
+        for t in ["offer", o.id.clone(), "", "", o.price.clone(), "${o.amount} ${o.currency}", o.period.clone(), o.trial.clone(), o.first_price.clone()] { out.push(t.clone()) }
+    }
+}
+
+priv fn shop_products_of(t: Vec<str>) -> Vec<Product> {
+    let out: Vec<Product> = []
+    for i in 0..t.len() / 9 {
+        let at = i * 9
+        let (number, currency) = shop_cut(t[at + 5])
+        let n = list_numbers(number)
+        let amount = if n.len() == 1 { n[0] } else { 0.0 }
+        if t[at] == "offer" {
+            if out.is_empty() { continue }
+            let last = out.len() - 1
+            out[last].offers.push(Offer { id: t[at + 1].clone(), price: t[at + 4].clone(), amount, currency, period: t[at + 6].clone(), trial: t[at + 7].clone(), first_price: t[at + 8].clone() })
+        } else {
+            out.push(Product {
+                id: t[at + 1].clone(), kind: shop_kind_of(t[at]), title: t[at + 2].clone(), text: t[at + 3].clone(), price: t[at + 4].clone(), amount, currency
+                period: t[at + 6].clone(), trial: t[at + 7].clone(), first_price: t[at + 8].clone()
+            })
+        }
+    }
+    out
+}
+
+pub fn shop_put_purchase(mut out: Vec<str>, id: str, product: str, count: i64) {
+    out.push(id.clone())
+    out.push(product.clone())
+    out.push("$count")
+}
+
+priv fn shop_purchases_of(t: Vec<str>) -> Vec<Purchase> {
+    let out: Vec<Purchase> = []
+    for i in 0..t.len() / 3 {
+        let n = list_numbers(t[i * 3 + 2])
+        out.push(Purchase { id: t[i * 3].clone(), product: t[i * 3 + 1].clone(), count: if n.len() == 1 { n[0].to_i64() } else { 1 } })
+    }
+    out
+}
+
+/// The title, the text, then a name and a text for each piece of data.
+priv fn push_of(t: Vec<str>) -> Push {
+    let p = Push {}
+    if t.len() < 2 { return p }
+    p.title = t[0].clone()
+    p.text = t[1].clone()
+    let i: u64 = 2
+    while i + 1 < t.len() {
+        p.data.push((t[i].clone(), t[i + 1].clone()))
+        i += 2
+    }
+    p
+}
+
+// Apple's receipt: which purchases the iPhone knows. It is a file signed by Apple, a tree of pieces in a very old form (ASN.1). Here it is only
+// read to know what to show. Whoever must be sure lets a server check it.
+
+/// One purchase of the receipt. The times are seconds since 1970, 0 for none.
+pub struct Slip { pub id: str = "", pub product: str = "", pub count: i64 = 1, pub ends: i64 = 0, pub revoked: bool = false }
+
+/// The kind of a piece, where its content begins, and where it ends. At nonsense it ends the list.
+priv fn slip_piece(b: Vec<u8>, at: u64, end: u64) -> (u32, u64, u64) {
+    if at + 2 > end { return (0, end, end) }
+    let kind = b[at].to_u32()
+    let first = b[at + 1].to_u64()
+    if first < 128 { return if at + 2 + first <= end { (kind, at + 2, at + 2 + first) } else { (0, end, end) } }
+    let many = first - 128
+    // Without a length it reaches to the end of what is around it.
+    if many == 0 { return (kind, at + 2, end) }
+    if many > 4 || at + 2 + many > end { return (0, end, end) }
+    let long: u64 = 0
+    for i in 0..many { long = long * 256 + b[at + 2 + i].to_u64() }
+    let from = at + 2 + many
+    if from + long <= end { (kind, from, from + long) } else { (0, end, end) }
+}
+
+priv fn slip_number(b: Vec<u8>, from: u64, end: u64) -> i64 {
+    let n: i64 = 0
+    let last = std.num.min(end, from + 7)
+    for i in from..last { n = n * 256 + b[i].to_i64() }
+    n
+}
+
+/// The text inside a content that is a piece itself.
+priv fn slip_text(b: Vec<u8>, from: u64, end: u64) -> str {
+    let (_, at, stop) = slip_piece(b, from, end)
+    let out = std.bytes.Bytes.new()
+    for i in at..stop { out.push_byte(b[i]) }
+    out.into_str_lossy()
+}
+
+/// The entries of a list: each has a number that tells what it is, a version, and the content.
+priv fn slip_entries(b: Vec<u8>, from: u64, end: u64) -> Vec<(i64, u64, u64)> {
+    let out: Vec<(i64, u64, u64)> = []
+    let (_, at, stop) = slip_piece(b, from, end)
+    while at < stop {
+        let (kind, inside, next) = slip_piece(b, at, stop)
+        if kind != 0x30 { break }
+        let (_, a, a_end) = slip_piece(b, inside, next)
+        let (_, _, v_end) = slip_piece(b, a_end, next)
+        let (what, c, c_end) = slip_piece(b, v_end, next)
+        if what == 4 { out.push((slip_number(b, a, a_end), c, c_end)) }
+        at = next
+    }
+    out
+}
+
+/// All purchases in the receipt. Empty when it cannot be read.
+pub fn slips(b: Vec<u8>) -> Vec<Slip> {
+    let out: Vec<Slip> = []
+    // The envelope: a kind and a box, in it a list whose third piece holds a kind and a box with the content.
+    let end = b.len()
+    let (_, a, a_end) = slip_piece(b, 0, end)
+    let (_, _, a2) = slip_piece(b, a, a_end)
+    let (_, c, c_end) = slip_piece(b, a2, a_end)
+    let (_, d, d_end) = slip_piece(b, c, c_end)
+    let (_, _, d2) = slip_piece(b, d, d_end)
+    let (_, _, d3) = slip_piece(b, d2, d_end)
+    let (_, e, e_end) = slip_piece(b, d3, d_end)
+    let (_, _, e2) = slip_piece(b, e, e_end)
+    let (_, f, f_end) = slip_piece(b, e2, e_end)
+    let (kind, g, g_end) = slip_piece(b, f, f_end)
+    // The content is one text of bytes, or a list with one in it.
+    if kind == 0x24 {
+        let (_, inner, inner_end) = slip_piece(b, g, g_end)
+        g = inner
+        g_end = inner_end
+    } else if kind != 4 {
+        return out
+    }
+    for entry in slip_entries(b, g, g_end) {
+        if entry.0 != 17 { continue }
+        let s = Slip {}
+        for x in slip_entries(b, entry.1, entry.2) {
+            if x.0 == 1701 {
+                let (_, from, to) = slip_piece(b, x.1, x.2)
+                s.count = slip_number(b, from, to)
+            }
+            if x.0 == 1702 { s.product = slip_text(b, x.1, x.2) }
+            if x.0 == 1703 { s.id = slip_text(b, x.1, x.2) }
+            if x.0 == 1708 { s.ends = slip_time(slip_text(b, x.1, x.2)) }
+            if x.0 == 1712 { s.revoked = slip_text(b, x.1, x.2).len() > 0 }
+        }
+        if s.product.len() > 0 { out.push(move s) }
+    }
+    out
+}
+
+/// Seconds since 1970 of "2026-12-26T10:15:00Z", or 0.
+pub fn slip_time(s: str) -> i64 {
+    if s.len() < 19 { return 0 }
+    let n = list_numbers("[${s[0..4]},${s[5..7]},${s[8..10]},${s[11..13]},${s[14..16]},${s[17..19]}]")
+    if n.len() != 6 { return 0 }
+    // Years that begin in March have their leap day at the end.
+    let month = n[1].to_i64()
+    let year = n[0].to_i64() - (if month <= 2 { 1i64 } else { 0i64 })
+    let days = year * 365 + year / 4 - year / 100 + year / 400 + ((month + 9) % 12 * 153 + 2) / 5 + n[2].to_i64() - 1 - 719468
+    days * 86400 + n[3].to_i64() * 3600 + n[4].to_i64() * 60 + n[5].to_i64()
+}
+
+/// What of it is owned at the time `now`: neither used up, nor over, nor given back. A subscription has one slip for each time it was paid.
+pub fn slips_owned(list: Vec<Slip>, wares: Vec<Ware>, now: i64) -> Vec<Slip> {
+    let out: Vec<Slip> = []
+    for s in list {
+        if s.revoked || s.ends > 0 && s.ends <= now || shop_kind_in(wares, s.product) == .Consumable { continue }
+        let known = false
+        for o in out { if o.product == s.product { known = true } }
+        if !known { out.push(s.clone()) }
+    }
+    out
+}

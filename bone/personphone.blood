@@ -1,0 +1,520 @@
+/// Where the phone is, face or fingerprint, and links that open the app: the iPhone's part.
+namespace bone
+
+/// What the host remembers for this part.
+pub struct PersonState {
+    /// Hears the news of the places. iOS does not hold it, so this does.
+    ear: u64 = 0
+    /// One who tells the place once, and one who follows.
+    near: u64 = 0
+    along: u64 = 0
+    /// Whether the app waits for a place, and whether an exact one.
+    wants_now: bool = false
+    now_exact: bool = true
+    wants_follow: bool = false
+    follow_exact: bool = true
+    follow_metres: f64 = 0.0
+    /// Whether it follows by now.
+    follows: bool = false
+    /// The questions to the person, of which the first is on the screen, and what iOS asks it with.
+    wishes: Vec<PersonWish> = []
+    context: u64 = 0
+    block: u64 = 0
+}
+
+/// Everything that only this part asks of the iPhone, and its own functions that the iPhone calls.
+pub extern service PersonKit {
+    // Places.
+    @objc("setDesiredAccuracy:") fn set_accuracy(o: Obj, metres: f64);
+    @objc("setDistanceFilter:") fn set_filter(o: Obj, metres: f64);
+    @objc("setPausesLocationUpdatesAutomatically:") fn set_pauses(o: Obj, on: bool);
+    /// 0 is not asked yet, 1 and 2 are no, 3 and 4 are yes.
+    @objc("authorizationStatus") fn allowed(o: Obj) -> i32;
+    @objc("requestWhenInUseAuthorization") fn ask_place(o: Obj);
+    @objc("locationServicesEnabled") fn places_on(class: Obj) -> bool;
+    @objc("requestLocation") fn place_once(o: Obj);
+    @objc("startUpdatingLocation") fn follow(o: Obj);
+    @objc("stopUpdatingLocation") fn stop_follow(o: Obj);
+    @objc("lastObject") fn last(o: Obj) -> u64;
+    /// Latitude and longitude.
+    @objc("coordinate") fn coordinate(o: Obj) -> Pair;
+    @objc("horizontalAccuracy") fn accuracy(o: Obj) -> f64;
+    @objc("verticalAccuracy") fn accuracy_up(o: Obj) -> f64;
+    @objc("altitude") fn altitude(o: Obj) -> f64;
+    @objc("speed") fn speed_of(o: Obj) -> f64;
+    @objc("course") fn course(o: Obj) -> f64;
+    @objc("timestamp") fn timestamp(o: Obj) -> Obj;
+    @objc("timeIntervalSince1970") fn since_1970(o: Obj) -> f64;
+    @objc("code") fn code(o: Obj) -> i64;
+    @objc("length") fn letters(o: Obj) -> u64;
+
+    // Face and finger. Way 1 is only those, way 2 also the phone's PIN.
+    @objc("canEvaluatePolicy:error:") fn can_unlock(o: Obj, way: i64, mut error: u64) -> bool;
+    @objc("evaluatePolicy:localizedReason:reply:") fn unlock(o: Obj, way: i64, reason: Obj, block: u64);
+    @objc("biometryType") fn kind(o: Obj) -> i64;
+
+    // The keychain, see `PersonChain`. They are methods of our own class `BonePerson`.
+    @objc("boneChain:query:into:") fn chain(class: Obj, f: u64, query: Obj, mut found: u64) -> i32;
+    @objc("boneLock:when:") fn chain_lock(class: Obj, f: u64, when: u64) -> u64;
+
+    // Links.
+    @objc("allObjects") fn all(o: Obj) -> Obj;
+    @objc("URLContexts") fn url_contexts(o: Obj) -> u64;
+    @objc("userActivities") fn activities(o: Obj) -> u64;
+    @objc("URL") fn url_in(o: Obj) -> u64;
+    @objc("webpageURL") fn page_url(o: Obj) -> u64;
+    @objc("absoluteString") fn whole_url(o: Obj) -> u64;
+
+    @c_symbol("bone_person_places") fn person_places() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_person_lost") fn person_lost() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_person_allowed") fn person_allowed() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_person_unlocked") fn person_unlocked() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_person_links") fn person_links() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_person_chain") fn person_chain() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> i32>;
+    @c_symbol("bone_person_lock") fn person_lock() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_person_goes_on") fn person_goes_on() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+}
+
+/// Functions of the keychain that are looked up by name: an app without secrets need not link them. Only a function that iOS calls may call by
+/// address, so this goes through two methods of our own class.
+priv extern service PersonChain {
+    @indirect fn call(f: u64, query: u64, found: u64) -> i32;
+    @indirect fn lock(f: u64, memory: u64, when: u64, flags: u64, error: u64) -> u64;
+}
+
+@c_fn("bone_person_chain")
+pub fn person_chain(this: u64, cmd: u64, f: u64, query: u64, found: u64) -> i32 { provide { std.Unsafe } { provide { PersonChain } { PersonChain.call(f, query, found) } } }
+
+/// Only with the person's face, finger or PIN: 1.
+@c_fn("bone_person_lock")
+pub fn person_lock(this: u64, cmd: u64, f: u64, when: u64) -> u64 { provide { std.Unsafe } { provide { PersonChain } { PersonChain.lock(f, 0, when, 1, 0) } } }
+
+/// New places, the latest last.
+@c_fn("bone_person_places")
+pub fn person_places(this: u64, cmd: u64, manager: u64, places: u64) {
+    provide { std.Unsafe } { provide { Kit, PersonKit } {
+        let place = PersonKit.last(Obj { raw: places })
+        if place != 0 { person_tell_place(Obj { raw: place }) }
+    } }
+}
+
+/// iOS does not know the place. It says for whom, because one who follows goes on trying.
+@c_fn("bone_person_lost")
+pub fn person_lost(this: u64, cmd: u64, manager: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit, PersonKit } {
+        let why = if error == 0 { 0 } else { PersonKit.code(Obj { raw: error }) }
+        tell_page("\u{1}person lost [$manager,$why]")
+    } }
+}
+
+/// The person has answered, or changed it in the settings. iOS also calls this once at the beginning.
+@c_fn("bone_person_allowed")
+pub fn person_allowed(this: u64, cmd: u64, manager: u64) { provide { std.Unsafe } { provide { Kit } { tell_page("\u{1}person allowed") } } }
+
+/// On a thread of its own.
+@c_fn("bone_person_unlocked")
+pub fn person_unlocked(block: u64, yes: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit, PersonKit } {
+        let word = if yes & 255 != 0 { "yes" } else if error == 0 { "no" } else { person_why(PersonKit.code(Obj { raw: error })) }
+        tell_page("\u{1}person unlock $word")
+    } }
+}
+
+/// Links of the app's own scheme, while the app is there.
+@c_fn("bone_person_links")
+pub fn person_links(this: u64, cmd: u64, scene: u64, contexts: u64) { provide { std.Unsafe } { provide { Kit, PersonKit } { person_tell_urls(contexts) } } }
+
+/// Links of its web site.
+@c_fn("bone_person_goes_on")
+pub fn person_goes_on(this: u64, cmd: u64, scene: u64, activity: u64) { provide { std.Unsafe } { provide { Kit, PersonKit } { if activity != 0 { person_tell_url(PersonKit.page_url(Obj { raw: activity })) } } } }
+
+/// When the app starts: a class of our own for each kind of delegate, and methods for the app and its scene, which are still open.
+pub fn person_classes(app: Obj, scene: Obj) needs { Kit, PersonKit } {
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BonePerson", 0)
+    let _ = Kit.add_method(c, Kit.sel(c"locationManager:didUpdateLocations:"), PersonKit.person_places().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"locationManager:didFailWithError:"), PersonKit.person_lost().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"locationManagerDidChangeAuthorization:"), PersonKit.person_allowed().raw(), c"v@:@")
+    // Without this iOS may not ask our delegate anything.
+    adopt(c, c"CLLocationManagerDelegate")
+    // The class itself has these two, so nobody needs an object for them.
+    let _ = Kit.add_method(Kit.class_of(c), Kit.sel(c"boneChain:query:into:"), PersonKit.person_chain().raw(), c"i@:Q@^Q")
+    let _ = Kit.add_method(Kit.class_of(c), Kit.sel(c"boneLock:when:"), PersonKit.person_lock().raw(), c"Q@:QQ")
+    Kit.end_class(c)
+    let _ = Kit.add_method(scene, Kit.sel(c"scene:openURLContexts:"), PersonKit.person_links().raw(), c"v@:@@")
+    let _ = Kit.add_method(scene, Kit.sel(c"scene:continueUserActivity:"), PersonKit.person_goes_on().raw(), c"v@:@@")
+}
+
+/// What the app asks for by name.
+pub fn Host.person_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Kit, PersonKit, std.Unsafe } {
+    if module == "place" { return h.place_call(method, args) }
+    if module == "unlock" { return h.unlock_call(method, args) }
+    if module == "secret" { h.secret_call(token, method, args) } else { .Unknown }
+}
+
+/// News from this part's own functions, on the main thread. What the app should hear goes into `w` with `say_news`.
+pub fn Host.person_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, PersonKit, std.Unsafe } {
+    if text == "allowed" { h.place_allowed(mut w) }
+    // After `where_stop` one may still be on its way.
+    if text.starts_with("at ") && (h.person.wants_now || h.person.wants_follow) {
+        h.person.wants_now = false
+        say_news(mut w, text[3..text.len()])
+    }
+    if text.starts_with("lost ") {
+        // The address of a manager is too long for the reader of numbers.
+        let list = text[6..text.len() - 1].clone()
+        let t = std.text.split(list, ",")
+        if t.len() == 2 { h.place_lost(mut w, t[0] == "${h.person.near}", std.text.parse_i64(t[1]) catch { _ => 0 }) }
+    }
+    if text.starts_with("unlock ") {
+        h.unlock_done(mut w, text[7..text.len()])
+        h.unlock_next(mut w)
+    }
+}
+
+/// Whether the app's Info.plist has all of these.
+priv fn person_says(names: [str]) -> bool needs { Kit } {
+    let app = Kit.bundle(Kit.class(c"NSBundle"))
+    for i in 0..names.len { if Kit.about_app(app, words(names[i])) == 0 { return false } }
+    true
+}
+
+// Places.
+
+priv fn Host.place_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit, PersonKit, std.Unsafe } {
+    let n = list_numbers(args)
+    if method == "stop" {
+        h.place_end()
+        return .Yes
+    }
+    // Without its reason iOS asks nobody and says nothing.
+    if Kit.class_if(c"CLLocationManager") == 0 || !person_says(["BoneLocation", "NSLocationWhenInUseUsageDescription"]) {
+        h.reply_news("place missing")
+        return .No
+    }
+    if method == "now" && n.len() == 1 {
+        h.person.wants_now = true
+        h.person.now_exact = n[0] == 1.0
+    } else if method == "follow" && n.len() == 2 {
+        h.person.wants_follow = true
+        h.person.follow_metres = n[0]
+        h.person.follow_exact = n[1] == 1.0
+        h.person.follows = false
+    } else {
+        return .No
+    }
+    if h.person.ear == 0 { h.person.ear = Kit.make(Kit.class(c"BonePerson")).raw }
+    if h.person.near == 0 { h.person.near = h.place_manager() }
+    if h.person.along == 0 { h.person.along = h.place_manager() }
+    let near = Obj { raw: h.person.near }
+    if PersonKit.allowed(near) == 0 { PersonKit.ask_place(near) } else {
+        let w = Wire {}
+        h.place_allowed(mut w)
+        for word in w.words { h.replies.word(word) }
+    }
+    .Yes
+}
+
+priv fn Host.place_manager<S, Msg>(h: Host<S, Msg>) -> u64 needs { Kit, PersonKit } {
+    let m = Kit.make(Kit.class(c"CLLocationManager"))
+    Kit.set_delegate(m, Obj { raw: h.person.ear })
+    PersonKit.set_pauses(m, false)
+    m.raw
+}
+
+/// Begins what the app waits for, now that the person has answered.
+priv fn Host.place_allowed<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, PersonKit, std.Unsafe } {
+    if h.person.near == 0 { return }
+    let near = Obj { raw: h.person.near }
+    let state = PersonKit.allowed(near)
+    // Not yet: the question is still on the screen.
+    if state == 0 { return }
+    if state < 3 {
+        if h.person.wants_now || h.person.wants_follow { h.place_refused(mut w) }
+        return
+    }
+    if h.person.wants_now {
+        PersonKit.set_accuracy(near, if h.person.now_exact { 10.0 } else { place_rough() })
+        PersonKit.place_once(near)
+    }
+    if h.person.wants_follow && !h.person.follows {
+        let along = Obj { raw: h.person.along }
+        h.person.follows = true
+        // -1 is "best" for the one and "every move" for the other.
+        PersonKit.set_accuracy(along, if h.person.follow_exact { -1.0 } else { place_rough() })
+        PersonKit.set_filter(along, if h.person.follow_metres > 0.0 { h.person.follow_metres } else { -1.0 })
+        PersonKit.stop_follow(along)
+        PersonKit.follow(along)
+    }
+}
+
+/// How rough a place may be so that the person need not allow an exact one.
+priv fn place_rough() -> f64 needs { Kit, std.Unsafe } {
+    let at = Kit.symbol(-2, c"kCLLocationAccuracyReduced")
+    if at == 0 { 3000.0 } else { std.ffi.MutPtr.from_raw<f64>(at).read() }
+}
+
+priv fn Host.place_refused<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, PersonKit } {
+    h.place_end()
+    say_news(mut w, if PersonKit.places_on(Kit.class(c"CLLocationManager")) { "place denied" } else { "place off" })
+}
+
+priv fn Host.place_lost<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, near: bool, why: i64) needs { Kit, PersonKit } {
+    if why == 1 {
+        if h.person.wants_now || h.person.wants_follow { h.place_refused(mut w) }
+    } else if near && h.person.wants_now {
+        h.person.wants_now = false
+        say_news(mut w, "place unknown")
+    }
+}
+
+priv fn Host.place_end<S, Msg>(mut h: Host<S, Msg>) needs { PersonKit } {
+    h.person.wants_now = false
+    h.person.wants_follow = false
+    h.person.follows = false
+    for m in [h.person.near, h.person.along] { if m != 0 { PersonKit.stop_follow(Obj { raw: m }) } }
+}
+
+priv fn person_tell_place(place: Obj) needs { Kit, PersonKit } {
+    let at = PersonKit.coordinate(place)
+    let accuracy = PersonKit.accuracy(place)
+    // Below 0 iOS says that a number means nothing.
+    if accuracy < 0.0 { return }
+    let height = if PersonKit.accuracy_up(place) > 0.0 { PersonKit.altitude(place) } else { std.f64.NAN }
+    let time = (PersonKit.since_1970(PersonKit.timestamp(place)) * 1000.0).to_i64()
+    tell_page("\u{1}person at ${place_news(at.x, at.y, accuracy, height, person_known(PersonKit.speed_of(place)), person_known(PersonKit.course(place)), time)}")
+}
+
+priv fn person_known(n: f64) -> f64 { if n < 0.0 { std.f64.NAN } else { n } }
+
+// Face, finger and PIN.
+
+priv fn may_unlock() -> bool needs { Kit } { Kit.class_if(c"LAContext") != 0 && person_says(["BoneFace", "NSFaceIDUsageDescription"]) }
+
+/// What an error of the unlocking means, in the words of `read_unlock`. The numbers are Apple's.
+priv fn person_why(code: i64) -> str {
+    match code {
+        -2 => "cancelled"
+        -3 => "cancelled"
+        -4 => "cancelled"
+        -9 => "cancelled"
+        -5 => "unset"
+        _ => "no"
+    }
+}
+
+priv fn Host.unlock_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit, PersonKit, std.Unsafe } {
+    if method == "kind" {
+        h.reply_news(if may_unlock() { "unlock kind ${unlock_how()}" } else { "unlock missing" })
+        return .Yes
+    }
+    let t = list_words(args)
+    if method != "ask" || t.len() != 1 { return .No }
+    if !may_unlock() {
+        h.reply_news("unlock missing")
+        return .No
+    }
+    h.unlock_wish(PersonWish { reason: t[0].clone() })
+    .Yes
+}
+
+priv fn unlock_how() -> str needs { Kit, PersonKit } {
+    let c = Kit.make(Kit.class(c"LAContext"))
+    let error: u64 = 0
+    let any = PersonKit.can_unlock(c, 2, mut error)
+    let own = PersonKit.can_unlock(c, 1, mut error)
+    let kind = PersonKit.kind(c)
+    Kit.release(c)
+    if !any { "nothing" } else if !own { "code" } else if kind == 1 { "finger" } else if kind == 2 { "face" } else if kind == 4 { "eyes" } else { "code" }
+}
+
+/// One question at a time: the others wait.
+priv fn Host.unlock_wish<S, Msg>(mut h: Host<S, Msg>, move wish: PersonWish) needs { Kit, PersonKit, std.Unsafe } {
+    h.person.wishes.push(move wish)
+    if h.person.wishes.len() > 1 { return }
+    let w = Wire {}
+    h.unlock_next(mut w)
+    for word in w.words { h.replies.word(word) }
+}
+
+/// Puts the first question on the screen. What cannot be asked is answered at once.
+priv fn Host.unlock_next<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, PersonKit, std.Unsafe } {
+    while !h.person.wishes.is_empty() {
+        let c = Kit.make(Kit.class(c"LAContext"))
+        h.person.context = c.raw
+        let error: u64 = 0
+        if PersonKit.can_unlock(c, 2, mut error) {
+            if h.person.block == 0 { h.person.block = plain_block(h.root, PersonKit.person_unlocked().raw()) }
+            // iOS ends an app that asks without a reason.
+            let reason = if h.person.wishes[0].reason.len() > 0 { words(h.person.wishes[0].reason) } else { words("Unlock") }
+            PersonKit.unlock(c, 2, if PersonKit.letters(reason) > 0 { reason } else { words("Unlock") }, h.person.block)
+            return
+        }
+        let word = if error == 0 { "no" } else { person_why(PersonKit.code(Obj { raw: error })) }
+        h.unlock_done(mut w, word)
+    }
+}
+
+/// The first question has its answer: for the app, or for the secret behind it.
+priv fn Host.unlock_done<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, word: str) needs { Kit, PersonKit, std.Unsafe } {
+    if h.person.wishes.is_empty() { return }
+    let wish = h.person.wishes.remove(0) catch { _ => PersonWish { reason: "" } }
+    let context = h.person.context
+    h.person.context = 0
+    if wish.token == 0 {
+        say_news(mut w, "unlock $word")
+    } else if word == "yes" {
+        let (ok, text) = chain_read(wish.name, context)
+        reply_later(mut w, wish.token, ok, text)
+    } else {
+        reply_later(mut w, wish.token, false, word)
+    }
+    if context != 0 { Kit.release(Obj { raw: context }) }
+}
+
+// Secrets.
+
+priv const CHAIN_NONE: i32 = -25300
+
+priv fn Host.secret_call<S, Msg>(mut h: Host<S, Msg>, token: u32, method: str, args: str) -> Did needs { Kit, PersonKit, std.Unsafe } {
+    let t = list_words(args)
+    if method == "forget" && t.len() == 1 {
+        chain_forget(t[0])
+        return .Yes
+    }
+    if (method == "keep" || method == "lock") && t.len() == 2 {
+        let locked = method == "lock"
+        let word = if !locked { "" } else if !may_unlock() { "missing" } else if unlock_how() == "nothing" { "unset" } else { "" }
+        if word == "" && !chain_keep(t[0], t[1], locked) { word = "failed" }
+        if word == "" { return .Yes }
+        h.reply_news("secret $word ${t[0]}")
+        return .No
+    }
+    if method == "read" && t.len() == 1 {
+        let (ok, text) = chain_read(t[0], 0)
+        reply_later(mut h.replies, token, ok, text)
+        return .Later
+    }
+    if method != "open" || t.len() != 2 || token == 0 { return .No }
+    if !may_unlock() {
+        reply_later(mut h.replies, token, false, "missing")
+    } else if !chain_has_locked(t[0]) {
+        // Nobody is asked for a secret that is not there.
+        reply_later(mut h.replies, token, false, "empty")
+    } else {
+        h.unlock_wish(PersonWish { token, name: t[0].clone(), reason: t[1].clone() })
+    }
+    .Later
+}
+
+priv fn chain_do(f: u64, query: Obj, mut found: u64) -> i32 needs { Kit, PersonKit } { PersonKit.chain(Kit.class(c"BonePerson"), f, query, mut found) }
+
+/// What describes one secret to the keychain. The caller lets it go.
+priv fn chain_item(name: str, locked: bool) -> Obj needs { Kit, std.Unsafe } {
+    let d = Kit.make(Kit.class(c"NSMutableDictionary"))
+    chain_fact(d, c"kSecClass", c"kSecClassGenericPassword")
+    put_fact(d, c"kSecAttrService", words(if locked { "bone.secret.locked" } else { "bone.secret" }))
+    put_fact(d, c"kSecAttrAccount", words(name))
+    d
+}
+
+/// A fact whose value is a constant too.
+priv fn chain_fact(d: Obj, name: std.ffi.CStr, value: std.ffi.CStr) needs { Kit, std.Unsafe } {
+    let v = constant(value)
+    if v != 0 { put_fact(d, name, Obj { raw: v }) }
+}
+
+priv fn chain_forget(name: str) needs { Kit, PersonKit, std.Unsafe } {
+    let f = Kit.symbol(-2, c"SecItemDelete")
+    if f == 0 { return }
+    for locked in [false, true] {
+        let d = chain_item(name, locked)
+        let found: u64 = 0
+        let _ = chain_do(f, d, mut found)
+        Kit.release(d)
+    }
+}
+
+priv fn chain_keep(name: str, value: str, locked: bool) -> bool needs { Kit, PersonKit, std.Unsafe } {
+    let f = Kit.symbol(-2, c"SecItemAdd")
+    let data = Kit.data_of(words(value), 4)
+    if f == 0 || data == 0 { return false }
+    let d = chain_item(name, locked)
+    put_fact(d, c"kSecValueData", Obj { raw: data })
+    if locked {
+        // Only while the phone has a PIN.
+        let make = Kit.symbol(-2, c"SecAccessControlCreateWithFlags")
+        let when = constant(c"kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly")
+        let lock = if make == 0 || when == 0 { 0 } else { PersonKit.chain_lock(Kit.class(c"BonePerson"), make, when) }
+        if lock == 0 {
+            Kit.release(d)
+            return false
+        }
+        put_fact(d, c"kSecAttrAccessControl", Obj { raw: lock })
+        Kit.release(Obj { raw: lock })
+    } else {
+        chain_fact(d, c"kSecAttrAccessible", c"kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly")
+    }
+    chain_forget(name)
+    let made: u64 = 0
+    let ok = chain_do(f, d, mut made) == 0
+    Kit.release(d)
+    ok
+}
+
+/// The secret, or in words why not. `context` is one that the person has unlocked, 0 for a secret without a lock.
+priv fn chain_read(name: str, context: u64) -> (bool, str) needs { Kit, PersonKit, std.Unsafe } {
+    let f = Kit.symbol(-2, c"SecItemCopyMatching")
+    if f == 0 { return (false, "failed") }
+    let d = chain_item(name, context != 0)
+    chain_fact(d, c"kSecReturnData", c"kCFBooleanTrue")
+    if context != 0 { put_fact(d, c"kSecUseAuthenticationContext", Obj { raw: context }) }
+    let found: u64 = 0
+    let state = chain_do(f, d, mut found)
+    Kit.release(d)
+    if state == CHAIN_NONE { return (false, "empty") }
+    if state == -128 { return (false, "cancelled") }
+    if state != 0 || found == 0 { return (false, "failed") }
+    let text = Kit.text_of(Kit.alloc(Kit.class(c"NSString")), Obj { raw: found }, 4)
+    Kit.release(Obj { raw: found })
+    if text == 0 { return (false, "failed") }
+    let out = (Kit.utf8(Obj { raw: text }) ?? "").clone()
+    Kit.release(Obj { raw: text })
+    (true, out)
+}
+
+/// Whether there is such a secret, without asking the person: the keychain then says that it may not ask.
+priv fn chain_has_locked(name: str) -> bool needs { Kit, PersonKit, std.Unsafe } {
+    let f = Kit.symbol(-2, c"SecItemCopyMatching")
+    if f == 0 { return false }
+    let d = chain_item(name, true)
+    chain_fact(d, c"kSecUseAuthenticationUI", c"kSecUseAuthenticationUIFail")
+    let found: u64 = 0
+    let state = chain_do(f, d, mut found)
+    Kit.release(d)
+    if found != 0 { Kit.release(Obj { raw: found }) }
+    state != CHAIN_NONE
+}
+
+// Links.
+
+/// The links that started the app are among the options of its scene. Call it when the window is open: before that there is no page to tell.
+pub fn person_opened(options: u64) needs { Kit, PersonKit } {
+    if options == 0 { return }
+    person_tell_urls(PersonKit.url_contexts(Obj { raw: options }))
+    let set = PersonKit.activities(Obj { raw: options })
+    if set == 0 { return }
+    let list = PersonKit.all(Obj { raw: set })
+    for i in 0..Kit.count(list) { person_tell_url(PersonKit.page_url(Kit.item(list, i))) }
+}
+
+priv fn person_tell_urls(contexts: u64) needs { Kit, PersonKit } {
+    if contexts == 0 { return }
+    let list = PersonKit.all(Obj { raw: contexts })
+    for i in 0..Kit.count(list) { person_tell_url(PersonKit.url_in(Kit.item(list, i))) }
+}
+
+priv fn person_tell_url(url: u64) needs { Kit, PersonKit } {
+    if url == 0 { return }
+    let text = PersonKit.whole_url(Obj { raw: url })
+    if text != 0 { tell_page("link ${Kit.utf8(Obj { raw: text }) ?? ""}") }
+}

@@ -1,0 +1,274 @@
+/// Every larger part of bone in one app: gestures and tabs, dates, photos and the camera, films, pages and maps, places, unlocking, secrets and
+/// links, purchases. One tab for each.
+namespace app
+
+priv const HOME: str = "M12 3 2 12h3v8h6v-6h2v6h6v-8h3z"
+priv const LINES: str = "M4 8h16M4 12h16M4 16h16"
+priv const RED: bone.Color = bone.rgb(0xB3202A)
+
+pub struct State {
+    tab: u64 = 0
+    names: Vec<str> = ["Skull", "Rib", "Spine", "Femur", "Tibia", "Ulna", "Radius", "Sternum", "Patella", "Fibula", "Humerus", "Pelvis"]
+    span: u64 = 0
+    open: str = ""
+    x: f32 = 0.0
+    y: f32 = 0.0
+    by_x: f32 = 0.0
+    by_y: f32 = 0.0
+    size: f32 = 1.0
+    grown: f32 = 1.0
+    turn: f32 = 0.0
+    turned: f32 = 0.0
+    day: bone.Day = bone.Day { year: 2026, month: 12, day: 26, minute: 825 }
+    pictures: Vec<bone.PickedFile> = []
+    camera: bool = false
+    plays: bool = false
+    at: f32 = 0.0
+    lat: f64 = 51.5074
+    lon: f64 = -0.1278
+    zoom: f32 = 12.0
+    reading: bool = false
+    products: Vec<bone.Product> = []
+    /// What each tab heard last.
+    said: str = "Nothing yet"
+}
+
+pub enum Msg {
+    Tab(u64), Span(u64), Open { name: str }, Close, Delete(u64), Pin(u64), Moved(u64, u64), Dragged(bone.Drag), Pinched(bone.Pinch)
+    Chose { day: bone.Day }, Photos, Files, Photo, Live, Snap, Export
+    Film { news: bone.VideoNews }, Web { news: bone.WebNews }, Map { news: bone.MapNews }, Play, Ask
+    Where, Unlock, Keep, Peek, Read { secret: bone.Secret }, Shop, Buy { id: str }, News { text: str }
+}
+
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }
+
+priv fn choice(mut v: bone.View<Msg>, key: str, label: str, move msg: Msg) {
+    v.button(key, label, move msg, bone.Style { padding: 12.0, radius: 12.0, background: RED, color: bone.WHITE, font_size: 16.0 })
+}
+
+priv fn heard(mut v: bone.View<Msg>, s: State) { v.text("said", s.said, bone.Style { font_size: 14.0, color: v.ink() }) }
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.on_news({ move text => .News { text: move text } })
+    let list: Vec<bone.Tab> = [
+        bone.Tab { label: "Bones", icon: HOME, badge: "3" }, bone.Tab { label: "Order", icon: LINES, lines: true }, bone.Tab { label: "Pick", icon: HOME }
+        bone.Tab { label: "Frames", icon: HOME }, bone.Tab { label: "Phone", icon: HOME }
+    ]
+    v.tabs("tabs", s.tab, list, bone.TabLook { tint: RED }, { n => .Tab(n) }) { mut v, n =>
+        if n == 0 { bones(s, mut v) }
+        if n == 1 { order(s, mut v) }
+        if n == 2 { picks(s, mut v) }
+        if n == 3 { frames(s, mut v) }
+        if n == 4 { phone(s, mut v) }
+    }
+}
+
+priv fn bones(s: State, mut v: bone.View<Msg>) {
+    v.stack("nav") { mut v =>
+        v.screen("home", bone.Screen { title: "Bones" }) { mut v =>
+            v.segments("span", ["Day", "Week", "Month"], s.span, bone.SegmentLook {}, bone.Style { margin: 16.0 }, { n => .Span(n) })
+            v.list("list", s.names.len(), 56.0, bone.Style { flex: 1.0 }) { mut v, i =>
+                v.swipe_row("row", bone.Style { flex: 1.0 }, [
+                    bone.RowAction<Msg> { label: "Delete", msg: .Delete(i), full: true, gone: true }, bone.RowAction<Msg> { label: "Pin", msg: .Pin(i), color: bone.rgb(0x888888) }
+                ], []) { mut v =>
+                    v.col("cell", bone.Style { flex: 1.0, justify: .Center, padding_x: 20.0 }) { mut v =>
+                        v.on_press(.Open { name: s.names[i].clone() })
+                        v.text("name", s.names[i], bone.Style { font_size: 17.0, color: v.ink() })
+                    }
+                }
+            }
+        }
+        if s.open.len() > 0 {
+            v.screen("more", bone.Screen { title: s.open.clone() }) { mut v =>
+                v.on_back(.Close)
+                v.col("room", bone.Style { flex: 1.0, align: .Center, justify: .Center }) { mut v =>
+                    v.col("card", bone.Style {
+                        width: 180.0, height: 180.0, radius: 28.0, background: RED, align: .Center, justify: .Center
+                        move_x: s.x + s.by_x, move_y: s.y + s.by_y, scale: s.size * s.grown, rotate: s.turn + s.turned
+                    }) { mut v =>
+                        v.on_drag { d => .Dragged(d) }
+                        v.on_pinch { p => .Pinched(p) }
+                        v.text("name", "Drag me", bone.Style { font_size: 20.0, color: bone.WHITE })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn order(s: State, mut v: bone.View<Msg>) {
+    v.sort_list("order", s.names.len(), 56.0, bone.Style { flex: 1.0, padding_top: v.env.top }, { from, to => .Moved(from, to) }) { mut v, i =>
+        v.row("cell", bone.Style { flex: 1.0, padding_x: 20.0, align: .Center, background: v.paper() }) { mut v =>
+            v.text("name", s.names[i], bone.Style { flex: 1.0, font_size: 17.0, color: v.ink() })
+            v.sort_handle("grip", bone.Style { padding: 12.0 }) { mut v => v.small_icon("lines", LINES, 22.0, bone.rgb(0x999999), true) }
+        }
+    }
+}
+
+priv fn picks(s: State, mut v: bone.View<Msg>) {
+    v.scroll("page", bone.Style { flex: 1.0, padding: 20.0, padding_top: v.env.top + 20.0, gap: 12.0 }) { mut v =>
+        heard(mut v, s)
+        v.date_picker("day", s.day, bone.DateOptions { time: true, tint: RED }, bone.Style {}, { d => .Chose { day: d } })
+        v.date_picker("month", s.day, bone.DateOptions { look: .Calendar, tint: RED }, bone.Style {}, { d => .Chose { day: d } })
+        choice(mut v, "photos", "Choose photos", .Photos)
+        choice(mut v, "files", "Choose a text file", .Files)
+        choice(mut v, "photo", "Take a photo", .Photo)
+        choice(mut v, "live", "Live camera", .Live)
+        choice(mut v, "export", "Export the day", .Export)
+        if s.camera {
+            v.camera("camera", bone.CameraOptions { codes: true }, bone.Style { height: 320.0, radius: 16.0 })
+            choice(mut v, "snap", "Snap", .Snap)
+        }
+        for i in 0..s.pictures.len() { v.image("picture$i", s.pictures[i].link, .Cover, bone.Style { height: 200.0, radius: 16.0 }) }
+    }
+}
+
+priv fn frames(s: State, mut v: bone.View<Msg>) {
+    v.col("page", bone.Style { flex: 1.0, padding_top: v.env.top, gap: 8.0 }) { mut v =>
+        heard(mut v, s)
+        v.video("film", "asset:film.mp4", bone.VideoLook { playing: s.plays, quiet: true, loops: true }, bone.Style { height: 180.0 }) { move news => .Film { news: move news } }
+        v.row("buttons", bone.Style { gap: 8.0, padding_x: 12.0 }) { mut v =>
+            choice(mut v, "play", if s.plays { "Pause" } else { "Play" }, .Play)
+            choice(mut v, "ask", "Read the page", .Ask)
+        }
+        v.web("site", "", bone.WebLook { html: "<html><head><meta name=viewport content='width=device-width'></head><body><button onclick=\"bone.say('hello from the page')\">Say hello</button> <p>A page of the web.</p></body></html>" }, bone.Style { height: 110.0 }) { move news => .Web { news: move news } }
+        let pins: Vec<bone.MapPin> = [bone.MapPin { id: "bridge", lat: 51.5055, lon: -0.0754, title: "Bridge" }]
+        v.map("town", bone.MapLook { lat: s.lat, lon: s.lon, zoom: s.zoom, pins: move pins }, bone.Style { flex: 1.0 }) { move news => .Map { news: move news } }
+    }
+}
+
+priv fn phone(s: State, mut v: bone.View<Msg>) {
+    v.scroll("page", bone.Style { flex: 1.0, padding: 20.0, padding_top: v.env.top + 20.0, gap: 12.0 }) { mut v =>
+        heard(mut v, s)
+        choice(mut v, "where", "Where am I?", .Where)
+        choice(mut v, "unlock", "Unlock", .Unlock)
+        choice(mut v, "keep", "Keep a secret", .Keep)
+        choice(mut v, "peek", "Read the secret", .Peek)
+        choice(mut v, "shop", "Open the shop", .Shop)
+        for p in s.products { choice(mut v, "buy ${p.id}", "${p.title} ${p.price}", .Buy { id: p.id.clone() }) }
+        if s.reading { v.secret("token", "token") { move x => .Read { secret: move x } } }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: bone.Cmds<Msg>) {
+    match move msg {
+        .Tab(n) => { s.tab = n }
+        .Span(n) => { s.span = n }
+        .Open { name } => { s.open = move name }
+        .Close => { s.open = "" }
+        .Delete(i) => { let _ = s.names.remove(i) catch { _ => "" } }
+        .Pin(i) => { s.said = "Pinned ${s.names[i]}" }
+        .Moved(from, to) => {
+            let name = s.names.remove(from) catch { _ => "" }
+            let next: Vec<str> = []
+            for i in 0..s.names.len() + 1 {
+                if i == to { next.push(name.clone()) }
+                if i < s.names.len() { next.push(s.names[i].clone()) }
+            }
+            s.names = next
+        }
+        .Dragged(d) => {
+            let over = d.stage is .End || d.stage is .Cancel
+            if d.stage is .End {
+                s.x += d.dx
+                s.y += d.dy
+            }
+            s.by_x = if over { 0.0 } else { d.dx }
+            s.by_y = if over { 0.0 } else { d.dy }
+        }
+        .Pinched(p) => {
+            let over = p.stage is .End || p.stage is .Cancel
+            if p.stage is .End {
+                s.size *= p.scale
+                s.turn += p.turn
+            }
+            s.grown = if over { 1.0 } else { p.scale }
+            s.turned = if over { 0.0 } else { p.turn }
+        }
+        .Chose { day } => {
+            s.day = day
+            s.said = "Day ${day.text()}"
+        }
+        .Photos => c.pick_photos(5)
+        .Files => c.pick_file(["txt", "csv"])
+        .Photo => c.take_photo()
+        .Live => { s.camera = !s.camera }
+        .Snap => c.camera_snap()
+        .Export => c.export_text("Day.txt", s.day.text())
+        .Play => { s.plays = !s.plays }
+        .Ask => c.web_run("tabs/3/page/site", "words", "document.body.innerText")
+        .Film { news } => match move news {
+            .Ready { seconds } => { s.said = "Film of $seconds seconds" }
+            .At { seconds } => { s.at = seconds }
+            .Failed { why } => { s.said = "Film: $why" }
+            _ => {}
+        }
+        .Web { news } => match move news {
+            .Says { text } => { s.said = "Page says: $text" }
+            .Answer { name, json } => { s.said = "$name: $json" }
+            .Failed { why } => { s.said = "Page: $why" }
+            _ => {}
+        }
+        .Map { news } => match move news {
+            .Pin { id } => { s.said = "Pin $id" }
+            .Tap { lat, lon } => { s.said = "Map tapped at $lat, $lon" }
+            .Moved { lat, lon, zoom } => {
+                s.lat = lat
+                s.lon = lon
+                s.zoom = zoom
+            }
+            .Failed { why } => { s.said = "Map: $why" }
+            _ => {}
+        }
+        .Where => c.where_now()
+        .Unlock => c.unlock("Open your bones")
+        .Keep => {
+            c.keep_secret("token", "marrow")
+            s.said = "Kept"
+        }
+        .Peek => { s.reading = true }
+        .Read { secret } => {
+            s.reading = false
+            s.said = match secret {
+                .Found { text } => "Secret: $text"
+                .Empty => "Nothing kept"
+                .Shut { .. } => "Locked"
+                .Failed => "Not readable"
+            }
+        }
+        .Shop => c.shop_open([bone.Ware { id: "pro" }, bone.Ware { id: "coins", kind: .Consumable }])
+        .Buy { id } => c.buy(id)
+        .News { text } => news(mut s, text, mut c)
+    }
+}
+
+priv fn news(mut s: State, text: str, mut c: bone.Cmds<Msg>) {
+    if bone.read_place(text) is .Some(p) {
+        s.said = "At ${p.latitude}, ${p.longitude}"
+        return
+    }
+    if bone.read_link(text) is .Some(l) {
+        s.said = "Link ${l.path}"
+        s.tab = 4
+        return
+    }
+    if bone.read_shop(text) is .Some(n) {
+        match n {
+            .Products(list) => { s.products = list.clone() }
+            .Bought(p) => c.delivered(p.id)
+            _ => {}
+        }
+    }
+    if bone.read_pick(text) is .Some(p) {
+        match p {
+            .Photos { files } => { for f in files { s.pictures.push(bone.PickedFile { link: f.link.clone(), name: f.name.clone(), bytes: f.bytes }) } }
+            .Taken { file } => s.pictures.push(move file)
+            .Snap { file } => s.pictures.push(move file)
+            .File { file } => c.read_text(file.link)
+            _ => {}
+        }
+    }
+    s.said = text.clone()
+}

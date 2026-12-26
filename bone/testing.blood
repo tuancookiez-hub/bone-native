@@ -89,14 +89,8 @@ priv fn Mirror.point(mut m: Mirror, slot: u32, shot: u64) {
     m.table[slot.to_u64()] = shot
 }
 
-priv fn Mirror.again(mut m: Mirror, slot: u32) -> u64 {
-    let from = m.table[slot.to_u64()]
-    let twin = m.shots[from].clone()
-    m.shots.push(move twin)
-    let shot = m.shots.len() - 1
-    m.point(slot, shot)
-    shot
-}
+/// The view of this slot, which stays the same one while it changes.
+priv fn Mirror.again(mut m: Mirror, slot: u32) -> u64 { m.table[slot.to_u64()] }
 
 pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
     // Only tests read names. The phone knows the numbers, so an app does not carry the list.

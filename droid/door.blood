@@ -1,0 +1,14 @@
+/// Where Android comes in. A development build has another file in the place of this one, tools/live/droid_door.blood: it takes new code
+/// while the app runs. An app for others has only this one, so there is nothing in it that could listen.
+namespace droid
+
+@export("ANativeActivity_onCreate")
+pub fn start(activity: u64, saved: u64, size: u64) { provide { std.Unsafe } { provide { bone.Vm, Calls } { begin_page(activity) } } }
+
+/// True when newer code shows the app in its new page.
+fn live_again(d: bone.Droid) -> bool needs { bone.Vm, std.Unsafe } { false }
+
+fn live_after(mut h: bone.DroidHost<app.State, app.Msg>, what: u32) needs { bone.Vm, std.Unsafe } { }
+
+/// True when the news were for the development part.
+fn live_heard(d: bone.Droid, kind: u32, args: u64) -> bool needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } { false }

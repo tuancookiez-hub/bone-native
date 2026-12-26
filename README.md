@@ -8,7 +8,8 @@
 </h1>
 
 **Bone Native makes iPhone and Android apps in the [Blood](https://blood-lang.org) language.** You describe the screen once, and it keeps the phone's own
-views in step with it. There is no Swift, Java, Kotlin or JavaScript file, neither in your app nor in the framework.
+views in step with it. There is no Java, Kotlin or JavaScript file, neither in your app nor in the framework. The only Swift is the iPhone's alarm, which Apple offers
+to nothing else.
 
 Early work. A first full app made with it runs on a real iPhone, through TestFlight. On Android it has only [run in the emulator](#limits) so far.
 An independent project, not affiliated with the Blood team.
@@ -97,7 +98,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Clipboard, saved data | yes | add-on |
 | iPad: turning, windows of any size, sheets in the middle | yes, tried in the simulator; not beside a second app | yes |
 | A screen that stays on or gets dark, on iPhone | yes, but no real screen has got dark yet | add-on |
-| An alarm that rings, on iPhone | only the way to it: your app brings the alarm itself, in Swift | add-on |
+| An alarm that rings, on iPhone (iOS 26) | built, but this version has not rung yet | add-on |
 | Notifications that the app plans: at once, later, every day | yes, tried in the simulator and the emulator | add-on |
 | Haptics | yes, but not yet checked on a phone | add-on |
 | Sound that the app calculates live | yes, heard on a real iPhone | add-on |
@@ -109,13 +110,23 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Pull to refresh, rotation, the phone's text size | yes | yes |
 | Swiping back from the edge on iPhone, the back gesture on Android | yes | add-on |
 | Screen reader: names, roles, pressing, long press, whether your own switch is on | yes, tried with TalkBack in the emulator; never with VoiceOver | yes |
-| Seeing a change without a new build | not yet | yes |
+| Dragging, swiping and pinching on any view, rows that are swiped aside, lists put in another order | yes, tried in the simulator and the emulator; pinching only on the iPhone | add-on |
+| Tabs at the bottom, each with its own pages | yes, tried in both | add-on |
+| Date picker: field, wheels, calendar | yes, tried in both | add-on |
+| Choosing photos and files, the camera | photos tried in both, the live camera only in the Android emulator; QR codes only on the iPhone, untried | add-on |
+| Video, web pages and maps inside the app | yes, tried in both | add-on |
+| Where the phone is | yes, tried in both with a made-up place | add-on |
+| Face, fingerprint or PIN; secrets in the phone's safe store | the PIN and the secrets tried in the simulator, on Android the secrets | add-on |
+| Links that open the app | own links tried in both; links of a web site not yet | yes |
+| Purchases and subscriptions | built, but nothing was ever bought with it | add-on |
+| Notifications from a server | built, but none was ever sent | add-on |
+| Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; a real iPhone installs the app again, untried | yes |
 | Released apps in the stores | not yet | yes |
 
 ## Not yet
 
 - Everything marked "not yet" above.
-- Camera, maps, location, notifications from a server, video, WebSockets and purchases. React Native has packages for these. Here you would add the calls yourself, in Blood.
+- WebSockets, Bluetooth, motion sensors, contacts and calendars, home screen widgets, location and downloads while the app is closed.
 - Web and desktop.
 
 If you need any of this today, take React Native.
@@ -176,6 +187,8 @@ If you need any of this today, take React Native.
 - **React Native's APK does not run in that emulator.** We ran a copy with the same code, whose libraries Android unpacks while installing. All raw numbers: [`bench/android-results.md`](bench/android-results.md).
 - **Our sizes are from 26 December 2026,** after rows of any height, notifications and more for screen readers came in. Our memory and start times are from the build of the day before,
   which was 0.37 MB on the iPhone and 0.35 MB on Android.
+- **The version after that, with gestures and all the other new parts,** makes the same screen 0.44 MB on the iPhone (0.22 MB zipped) and 0.43 MB on Android. The tables and pictures above
+  still show the build before it. `examples/parts`, which uses everything, is 0.68 MB on the iPhone and 1.8 MB on Android with Google's shop library.
 - How size grows in a large app has not been measured.
 
 </details>
@@ -216,7 +229,7 @@ We build on Linux. You need:
 ```sh
 tools/android.sh examples/rain                             # makes build/android/Rain.apk
 adb install build/android/Rain.apk                         # an emulator that is running
-adb shell am start -n app.tuandev.bonerain/android.app.NativeActivity
+adb shell am start -n app.tuandev.bonerain/bone.Main
 ```
 
 The app is for arm64 only and asks for Android 9 or newer. We ran it on Android 15 and 11, in an x86 emulator with Google's `google_apis` system image,
@@ -224,8 +237,14 @@ which translates arm64. The script signs with a test key it makes itself; set `B
 
 ### Your own app
 
-Copy `examples/hello` to a folder of your own, inside this one or anywhere else. Change the names and the id in its `Info.plist`: both phones take them from
-there. Then give the folder to either script:
+```sh
+python tools/new.py ../my-app --name "My App" --id com.me.myapp
+```
+
+This makes a small app that works, and shows it in a running simulator or emulator. After that, every save of `app.blood` shows there by itself. If your computer
+lacks something, it says what. The name and the id are in the app's `Info.plist`, for both phones.
+
+To build it without that, or to run its tests without a phone:
 
 ```sh
 tools/iphone.sh sim ../my-app
@@ -234,10 +253,34 @@ python tools/names.py ../my-app && blood test              # its tests, without 
 ```
 
 An app that sets an alarm (`cmds.alarm_set`) says so in its `Info.plist` with `<key>BoneAlarm</key><true/>`. Only then does the Android app get the permissions,
-the two classes and the sound that this needs, about 40 KB. On the iPhone the alarm comes from the app's own add-on. `v.on_news` tells whether the phone took it.
+the two classes and the sound that this needs, about 40 KB. On the iPhone it adds an extension with the id `YOUR-ID.alarm` and needs iOS 26. `v.on_news` tells whether the phone took it.
 
 An app that shows notifications (`cmds.notify`, `cmds.notify_daily`) says `<key>BoneNotify</key><true/>` there. The first one asks the person for permission.
 `v.on_news` hears `opened ID` when one is tapped, also when that tap started the app.
+
+Other features ask in the same way, so that no app carries permissions or libraries that it does not use:
+
+| Key in `Info.plist` | For | Also needs |
+|---|---|---|
+| `BoneCamera` | camera, and photos on the iPhone | `NSCameraUsageDescription`, for films `NSMicrophoneUsageDescription` |
+| `BoneVideo`, `BoneWeb`, `BoneMaps` | films, web pages, maps | On Android the map uses [OpenStreetMap's tiles](https://operations.osmfoundation.org/policies/tiles/) unless you name others. An app with many people should |
+| `BoneLocation` | where the phone is | `NSLocationWhenInUseUsageDescription` |
+| `BoneFace` | face, fingerprint or PIN | `NSFaceIDUsageDescription` |
+| `CFBundleURLTypes`, `BoneDomain` | links that open the app | for a web site, its two files under `/.well-known` |
+| `BoneShop` | purchases | your products in the stores |
+| `BonePush` | notifications from a server | Android: `google-services.json` in the app's folder. iPhone: push switched on for the App ID |
+
+With `BoneShop` or `BonePush` the Android build fetches Google's own Java libraries, each checked against [a list](tools/libs/lock.txt), and the app grows by about 1 MB.
+The parts of Bone Native that an app does not call are left out of it.
+
+### See changes at once
+
+```sh
+python tools/live.py ../my-app                             # a running simulator and emulator, or an Android phone
+```
+
+Every time you save, the running app takes the new code and keeps its state. A mistake shows as a message over the app, with file and line, and the old code goes on.
+Apps you build for others have none of this in them.
 
 For the iPad, add 2 to `UIDeviceFamily` in the `Info.plist`; the script adds the icons and that the app turns in all directions there, which Apple wants.
 
@@ -253,6 +296,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | [`rain`](examples/rain/app.blood) | Rain to fall asleep to. There is no recording: [`rain.blood`](examples/rain/rain.blood) calculates every drop while it plays |
 | [`ink`](examples/ink/app.blood) | An SVG drawing, mixed text styles and a font of its own |
 | [`alarm`](examples/alarm/app.blood) | An alarm, a dark screen that stays on, and sound until it rings |
+| [`parts`](examples/parts/app.blood) | Gestures and tabs, dates, photos, camera, film, web page, map, location, secrets, links and purchases |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, long lists, notifications, questions, sharing, saving |
 
 ## How it works
@@ -268,12 +312,12 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 - **On the iPhone it sends Objective-C messages to UIKit.** [`kit.blood`](bone/kit.blood) lists every one that is used.
 - **On Android it calls the system through JNI,** the table of functions that Android gives to native apps. [`java.blood`](bone/java.blood) makes the
   calls and [`droidkit.blood`](bone/droidkit.blood) lists them.
-- **Android needs five small Java classes,** for taps and other news, the screen reader, and sound that goes on in the background. The build writes them byte by
+- **Android needs six small Java classes,** for the page, taps and other news, the screen reader, and sound that goes on in the background. The build writes them byte by
   byte with a Blood program, [`classes.blood`](tools/classes.blood). So there is no Java file and no Java compiler. An app with an alarm gets two more, which ring without
   the app, and one with notifications gets two others. For the alarm, Android's alarm clock starts our own sound, softly, and a minute later a second alarm checks that it plays. If not, a notification rings instead.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
-- **Some things Apple offers to Swift only,** such as Live Activities. Bone Native has none of that, but an app may bring its own `ios/build.sh`:
-  [`tools/iphone.sh`](tools/iphone.sh) runs it and links what it makes. Calls of a module that Bone Native does not know go to the app's class `BoneAddon`, and so does the alarm of `cmds.alarm_set`.
+- **Some things Apple offers to Swift only,** such as Live Activities. Bone Native has only the alarm, in [`tools/ios`](tools/ios), but an app may bring its own `ios/build.sh`:
+  [`tools/iphone.sh`](tools/iphone.sh) runs it and links what it makes. Calls of a module that Bone Native does not know go to the app's class `BoneAddon`.
   It answers by posting the notification `BoneNews` with a text, which `v.on_news` hears, once the framework has called its module `app` with `ready`
   and posted `BoneReady`. After its alarm rang, sound that the alarm cut off stays off; after a call it comes back.
 - **Sound has a thread of its own.** The screen passes it 64 numbers and never makes it wait.
@@ -282,7 +326,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 |---|---|
 | `bone` | The framework. `kit`, `host`, `work` and `start` are the iPhone side; `java` and the files that begin with `droid` are the Android side |
 | `entry`, `droid` | The functions that iOS and Android call, the same for every app |
-| `examples` | The five apps above |
+| `examples` | The six apps above |
 | `tools` | The scripts that build, and the one for TestFlight |
 | `bench` | The same screen in other frameworks, the measuring scripts and the robot |
 | `docs/art` | The pictures of this page, made with [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) |

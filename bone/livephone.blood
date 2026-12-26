@@ -1,0 +1,17 @@
+/// The alarm that comes with Bone Native, as wake.blood calls it. What a development build does on the iPhone is in tools/live/phone.blood.
+namespace bone
+
+/// What the host remembers for this part.
+pub struct LiveState { }
+
+/// The class `BoneAlarm` of tools/ios/alarm.swift.
+pub extern service LiveKit { @objc("alarm:args:") fn alarm(class: Obj, method: Obj, args: Obj) -> bool; }
+
+/// Before iOS knows the app and its scene. This part adds nothing to them.
+pub fn live_classes(app: Obj, scene: Obj) needs { Kit, LiveKit } { }
+
+/// What the app asks for by name.
+pub fn Host.live_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Kit, LiveKit, std.Unsafe } { .Unknown }
+
+/// News from this part's own functions, on the main thread.
+pub fn Host.live_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, LiveKit, std.Unsafe } { }

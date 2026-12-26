@@ -29,6 +29,8 @@ pub const SET_SHADOW: Java = Java { at: 44, on: c"android/view/View", name: c"se
 pub const SET_CLIP: Java = Java { at: 45, on: c"android/view/View", name: c"setClipToOutline", sig: c"(Z)V" }
 pub const CLIP_CHILDREN: Java = Java { at: 46, on: c"android/view/ViewGroup", name: c"setClipChildren", sig: c"(Z)V" }
 pub const MEASURE: Java = Java { at: 47, on: c"android/view/View", name: c"measure", sig: c"(II)V" }
+/// A text keeps the sizes it once told, also for new words, until it is laid out or told to forget them. This one leaves the window alone.
+pub const FORGET_SIZE: Java = Java { at: 205, on: c"android/view/View", name: c"forceLayout", sig: c"()V" }
 pub const MEASURED_W: Java = Java { at: 48, on: c"android/view/View", name: c"getMeasuredWidth", sig: c"()I" }
 pub const MEASURED_H: Java = Java { at: 49, on: c"android/view/View", name: c"getMeasuredHeight", sig: c"()I" }
 pub const WIDTH: Java = Java { at: 50, on: c"android/view/View", name: c"getWidth", sig: c"()I" }

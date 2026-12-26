@@ -1,0 +1,4 @@
+/// The parts for whoever builds an app: changes of its code show at once, and the alarm of the iPhone. An app writes nothing for either.
+/// `Cmds.alarm_set` is in cmds.blood. The development part is not here, so that no app for others can have it: it is in tools/live, and
+/// tools/live.py puts it into a copy of the framework.
+namespace bone

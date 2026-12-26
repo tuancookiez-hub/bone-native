@@ -22,12 +22,14 @@ pub fn set_owner(this: u64, box: u64) needs { Kit, std.Unsafe } {
 pub struct Method { pub name: std.ffi.CStr, pub call: u64, pub types: std.ffi.CStr }
 
 /// Makes the classes `BoneApp`, `BoneScene`, `BoneRoot`, `BoneScroll` and `BoneBox`, and hands the program to UIKit.
-pub fn begin(argc: i32, argv: u64, scene: Method, touch: Vec<Method>, root: Vec<Method>, press: Vec<Method>) -> i32 needs { Kit } {
-    Kit.end_class(Kit.new_class(Kit.class(c"UIResponder"), c"BoneApp", 0))
+pub fn begin(argc: i32, argv: u64, scene: Method, touch: Vec<Method>, root: Vec<Method>, press: Vec<Method>) -> i32 needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit } {
+    let app = Kit.new_class(Kit.class(c"UIResponder"), c"BoneApp", 0)
     let s = Kit.new_class(Kit.class(c"UIResponder"), c"BoneScene", 0)
     let _ = Kit.add_method(s, Kit.sel(scene.name), scene.call, scene.types)
     adopt(s, c"UISceneDelegate")
     adopt(s, c"UIWindowSceneDelegate")
+    more_classes(app, s)
+    Kit.end_class(app)
     Kit.end_class(s)
     let r = Kit.new_class(Kit.class(c"UIView"), c"BoneRoot", 0)
     let _ = Kit.add_field(r, c"_bone", 8, 3, c"Q")
@@ -57,6 +59,7 @@ pub fn new_root() -> u64 needs { Kit } { Kit.make(Kit.class(c"BoneRoot")).raw }
 
 /// Shows it.
 pub fn open_window(scene: u64, root: u64) needs { Kit } {
+    Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"bonePage"), root, 0)
     let window = Kit.make(Kit.class(c"UIWindow"))
     Kit.set_scene(window, Obj { raw: scene })
     let page = Kit.make(Kit.class(c"UIViewController"))

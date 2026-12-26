@@ -87,7 +87,8 @@ test "only what changed is sent" {
     t.press("card/add")
     assert t.prop("card/add", "opacity") == "0.5"
     let mid = t.screen.ops
-    assert mid - before == 5
+    // The button and the root. The card around it stays as it is, so it is not told.
+    assert mid - before == 3
     t.release("card/add")
     assert t.prop("card/add", "opacity") == ""
     assert t.text("card/count") == "2"
@@ -155,4 +156,54 @@ test "a change is not animated when the phone asks for less motion" {
         assert t.prop("count", "height") == "40.0"
         assert t.screen.animations == if reduce_motion { 0 } else { 2 }
     }
+}
+
+priv struct Steps { step: u64 = 0 }
+
+@derive(Copy, Eq)
+priv enum StepsMsg { Next }
+
+priv fn on_steps(mut s: Steps, move _: StepsMsg, mut _: Cmds<StepsMsg>) { s.step += 1 }
+
+/// Each step changes one more thing.
+priv fn draw_steps(s: Steps, mut v: View<StepsMsg>) {
+    v.col("card", Style { padding: if s.step >= 4 { 20.0 } else { 10.0 }, background: if s.step >= 2 { BLACK } else { WHITE }, move_x: if s.step >= 1 { 5.0 } else { 0.0 } }) { mut v =>
+        v.text("words", if s.step >= 3 { "new" } else { "old" }, Style { font_size: 20.0 })
+        v.on_press(.Next)
+    }
+}
+
+/// What the last changes do to all views together, as the phones read it.
+priv fn changes_in(w: Vec<u32>) -> u32 {
+    let c = Cut {}
+    let does: u32 = 0
+    while c.at < w.len() {
+        let head = c.next(w)
+        let op = head & 255
+        if op != OP_PROPS && op != OP_CHILDREN && op != OP_BOTH { return does }
+        let _ = c.next(w)
+        if op != OP_CHILDREN { does |= c.skip_props(w) }
+        if op != OP_PROPS {
+            does |= if head & REORDER != 0 { CHANGE_REST } else { CHANGE_INSIDE }
+            c.at += c.next(w).to_u64()
+        }
+    }
+    does
+}
+
+test "a phone hears how much a change does" {
+    let t = Test.open<Steps, StepsMsg>(Steps {}, draw_steps, on_steps)
+    let found: Vec<u32> = []
+    for _ in 0..4 {
+        t.app.dispatch(.Next, on_steps)
+        let again = Wire {}
+        again.word(EV_REDRAW)
+        t.step(again)
+        found.push(changes_in(t.app.out.words))
+    }
+    assert found[0] == CHANGE_MOVES
+    assert found[1] == CHANGE_PAINT
+    // New words may need more room.
+    assert found[2] & CHANGE_REST != 0
+    assert found[3] & CHANGE_REST != 0
 }

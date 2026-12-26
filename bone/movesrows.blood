@@ -1,0 +1,607 @@
+/// Rows that are swiped aside to show buttons, and lists that the person puts in another order. bone moves them by itself, the app hears
+/// only what came of it.
+namespace bone
+
+/// A button beside a row.
+pub struct RowAction<Msg> {
+    pub label: str
+    pub msg: Msg
+    pub color: Color = Color { argb: 0xFFE5_3935 }
+    pub ink: Color = Color { argb: 0xFFFF_FFFF }
+    /// The path of an SVG drawing, 24 by 24, or nothing. `lines` draws it as lines instead of filling it.
+    pub icon: str = ""
+    pub lines: bool = false
+    pub width: f32 = 78.0
+    /// Only for the first one of a side: swiping the row all the way does it at once.
+    pub full: bool = false
+    /// The row is gone afterwards, as with Delete. The next row stands in its place at once instead of sliding back.
+    pub gone: bool = false
+}
+
+/// A row and how far it stands aside: below 0 to the left, which shows what is at the right.
+@derive(Copy)
+pub struct Aside {
+    id: Id
+    turn: u32
+    x: f32 = 0.0
+    to: f32 = 0.0
+    hand: bool = false
+    start: f32 = 0.0
+    right: f32 = 0.0
+    left: f32 = 0.0
+    full_right: bool = false
+    full_left: bool = false
+    width: f32 = 0.0
+    /// What the finger that is down now did: it touched the open row, or one of its buttons.
+    tapped: bool = false
+    chose: bool = false
+    gone: bool = false
+}
+
+/// A list that can be put in order. While `live`, the row `from` is in the hand and would land at `to`.
+@derive(Copy)
+pub struct Sorting {
+    id: Id
+    turn: u32
+    count: u64 = 0
+    row: f32 = 1.0
+    lead: f32 = 0.0
+    long: f32 = 0.0
+    live: bool = false
+    from: u64 = 0
+    to: u64 = 0
+    by: f32 = 0.0
+    /// Where the page was at the beginning, and where the list is on the screen.
+    start: f32 = 0.0
+    slot: u32 = NONE
+    top: f32 = 0.0
+    bottom: f32 = 0.0
+    /// How strongly the finger at an edge pulls the page along, from -1 to 1.
+    pull: f32 = 0.0
+    session: u32 = 0
+}
+
+@derive(Copy)
+pub struct SortOptions {
+    /// A row is lifted by holding it. Without this only a `sort_handle` lifts it.
+    pub hold: bool = true
+    /// Behind the row in the hand, for rows without a background of their own.
+    pub background: Color = Color { argb: 0 }
+}
+
+/// Stands for "show the buttons" and "move up" where otherwise the number of a message is. Only a screen reader does these.
+pub const SPOKEN_OPEN: u32 = 0xFFFF_FFFE
+pub const SPOKEN_UP: u32 = 0xFFFF_FFFD
+
+priv const EDGE: f32 = 56.0
+priv const EDGE_SPEED: f32 = 700.0
+
+/// One of the buttons, ready to draw.
+priv struct RowButton { label: str, msg: u32, color: Color, ink: Color, icon: str, lines: bool, width: f32, gone: bool }
+
+/// A row that the finger moves aside, as in a mail app. The first of `right` is at the outer right edge, the first of `left` at the outer
+/// left one; leave out a side with `[]`. Only one row is open at a time, and touching anything else closes it. A screen reader offers a
+/// single button by its name, and several as "Actions".
+pub fn View.swipe_row<Msg>(mut v: View<Msg>, key: str, s: Style, move right: Vec<RowAction<Msg>>, move left: Vec<RowAction<Msg>>, body: |mut View<Msg>| -> ()) {
+    let overflow: Overflow = .Hidden
+    let i = v.begin(key, V_VIEW, Style { overflow, ..s })
+    defer v.close()
+    if v.skips() { return }
+    let id = v.tree.nodes[i.to_u64()].id
+    let full_right = !right.is_empty() && right[0].full
+    let full_left = !left.is_empty() && left[0].full
+    let rights = v.row_buttons(move right)
+    let lefts = v.row_buttons(move left)
+    let at = v.ready_aside(id)
+    v.asides[at].right = buttons_width(rights)
+    v.asides[at].left = buttons_width(lefts)
+    v.asides[at].full_right = full_right
+    v.asides[at].full_left = full_left
+    let count = rights.len() + lefts.len()
+    if count > 0 { v.want(i, M_ACROSS | M_ASIDE) }
+    let x = v.aside_x(at)
+    let front = v.wrap("~front", V_VIEW, Style { move_x: x, grow: 1.0 })
+    if !v.skips() { body(mut v) }
+    v.close()
+    let end = v.tree.nodes.len()
+    let width = v.asides[at].width
+    // The buttons are there only while something of them shows.
+    if x < 0.0 { v.row_side("right", rights, 0.0 - x, full_right && width > 0.0 && 0.0 - x > width * 0.6) }
+    if x > 0.0 { v.row_side("left", lefts, x, full_left && width > 0.0 && x > width * 0.6) }
+    if count > 1 { v.spoken(i, front, end, "Actions", SPOKEN_OPEN) }
+    if count == 1 && !rights.is_empty() { v.spoken(i, front, end, rights[0].label, rights[0].msg) }
+    if count == 1 && !lefts.is_empty() { v.spoken(i, front, end, lefts[0].label, lefts[0].msg) }
+}
+
+priv fn buttons_width(list: Vec<RowButton>) -> f32 {
+    let sum: f32 = 0.0
+    for b in list { sum += b.width }
+    sum
+}
+
+priv fn View.row_buttons<Msg>(mut v: View<Msg>, move list: Vec<RowAction<Msg>>) -> Vec<RowButton> {
+    let out: Vec<RowButton> = []
+    for a in move list {
+        let button = RowButton { label: a.label.clone(), msg: 0, color: a.color, ink: a.ink, icon: a.icon.clone(), lines: a.lines, width: a.width, gone: a.gone }
+        button.msg = v.keep(a.msg)
+        out.push(move button)
+    }
+    out
+}
+
+/// The buttons of one side, in the `open` points that the row left free.
+priv fn View.row_side<Msg>(mut v: View<Msg>, side: str, list: Vec<RowButton>, open: f32, all: bool) {
+    if list.is_empty() { return }
+    let right = side == "right"
+    let overflow: Overflow = .Hidden
+    let _ = v.wrap("~$side", V_VIEW, Style {
+        position: .Absolute, top: 0.0, bottom: 0.0, width: open, overflow
+        right: if right { 0.0 } else { UNSET }, left: if right { UNSET } else { 0.0 }
+    })
+    // They keep their size at first, and grow when the row goes further.
+    let _ = v.wrap("~${side}s", V_VIEW, Style {
+        position: .Absolute, top: 0.0, bottom: 0.0, width: std.num.max(open, buttons_width(list)), dir: .Row, align: .Stretch
+        left: if right { 0.0 } else { UNSET }, right: if right { UNSET } else { 0.0 }
+    })
+    for k in 0..list.len() {
+        let n = if right { list.len() - 1 - k } else { k }
+        let hides = all && n > 0
+        let at = v.begin("~$side$n", V_VIEW, Style {
+            flex: if hides { UNSET } else { list[n].width }, width: if hides { 0.0 } else { UNSET }
+            background: list[n].color, align: .Center, justify: .Center, gap: 4.0, overflow, press_opacity: 0.7
+        })
+        v.tree.nodes[at.to_u64()].press = list[n].msg
+        v.tree.nodes[at.to_u64()].flags |= F_ROW_BUTTON | (if list[n].gone { F_GONE } else { 0 })
+        v.pressable(at.to_u64())
+        v.label(list[n].label)
+        if list[n].icon.len() > 0 { v.small_icon("icon", list[n].icon, 24.0, list[n].ink, list[n].lines) }
+        v.lines("text", list[n].label, 1, Style { color: list[n].ink, font_size: 13.0, weight: .Semibold })
+        v.close()
+    }
+    v.close()
+    v.close()
+}
+
+/// A drawing on a field of 24 by 24, filled or as lines.
+pub fn View.small_icon<Msg>(mut v: View<Msg>, key: str, path: str, size: f32, ink: Color, lines: bool) {
+    let shape = if lines { Shape { fill: .None, stroke: .Solid(ink), stroke_width: 2.0, stroke_cap: .Round, stroke_join: .Round } } else { Shape { fill: .Solid(ink) } }
+    let _ = v.svg_begin(key, Svg { width: size, height: size, vb_width: 24.0, vb_height: 24.0 }, Style {})
+    v.path("d", path, shape)
+    v.close()
+}
+
+/// Offers `label` to a screen reader as the long press of a row: on the first thing in it that can be pressed, or on the row itself.
+/// `msg` is the number of a message, or one of the two above. Fingers do not notice.
+priv fn View.spoken<Msg>(mut v: View<Msg>, row: u32, from: u32, end: u64, label: str, msg: u32) {
+    let at = row
+    for n in from.to_u64()..end {
+        if at == row && v.tree.nodes[n].flags & F_PRESS != 0 { at = n.to_u32() }
+    }
+    if v.tree.nodes[at.to_u64()].long_press != NONE { return }
+    v.tree.nodes[at.to_u64()].long_press = msg
+    v.tree.nodes[at.to_u64()].flags |= F_SPOKEN
+    if v.tree.attr(at, K_HOLD_LABEL) == NONE { v.set_str(at, K_HOLD_LABEL, label) }
+    if at == row && v.tree.attr(at, K_ACCESSIBLE) == NONE { v.set_bool(at, K_ACCESSIBLE, true) }
+}
+
+priv fn View.ready_aside<Msg>(mut v: View<Msg>, id: Id) -> u64 {
+    for i in 0..v.asides.len() {
+        if v.asides[i].id == id {
+            v.asides[i].turn = v.turn
+            return i
+        }
+    }
+    let turn = v.turn
+    v.asides.push(Aside { id, turn })
+    v.asides.len() - 1
+}
+
+priv fn View.spring_of<Msg>(v: View<Msg>, id: Id) -> u64 {
+    for i in 0..v.springs.len() { if v.springs[i].id == id { return i } }
+    v.springs.len()
+}
+
+/// Puts a spring to `x` with a speed. Where it goes is said when it is drawn.
+pub fn View.throw_spring<Msg>(mut v: View<Msg>, id: Id, x: f32, speed: f32) {
+    let at = v.spring_of(id)
+    if at == v.springs.len() { v.start_spring(id, x) }
+    v.springs[at].x = x
+    v.springs[at].v = speed
+}
+
+/// Whether a spring is where it goes to, as far as the eye can tell, when that is 0.
+priv fn View.rests_at_zero<Msg>(v: View<Msg>, at: u64) -> bool { at == v.springs.len() || v.springs[at].x.abs() < 0.3 && v.springs[at].v.abs() < 20.0 }
+
+/// Where the row is drawn now. A row that rests in its place needs no spring.
+priv fn View.aside_x<Msg>(mut v: View<Msg>, at: u64) -> f32 {
+    let a = v.asides[at]
+    if a.hand { return a.x }
+    let id = a.id.child("~aside")
+    let k = v.spring_of(id)
+    if a.to == 0.0 && v.rests_at_zero(k) { return 0.0 }
+    if k == v.springs.len() && v.probe.kind == P_NONE { v.throw_spring(id, 0.0, 0.0) }
+    let x = v.spring_at(id, a.to, SNAPPY)
+    // It must not swing past its place, or the other side would show.
+    let shown = if a.to < 0.0 || a.to == 0.0 && a.x < 0.0 { std.num.min(x, 0.0) } else { std.num.max(x, 0.0) }
+    if v.probe.kind == P_NONE && shown != 0.0 { v.asides[at].x = shown }
+    shown
+}
+
+/// A finger came down: open rows close when it is elsewhere. False when it is on the open row itself, which then presses nothing.
+pub fn Runtime.aside_touched<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, slot: u32) -> bool {
+    let press = true
+    let node = r.view.tree.find_slot(slot)
+    for i in 0..r.view.asides.len() {
+        r.view.asides[i].tapped = false
+        r.view.asides[i].chose = false
+        if r.view.asides[i].to == 0.0 { continue }
+        if node == NONE || !r.view.tree.inside(node, r.view.asides[i].id) {
+            r.view.asides[i].to = 0.0
+            r.dirty = true
+            continue
+        }
+        let at = node
+        while at != NONE && r.view.tree.nodes[at.to_u64()].flags & F_ROW_BUTTON == 0 { at = r.view.tree.nodes[at.to_u64()].parent }
+        if at == NONE {
+            r.view.asides[i].tapped = true
+            press = false
+        } else {
+            r.view.asides[i].chose = true
+            r.view.asides[i].gone = r.view.tree.nodes[at.to_u64()].flags & F_GONE != 0
+        }
+    }
+    press
+}
+
+/// All fingers left. A row that was only touched closes, and so does one whose button was pressed.
+pub fn Runtime.aside_lifted<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    for i in 0..r.view.asides.len() {
+        let a = r.view.asides[i]
+        if !a.tapped && !a.chose { continue }
+        r.view.asides[i].tapped = false
+        r.view.asides[i].chose = false
+        // The press may have been taken back by leaving the button.
+        if a.chose && !r.press.inside { continue }
+        r.aside_close(i, a.chose && a.gone)
+    }
+}
+
+priv fn Runtime.aside_close<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64, now: bool) {
+    r.view.asides[i].to = 0.0
+    r.view.asides[i].hand = false
+    if now {
+        r.view.asides[i].x = 0.0
+        r.view.throw_spring(r.view.asides[i].id.child("~aside"), 0.0, 0.0)
+    }
+    r.dirty = true
+}
+
+/// A list begins to scroll: no row stays open.
+pub fn Runtime.asides_close<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    for i in 0..r.view.asides.len() { if r.view.asides[i].to != 0.0 { r.aside_close(i, false) } }
+}
+
+pub fn Runtime.aside_begins<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, w: GripWish) {
+    for i in 0..r.view.asides.len() {
+        r.view.asides[i].tapped = false
+        r.view.asides[i].chose = false
+        if r.view.asides[i].id != w.id {
+            r.view.asides[i].to = 0.0
+            continue
+        }
+        // From where it is seen now, also when it was still moving.
+        let k = r.view.spring_of(w.id.child("~aside"))
+        let x = if k < r.view.springs.len() { r.view.springs[k].x } else { r.view.asides[i].to }
+        r.view.asides[i].start = x
+        r.view.asides[i].x = x
+        r.view.asides[i].hand = true
+        r.view.asides[i].width = w.width
+    }
+    r.dirty = true
+}
+
+/// Beyond the last button it moves only a little, except where the whole way means something.
+priv fn Aside.held_in(a: Aside, x: f32) -> f32 {
+    if x < 0.0 {
+        if a.right <= 0.0 { return 0.0 }
+        if a.full_right && a.width > 0.0 { return std.num.max(x, 0.0 - a.width) }
+        return if x < 0.0 - a.right { 0.0 - a.right + (x + a.right) * 0.25 } else { x }
+    }
+    if a.left <= 0.0 { return 0.0 }
+    if a.full_left && a.width > 0.0 { return std.num.min(x, a.width) }
+    if x > a.left { a.left + (x - a.left) * 0.25 } else { x }
+}
+
+/// Which button the whole way does: its key, or nothing.
+priv fn Aside.whole_way(a: Aside, x: f32) -> str {
+    if a.width <= 0.0 { return "" }
+    if a.full_right && x < a.width * -0.6 { return "~right0" }
+    if a.full_left && x > a.width * 0.6 { "~left0" } else { "" }
+}
+
+pub fn Runtime.aside_moves<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, dx: f32) {
+    for i in 0..r.view.asides.len() {
+        let a = r.view.asides[i]
+        if !a.hand { continue }
+        let x = a.held_in(a.start + dx)
+        // The person feels where letting go would do it.
+        if a.whole_way(x) != a.whole_way(a.x) { r.feel("medium") }
+        r.view.asides[i].x = x
+        r.dirty = true
+    }
+}
+
+/// The finger let go of the row: it opens, closes, or does its first button at once.
+pub fn Runtime.aside_ends<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, speed: f32, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+    for i in 0..r.view.asides.len() {
+        let a = r.view.asides[i]
+        if !a.hand { continue }
+        r.view.asides[i].hand = false
+        r.dirty = true
+        let spring = a.id.child("~aside")
+        let whole = a.whole_way(a.x)
+        // Moving back at the end takes it back.
+        if whole.len() > 0 && speed * a.x > -300.0 * a.x.abs() {
+            let at = r.view.tree.find(a.id.child(whole))
+            r.view.throw_spring(spring, a.x, 0.0)
+            if at == NONE {
+                r.aside_close(i, false)
+                return
+            }
+            r.aside_close(i, r.view.tree.nodes[at.to_u64()].flags & F_GONE != 0)
+            let m = r.view.tree.nodes[at.to_u64()].press
+            if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+            return
+        }
+        r.view.asides[i].to = if a.x < 0.0 && (speed < -300.0 || speed < 300.0 && a.x < a.right / -2.0) {
+            0.0 - a.right
+        } else if a.x > 0.0 && (speed > 300.0 || speed > -300.0 && a.x > a.left / 2.0) {
+            a.left
+        } else {
+            0.0
+        }
+        r.view.throw_spring(spring, a.x, std.num.max(-2000.0, std.num.min(2000.0, speed)))
+    }
+}
+
+/// What only a screen reader does: show the buttons of a row, or move a row up.
+pub fn Runtime.spoken_does<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, node: u32, what: u32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    if what == SPOKEN_OPEN {
+        for i in 0..r.view.asides.len() {
+            let a = r.view.asides[i]
+            r.view.asides[i].to = if !r.view.tree.inside(node, a.id) || a.to != 0.0 { 0.0 } else if a.right > 0.0 { 0.0 - a.right } else { a.left }
+        }
+        r.dirty = true
+        return
+    }
+    let (list, row) = r.sort_place(node)
+    if list == r.view.sorts.len() || row == 0 { return }
+    r.sorted(r.view.sorts[list].id, row, row - 1, draw, on)
+}
+
+// Lists in another order.
+
+/// A list like `View.list` whose rows the person drags to another place: hold a row, then move it. All rows are `row` points high. When a
+/// row lands elsewhere, `moved` tells from where to where; take it out of your list at the first place and put it in at the second. The
+/// page scrolls along at its edges. A screen reader offers "Move up".
+pub fn View.sort_list<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, moved: |u64, u64| -> Msg, body: |mut View<Msg>, u64| -> ()) {
+    v.sort_list_with(key, count, row, s, SortOptions {}, moved, body)
+}
+
+pub fn View.sort_list_with<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, o: SortOptions, moved: |u64, u64| -> Msg, body: |mut View<Msg>, u64| -> ()) {
+    let id = v.id(key)
+    let s = v.above_home(s)
+    let i = v.open_scroll(key, s, ScrollOptions {}, false)
+    v.tree.nodes[i.to_u64()].flags |= F_LIST
+    defer v.close()
+    if v.probing(id, P_MOVED) {
+        v.reply = .Some(moved(v.probe.x.to_u64(), v.probe.y.to_u64()))
+        return
+    }
+    let (left, top, right, bottom) = s.insides()
+    let long = count.to_f32() * row + top + bottom
+    let page = v.open_content(Style { height: long }, false)
+    v.tree.nodes[page.to_u64()].style.height = long
+    defer v.close()
+    let (first, last) = v.window(id, count, row)
+    let at = v.ready_sort(id)
+    v.sorts[at].count = count
+    v.sorts[at].row = row
+    v.sorts[at].lead = top
+    v.sorts[at].long = long
+    let m = v.sorts[at]
+    if m.live && m.pull != 0.0 { v.moving = true }
+    // The row in the hand stays, also when its place has left the screen: the finger is on it.
+    let rows: Vec<u64> = []
+    if m.live && m.from < first { rows.push(m.from) }
+    for n in first..last { rows.push(n) }
+    if m.live && m.from >= last && m.from < count { rows.push(m.from) }
+    for n in rows {
+        let cell = v.sort_cell(m, n, Style { position: .Absolute, left, right, height: row, top: top + n.to_f32() * row }, o)
+        if o.hold { v.want(cell, M_SORT | M_HELD | M_ACROSS | M_DOWN) }
+        let inside = v.wrap("~row", V_VIEW, Style { flex: 1.0 })
+        if !v.skips() { body(mut v, n) }
+        v.close()
+        let end = v.tree.nodes.len()
+        if n > 0 { v.spoken(cell, inside, end, "Move up", SPOKEN_UP) }
+        v.close()
+    }
+}
+
+/// Opens the box of one row, moved to where it is seen now.
+priv fn View.sort_cell<Msg>(mut v: View<Msg>, m: Sorting, n: u64, place: Style, o: SortOptions) -> u32 {
+    let id = v.id("$n")
+    if m.live && n == m.from {
+        return v.begin("$n", V_VIEW, Style {
+            move_y: m.by, z: 10.0, scale: 1.02, background: o.background
+            shadow_color: BLACK.fade(0.28), shadow_blur: 18.0, shadow_y: 5.0, ..place
+        })
+    }
+    if m.live {
+        let to = if m.from < n && n <= m.to { 0.0 - m.row } else if m.to <= n && n < m.from { m.row } else { 0.0 }
+        // Another name each time, because the rows stand elsewhere afterwards.
+        let move_y = v.spring_at(id.child("~make${m.session}"), to, SNAPPY)
+        return v.begin("$n", V_VIEW, Style { move_y, ..place })
+    }
+    // The row that was let go moves the rest of the way.
+    let lift = id.child("~lift")
+    if v.rests_at_zero(v.spring_of(lift)) { return v.begin("$n", V_VIEW, place) }
+    let move_y = v.spring_at(lift, 0.0, SNAPPY)
+    v.begin("$n", V_VIEW, Style { move_y, z: 5.0, background: o.background, ..place })
+}
+
+priv fn View.ready_sort<Msg>(mut v: View<Msg>, id: Id) -> u64 {
+    for i in 0..v.sorts.len() {
+        if v.sorts[i].id == id {
+            v.sorts[i].turn = v.turn
+            return i
+        }
+    }
+    let turn = v.turn
+    v.sorts.push(Sorting { id, turn })
+    v.sorts.len() - 1
+}
+
+/// The part of a row in a `sort_list` that lifts it at once, without holding: usually a small drawing of lines at its end.
+pub fn View.sort_handle<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>| -> ()) {
+    let i = v.begin(key, V_VIEW, s)
+    v.want(i, M_SORT | M_FIRM | M_DOWN | M_ACROSS)
+    defer v.close()
+    if !v.skips() { body(mut v) }
+}
+
+/// Rows that are no longer drawn are forgotten.
+pub fn View.drop_rows<Msg>(mut v: View<Msg>) {
+    let turn = v.turn
+    v.asides.retain { a => a.turn == turn }
+    v.sorts.retain { s => s.turn == turn }
+}
+
+/// The list around a node, by its place in `sorts`, and the number of the row.
+priv fn Runtime.sort_place<S: std.Storable, Msg: std.Clone + std.Storable>(r: Runtime<S, Msg>, node: u32) -> (u64, u64) {
+    let at = node
+    // The two nodes before this one on the way up.
+    let below = NONE
+    let row = NONE
+    while at != NONE {
+        for i in 0..r.view.sorts.len() {
+            if r.view.sorts[i].id != r.view.tree.nodes[at.to_u64()].id { continue }
+            // Between the list and the row is the page that scrolls.
+            if row == NONE { return (r.view.sorts.len(), 0) }
+            let m = r.view.sorts[i]
+            let n = ((r.view.tree.nodes[row.to_u64()].style.top - m.lead) / m.row).round()
+            return (i, if n < 0.0 { 0 } else { n.to_u64() })
+        }
+        row = below
+        below = at
+        at = r.view.tree.nodes[at.to_u64()].parent
+    }
+    (r.view.sorts.len(), 0)
+}
+
+priv fn Runtime.page_y<S: std.Storable, Msg: std.Clone + std.Storable>(r: Runtime<S, Msg>, id: Id) -> f32 {
+    for i in 0..r.view.scrolls.len() { if r.view.scrolls[i].id == id { return r.view.scrolls[i].y } }
+    0.0
+}
+
+pub fn Runtime.sort_begins<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, w: GripWish) {
+    let node = r.view.tree.find(w.id)
+    if node == NONE { return }
+    let (list, row) = r.sort_place(node)
+    if list == r.view.sorts.len() || row >= r.view.sorts[list].count { return }
+    let id = r.view.sorts[list].id
+    let at = r.view.tree.find(id)
+    let slot = r.view.tree.nodes[at.to_u64()].slot
+    let start = r.page_y(id)
+    let was = r.view.sorts[list]
+    r.view.sorts[list] = Sorting { live: true, from: row, to: row, by: 0.0, start, slot, top: 0.0, bottom: 0.0, pull: 0.0, session: was.session + 1, ..was }
+    r.out.word(OP_MEASURE)
+    r.out.word(slot)
+    // A finger that was held has been felt already.
+    if w.wants & M_HELD == 0 { r.feel("medium") }
+    r.dirty = true
+}
+
+pub fn Runtime.sort_rect<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, slot: u32, top: f32, height: f32) {
+    for i in 0..r.view.sorts.len() {
+        if !r.view.sorts[i].live || r.view.sorts[i].slot != slot { continue }
+        r.view.sorts[i].top = top
+        r.view.sorts[i].bottom = top + height
+    }
+}
+
+/// Puts the row under the finger, and finds where it would land.
+pub fn Runtime.sort_moves<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    for i in 0..r.view.sorts.len() {
+        let m = r.view.sorts[i]
+        if !m.live { continue }
+        if m.count == 0 {
+            r.view.sorts[i].live = false
+            continue
+        }
+        let place = m.from.to_f32() * m.row
+        let last = (m.count - 1).to_f32() * m.row
+        let y = std.num.max(0.0, std.num.min(place + r.grip.y - r.grip.base_y + r.page_y(m.id) - m.start, last))
+        let to = std.num.min((y / m.row).round().to_u64(), m.count - 1)
+        if to != m.to { r.feel("select") }
+        r.view.sorts[i].by = y - place
+        r.view.sorts[i].to = to
+        let near = m.bottom > m.top
+        r.view.sorts[i].pull = if near && r.grip.y < m.top + EDGE {
+            0.0 - std.num.min(1.0, (m.top + EDGE - r.grip.y) / EDGE)
+        } else if near && r.grip.y > m.bottom - EDGE {
+            std.num.min(1.0, (r.grip.y - m.bottom + EDGE) / EDGE)
+        } else {
+            0.0
+        }
+        r.dirty = true
+    }
+}
+
+/// While the finger is at an edge, each frame scrolls a little.
+pub fn Runtime.sort_frame<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, seconds: f32) {
+    for i in 0..r.view.sorts.len() {
+        let m = r.view.sorts[i]
+        if !m.live || m.pull == 0.0 { continue }
+        for k in 0..r.view.scrolls.len() {
+            if r.view.scrolls[k].id != m.id { continue }
+            let was = r.view.scrolls[k].y
+            let most = std.num.max(0.0, m.long - (m.bottom - m.top))
+            let y = std.num.max(0.0, std.num.min(was + m.pull * EDGE_SPEED * std.num.min(seconds, 0.05), most))
+            if y == was { continue }
+            r.view.scrolls[k].y = y
+            r.command(m.id, C_SCROLL_TO, "[0,$y,false]")
+        }
+        r.sort_moves()
+    }
+}
+
+/// The finger let go. The row stays where it is seen and moves into its new place.
+pub fn Runtime.sort_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, done: bool, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    for i in 0..r.view.sorts.len() {
+        let m = r.view.sorts[i]
+        if !m.live { continue }
+        let to = if done { m.to } else { m.from }
+        r.view.sorts[i].live = false
+        r.view.sorts[i].pull = 0.0
+        let rest = m.by - (to.to_f32() - m.from.to_f32()) * m.row
+        r.view.throw_spring(m.id.child("$to").child("~lift"), rest, 0.0)
+        r.dirty = true
+        if to != m.from { r.sorted(m.id, m.from, to, draw, on) }
+        return
+    }
+}
+
+/// The app hears that a row has another place.
+priv fn Runtime.sorted<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, id: Id, from: u64, to: u64, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let at = r.view.tree.find(id)
+    if at == NONE { return }
+    let trail = r.trail(r.view.tree.nodes[at.to_u64()].parent)
+    r.ask_view(Probe { id, kind: P_MOVED, trail: move trail, x: from.to_f32(), y: to.to_f32() }, draw, on)
+}

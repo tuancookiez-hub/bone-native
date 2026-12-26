@@ -1,0 +1,146 @@
+/// Where Android comes in, in a development build only: it goes in the place of droid/door.blood, see tools/live.py. New code comes as a
+/// library of the same app. It is opened beside the old one, gets the state as text, and tells Java its own functions instead of the old
+/// ones. The page and the process stay.
+namespace droid
+
+extern service LiveCalls { @c_symbol("bone_live_back") fn back() -> std.ffi.CFn<fn(u64, u64) -> u64>; }
+
+@export("ANativeActivity_onCreate")
+pub fn start(activity: u64, saved: u64, size: u64) {
+    provide { std.Unsafe } { provide { bone.Vm, bone.LiveDoor, Calls, LiveCalls } {
+        begin_page(activity)
+        let at = std.ffi.MutPtr.from_raw<u64>(activity + 56).read()
+        if at == 0 { return }
+        let d = bone.Droid { env: std.ffi.MutPtr.from_raw<u64>(activity + 16).read(), at }
+        if d.get(bone.D_LIVE) != 0 { return }
+        let desk = bone.live_desk(bone.live_read(std.ffi.MutPtr.from_raw<u64>(activity + 32).read()), false)
+        bone.live_put_word(desk, bone.L_AT, at)
+        bone.live_put_word(desk, bone.L_BACK, LiveCalls.back().raw())
+        d.set(bone.D_LIVE, desk)
+        let text = d.live_saved()
+        if text.len() > 0 {
+            // tools/live.py started the app again, so it goes on where it was.
+            if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
+                let lost = it.host.live_wear(text, false, false)
+                std.hot.box_put<App>(d.get(bone.D_APP), move it)
+                if !lost.is_empty() { d.live_cover(bone.live_lost(lost), true) }
+            }
+        }
+        bone.live_begin(desk, bone.LiveDoor.droid().raw())
+    } }
+}
+
+/// Android always comes in through the first library. When newer code runs the app, that has to fill the new page.
+fn live_again(d: bone.Droid) -> bool needs { bone.Vm, std.Unsafe } {
+    let desk = d.get(bone.D_LIVE)
+    if desk == 0 || bone.live_word(desk, bone.L_COUNT) == 0 { return false }
+    bone.live_put_word(desk, bone.L_COVER, 0)
+    d.later(bone.AT_LIVE_PAGE, 0, 0)
+    true
+}
+
+/// After each event the app is written down, so that new code can go on even when the old one stopped in the middle.
+fn live_after(mut h: bone.DroidHost<app.State, app.Msg>, what: u32) needs { bone.Vm, std.Unsafe } {
+    let d = h.d
+    let desk = d.get(bone.D_LIVE)
+    if desk == 0 || what == bone.AT_FRAME || what == bone.AT_SCROLL || what == bone.AT_TOUCH { return }
+    let text = h.live_text()
+    if text == bone.live_read(bone.live_word(desk, bone.L_PACK)) { return }
+    d.live_set_text(bone.L_PACK, text)
+    d.live_save(text)
+}
+
+/// True when the news were for the development part. On the main thread.
+fn live_heard(d: bone.Droid, kind: u32, args: u64) -> bool needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
+    if kind < bone.AT_LIVE_VISIT || kind > bone.AT_LIVE_PAGE { return false }
+    d.frame()
+    if kind == bone.AT_LIVE_HIDE {
+        d.live_uncover()
+    } else if kind == bone.AT_LIVE_VISIT {
+        live_visit(d)
+    } else if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
+        if kind == bone.AT_LIVE_PAGE { it.host.again() } else { let _ = it.host.night_call("play", "[]") }
+        std.hot.box_put<App>(d.get(bone.D_APP), move it)
+    }
+    d.end_frame()
+    true
+}
+
+fn live_visit(d: bone.Droid) needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
+    let desk = d.get(bone.D_LIVE)
+    if bone.live_word(desk, bone.L_STAGE) != 1 { return }
+    let kind = bone.live_word(desk, bone.L_KIND)
+    if kind == bone.LIVE_TEXT {
+        d.live_cover(bone.live_read(bone.live_word(desk, bone.L_TEXT)), false)
+    } else if kind == bone.LIVE_FINE {
+        d.live_uncover()
+    } else if !live_swap(d, desk) {
+        return
+    }
+    bone.live_put_word(desk, bone.L_STAGE, 2)
+}
+
+/// False when the app is busy, and this comes again.
+fn live_swap(d: bone.Droid, desk: u64) -> bool needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
+    let box = d.get(bone.D_APP)
+    let take = bone.live_word(desk, bone.L_TAKE)
+    if std.hot.try_box_take<App>(box) is .Some(it) {
+        d.live_set_text(bone.L_PACK, it.host.live_text())
+        bone.live_put_word(desk, bone.L_SHARED, it.host.sound.shared)
+        let plays = it.host.sound.playing
+        if bone.Vm.word1(take, d.env, desk) == 1 {
+            it.host.live_leave()
+            if plays { d.later(bone.AT_LIVE_PLAY, 0, 0) }
+            return true
+        }
+        // The new code stopped before it could show anything, so the old one goes on.
+        let _ = bone.Vm.word1(bone.live_word(desk, bone.L_BACK), d.env, d.at)
+        d.set(bone.D_APP, box)
+        std.hot.box_put<App>(box, move it)
+        live_stopped(d, desk)
+        return true
+    }
+    let tries = bone.live_word(desk, bone.L_TRIES) + 1
+    bone.live_put_word(desk, bone.L_TRIES, tries)
+    if tries < 20 {
+        d.later(bone.AT_LIVE_VISIT, 0, 20)
+        return false
+    }
+    // The old code stopped in the middle. What it last wrote down is still there.
+    d.live_wipe()
+    if bone.Vm.word1(take, d.env, desk) != 1 { live_stopped(d, desk) }
+    true
+}
+
+/// Tells Java the functions of this library again, after newer code could not begin.
+@c_fn("bone_live_back")
+pub fn live_back(env: u64, at: u64) -> u64 { provide { std.Unsafe } { provide { bone.Vm, Calls } { if teach(bone.Droid { env, at }) { 1 } else { 0 } } } }
+
+fn live_stopped(d: bone.Droid, desk: u64) needs { bone.Vm, std.Unsafe } {
+    let ask = bone.live_word(desk, bone.L_WHY)
+    let why = if ask == 0 { "" } else { bone.live_read(bone.Vm.word1(ask, 0, 0)) }
+    let text = "The new code stopped while it began. The app goes on with the old one.\n$why"
+    d.live_cover(text, false)
+    d.live_set_text(bone.L_REPLY, "no: $text")
+}
+
+/// The old code calls this in the new library, on the main thread. 1 when the app runs here now; 0, also after a fault of Blood, when not.
+@export("bone_live_take")
+pub fn live_take(env: u64, desk: u64) -> u64 {
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio, Calls, LiveCalls } { provide { bone.DroidRuler } {
+        let d = bone.Droid { env, at: bone.live_word(desk, bone.L_AT) }
+        if !teach(d) { return 0 }
+        let shared = bone.Vm.room(1, bone.SHARED_BYTES)
+        bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
+        bone.live_sound(shared, bone.live_word(desk, bone.L_SHARED))
+        let host = bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw(), Calls.broken().raw())
+        let lost = host.live_wear(bone.live_read(bone.live_word(desk, bone.L_PACK)), true, bone.live_word(desk, bone.L_KIND) == bone.LIVE_FRESH)
+        d.set(bone.D_APP, std.hot.box_new<App>(App { host: move host }))
+        tell(d, bone.AT_LAYOUT, 0, 0)
+        bone.live_put_word(desk, bone.L_BACK, LiveCalls.back().raw())
+        let text = bone.live_lost(lost)
+        d.live_set_text(bone.L_REPLY, text)
+        if lost.is_empty() { d.live_uncover() } else { d.live_cover(text, true) }
+        1
+    } } }
+}

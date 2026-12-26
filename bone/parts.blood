@@ -1,0 +1,7 @@
+/// Which of the larger parts this app uses. Written by tools/names.py.
+namespace bone
+
+pub const HAS_PICK: bool = false
+pub const HAS_FRAME: bool = false
+pub const HAS_PERSON: bool = false
+pub const HAS_SHOP: bool = false

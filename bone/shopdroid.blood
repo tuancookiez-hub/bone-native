@@ -1,0 +1,706 @@
+/// Purchases, and notifications from a server: Android's part. Its news are 300 to 399; those from 390 come on threads of their own. Its requests to
+/// other pages have the same numbers. Its Java methods have the places 1400 to 1599.
+///
+/// Both are Google's own Java libraries, which tools/libs.sh puts into an app that asks for them: Play Billing and Firebase Cloud Messaging. Blood
+/// calls them like the rest of Android. An answer comes on any thread, so `shop_work` only holds what it was given and sends it to the main one.
+namespace bone
+
+/// Kinds of news, as they come. On the main thread they are 80 less.
+priv const SHOP_READY: u32 = 390
+priv const SHOP_PAID: u32 = 391
+priv const SHOP_FOUND: u32 = 392
+priv const SHOP_HAVE: u32 = 393
+priv const SHOP_DONE: u32 = 395
+priv const PUSH_NEWS: u32 = 396
+priv const PUSH_ENDS: u32 = 397
+priv const SHOP_AGAIN: u32 = 80
+/// The request for the permission to show notifications.
+priv const PUSH_ASKS: i32 = 300
+
+/// A purchase that Google has told of.
+priv struct ShopSlip { token: str, product: str, count: i64 = 1, kept: bool = false }
+
+pub struct ShopDroid {
+    wares: Vec<Ware> = []
+    /// Google's client, and what it is doing: 0 nothing, 1 it connects, 2 it is there.
+    client: u64 = 0
+    stage: u32 = 0
+    /// Google's descriptions, which it wants back to buy something, and how many answers are still to come.
+    products: Vec<(str, u64)> = []
+    unknown: Vec<str> = []
+    asked: u32 = 0
+    /// Why one of these answers was none.
+    trouble: str = ""
+    /// What is owned, as the answers come, and how many are still to come.
+    have: Vec<ShopSlip> = []
+    looks: u32 = 0
+    /// Whether the app waits for `Owned`, or it is only a look after the app came back.
+    aloud: bool = false
+    /// Purchases of which the app has heard since it started.
+    told: Vec<str> = []
+    known: Vec<ShopSlip> = []
+    buying: str = ""
+    /// Whether messages are heard, and how many were shown.
+    hears: bool = false
+    asks: bool = false
+    shown: i32 = 0
+}
+
+priv const SHOP_BILL_BUILDER: Java = Java { at: 1400, on: c"com/android/billingclient/api/BillingClient", name: c"newBuilder", sig: c"(Landroid/content/Context;)Lcom/android/billingclient/api/BillingClient$$Builder;" }
+priv const SHOP_BILL_HEARS: Java = Java { at: 1401, on: c"com/android/billingclient/api/BillingClient$$Builder", name: c"setListener", sig: c"(Lcom/android/billingclient/api/PurchasesUpdatedListener;)Lcom/android/billingclient/api/BillingClient$$Builder;" }
+priv const SHOP_BILL_PENDS: Java = Java { at: 1402, on: c"com/android/billingclient/api/BillingClient$$Builder", name: c"enablePendingPurchases", sig: c"(Lcom/android/billingclient/api/PendingPurchasesParams;)Lcom/android/billingclient/api/BillingClient$$Builder;" }
+priv const SHOP_BILL_AGAIN: Java = Java { at: 1403, on: c"com/android/billingclient/api/BillingClient$$Builder", name: c"enableAutoServiceReconnection", sig: c"()Lcom/android/billingclient/api/BillingClient$$Builder;" }
+priv const SHOP_BILL_DONE: Java = Java { at: 1404, on: c"com/android/billingclient/api/BillingClient$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/BillingClient;" }
+priv const SHOP_PENDS_BUILDER: Java = Java { at: 1405, on: c"com/android/billingclient/api/PendingPurchasesParams", name: c"newBuilder", sig: c"()Lcom/android/billingclient/api/PendingPurchasesParams$$Builder;" }
+priv const SHOP_PENDS_ONCE: Java = Java { at: 1406, on: c"com/android/billingclient/api/PendingPurchasesParams$$Builder", name: c"enableOneTimeProducts", sig: c"()Lcom/android/billingclient/api/PendingPurchasesParams$$Builder;" }
+priv const SHOP_PENDS_DONE: Java = Java { at: 1407, on: c"com/android/billingclient/api/PendingPurchasesParams$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/PendingPurchasesParams;" }
+priv const SHOP_BILL_START: Java = Java { at: 1408, on: c"com/android/billingclient/api/BillingClient", name: c"startConnection", sig: c"(Lcom/android/billingclient/api/BillingClientStateListener;)V" }
+priv const SHOP_BILL_PRODUCTS: Java = Java { at: 1410, on: c"com/android/billingclient/api/BillingClient", name: c"queryProductDetailsAsync", sig: c"(Lcom/android/billingclient/api/QueryProductDetailsParams;Lcom/android/billingclient/api/ProductDetailsResponseListener;)V" }
+priv const SHOP_BILL_PURCHASES: Java = Java { at: 1411, on: c"com/android/billingclient/api/BillingClient", name: c"queryPurchasesAsync", sig: c"(Lcom/android/billingclient/api/QueryPurchasesParams;Lcom/android/billingclient/api/PurchasesResponseListener;)V" }
+priv const SHOP_BILL_BUY: Java = Java { at: 1412, on: c"com/android/billingclient/api/BillingClient", name: c"launchBillingFlow", sig: c"(Landroid/app/Activity;Lcom/android/billingclient/api/BillingFlowParams;)Lcom/android/billingclient/api/BillingResult;" }
+priv const SHOP_BILL_USE: Java = Java { at: 1413, on: c"com/android/billingclient/api/BillingClient", name: c"consumeAsync", sig: c"(Lcom/android/billingclient/api/ConsumeParams;Lcom/android/billingclient/api/ConsumeResponseListener;)V" }
+priv const SHOP_BILL_KEEP: Java = Java { at: 1414, on: c"com/android/billingclient/api/BillingClient", name: c"acknowledgePurchase", sig: c"(Lcom/android/billingclient/api/AcknowledgePurchaseParams;Lcom/android/billingclient/api/AcknowledgePurchaseResponseListener;)V" }
+priv const SHOP_RESULT_CODE: Java = Java { at: 1415, on: c"com/android/billingclient/api/BillingResult", name: c"getResponseCode", sig: c"()I" }
+priv const SHOP_RESULT_WORDS: Java = Java { at: 1416, on: c"com/android/billingclient/api/BillingResult", name: c"getDebugMessage", sig: c"()Ljava/lang/String;" }
+priv const SHOP_ASKS_BUILDER: Java = Java { at: 1417, on: c"com/android/billingclient/api/QueryProductDetailsParams", name: c"newBuilder", sig: c"()Lcom/android/billingclient/api/QueryProductDetailsParams$$Builder;" }
+priv const SHOP_ASKS_LIST: Java = Java { at: 1418, on: c"com/android/billingclient/api/QueryProductDetailsParams$$Builder", name: c"setProductList", sig: c"(Ljava/util/List;)Lcom/android/billingclient/api/QueryProductDetailsParams$$Builder;" }
+priv const SHOP_ASKS_DONE: Java = Java { at: 1419, on: c"com/android/billingclient/api/QueryProductDetailsParams$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/QueryProductDetailsParams;" }
+priv const SHOP_ASK_BUILDER: Java = Java { at: 1420, on: c"com/android/billingclient/api/QueryProductDetailsParams$$Product", name: c"newBuilder", sig: c"()Lcom/android/billingclient/api/QueryProductDetailsParams$$Product$$Builder;" }
+priv const SHOP_ASK_ID: Java = Java { at: 1421, on: c"com/android/billingclient/api/QueryProductDetailsParams$$Product$$Builder", name: c"setProductId", sig: c"(Ljava/lang/String;)Lcom/android/billingclient/api/QueryProductDetailsParams$$Product$$Builder;" }
+priv const SHOP_ASK_KIND: Java = Java { at: 1422, on: c"com/android/billingclient/api/QueryProductDetailsParams$$Product$$Builder", name: c"setProductType", sig: c"(Ljava/lang/String;)Lcom/android/billingclient/api/QueryProductDetailsParams$$Product$$Builder;" }
+priv const SHOP_ASK_MADE: Java = Java { at: 1423, on: c"com/android/billingclient/api/QueryProductDetailsParams$$Product$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/QueryProductDetailsParams$$Product;" }
+priv const SHOP_FOUND_LIST: Java = Java { at: 1424, on: c"com/android/billingclient/api/QueryProductDetailsResult", name: c"getProductDetailsList", sig: c"()Ljava/util/List;" }
+priv const SHOP_UNFOUND_LIST: Java = Java { at: 1425, on: c"com/android/billingclient/api/QueryProductDetailsResult", name: c"getUnfetchedProductList", sig: c"()Ljava/util/List;" }
+priv const SHOP_UNFOUND_ID: Java = Java { at: 1426, on: c"com/android/billingclient/api/UnfetchedProduct", name: c"getProductId", sig: c"()Ljava/lang/String;" }
+priv const SHOP_WARE_ID: Java = Java { at: 1427, on: c"com/android/billingclient/api/ProductDetails", name: c"getProductId", sig: c"()Ljava/lang/String;" }
+priv const SHOP_WARE_NAME: Java = Java { at: 1428, on: c"com/android/billingclient/api/ProductDetails", name: c"getName", sig: c"()Ljava/lang/String;" }
+priv const SHOP_WARE_TEXT: Java = Java { at: 1429, on: c"com/android/billingclient/api/ProductDetails", name: c"getDescription", sig: c"()Ljava/lang/String;" }
+priv const SHOP_WARE_ONCE: Java = Java { at: 1430, on: c"com/android/billingclient/api/ProductDetails", name: c"getOneTimePurchaseOfferDetails", sig: c"()Lcom/android/billingclient/api/ProductDetails$$OneTimePurchaseOfferDetails;" }
+priv const SHOP_WARE_ONCES: Java = Java { at: 1431, on: c"com/android/billingclient/api/ProductDetails", name: c"getOneTimePurchaseOfferDetailsList", sig: c"()Ljava/util/List;" }
+priv const SHOP_WARE_SUBS: Java = Java { at: 1432, on: c"com/android/billingclient/api/ProductDetails", name: c"getSubscriptionOfferDetails", sig: c"()Ljava/util/List;" }
+priv const SHOP_ONCE_PRICE: Java = Java { at: 1433, on: c"com/android/billingclient/api/ProductDetails$$OneTimePurchaseOfferDetails", name: c"getFormattedPrice", sig: c"()Ljava/lang/String;" }
+priv const SHOP_ONCE_AMOUNT: Java = Java { at: 1434, on: c"com/android/billingclient/api/ProductDetails$$OneTimePurchaseOfferDetails", name: c"getPriceAmountMicros", sig: c"()J" }
+priv const SHOP_ONCE_MONEY: Java = Java { at: 1435, on: c"com/android/billingclient/api/ProductDetails$$OneTimePurchaseOfferDetails", name: c"getPriceCurrencyCode", sig: c"()Ljava/lang/String;" }
+priv const SHOP_ONCE_TOKEN: Java = Java { at: 1436, on: c"com/android/billingclient/api/ProductDetails$$OneTimePurchaseOfferDetails", name: c"getOfferToken", sig: c"()Ljava/lang/String;" }
+priv const SHOP_ONCE_OFFER: Java = Java { at: 1437, on: c"com/android/billingclient/api/ProductDetails$$OneTimePurchaseOfferDetails", name: c"getOfferId", sig: c"()Ljava/lang/String;" }
+priv const SHOP_ONCE_WAY: Java = Java { at: 1438, on: c"com/android/billingclient/api/ProductDetails$$OneTimePurchaseOfferDetails", name: c"getPurchaseOptionId", sig: c"()Ljava/lang/String;" }
+priv const SHOP_SUB_TOKEN: Java = Java { at: 1439, on: c"com/android/billingclient/api/ProductDetails$$SubscriptionOfferDetails", name: c"getOfferToken", sig: c"()Ljava/lang/String;" }
+priv const SHOP_SUB_PLAN: Java = Java { at: 1440, on: c"com/android/billingclient/api/ProductDetails$$SubscriptionOfferDetails", name: c"getBasePlanId", sig: c"()Ljava/lang/String;" }
+priv const SHOP_SUB_OFFER: Java = Java { at: 1441, on: c"com/android/billingclient/api/ProductDetails$$SubscriptionOfferDetails", name: c"getOfferId", sig: c"()Ljava/lang/String;" }
+priv const SHOP_SUB_PHASES: Java = Java { at: 1442, on: c"com/android/billingclient/api/ProductDetails$$SubscriptionOfferDetails", name: c"getPricingPhases", sig: c"()Lcom/android/billingclient/api/ProductDetails$$PricingPhases;" }
+priv const SHOP_PHASE_LIST: Java = Java { at: 1443, on: c"com/android/billingclient/api/ProductDetails$$PricingPhases", name: c"getPricingPhaseList", sig: c"()Ljava/util/List;" }
+priv const SHOP_PHASE_PRICE: Java = Java { at: 1444, on: c"com/android/billingclient/api/ProductDetails$$PricingPhase", name: c"getFormattedPrice", sig: c"()Ljava/lang/String;" }
+priv const SHOP_PHASE_AMOUNT: Java = Java { at: 1445, on: c"com/android/billingclient/api/ProductDetails$$PricingPhase", name: c"getPriceAmountMicros", sig: c"()J" }
+priv const SHOP_PHASE_MONEY: Java = Java { at: 1446, on: c"com/android/billingclient/api/ProductDetails$$PricingPhase", name: c"getPriceCurrencyCode", sig: c"()Ljava/lang/String;" }
+priv const SHOP_PHASE_PERIOD: Java = Java { at: 1447, on: c"com/android/billingclient/api/ProductDetails$$PricingPhase", name: c"getBillingPeriod", sig: c"()Ljava/lang/String;" }
+priv const SHOP_PHASE_TIMES: Java = Java { at: 1448, on: c"com/android/billingclient/api/ProductDetails$$PricingPhase", name: c"getBillingCycleCount", sig: c"()I" }
+priv const SHOP_FLOW_BUILDER: Java = Java { at: 1449, on: c"com/android/billingclient/api/BillingFlowParams", name: c"newBuilder", sig: c"()Lcom/android/billingclient/api/BillingFlowParams$$Builder;" }
+priv const SHOP_FLOW_LIST: Java = Java { at: 1450, on: c"com/android/billingclient/api/BillingFlowParams$$Builder", name: c"setProductDetailsParamsList", sig: c"(Ljava/util/List;)Lcom/android/billingclient/api/BillingFlowParams$$Builder;" }
+priv const SHOP_FLOW_INSTEAD: Java = Java { at: 1451, on: c"com/android/billingclient/api/BillingFlowParams$$Builder", name: c"setSubscriptionUpdateParams", sig: c"(Lcom/android/billingclient/api/BillingFlowParams$$SubscriptionUpdateParams;)Lcom/android/billingclient/api/BillingFlowParams$$Builder;" }
+priv const SHOP_FLOW_DONE: Java = Java { at: 1452, on: c"com/android/billingclient/api/BillingFlowParams$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/BillingFlowParams;" }
+priv const SHOP_ITEM_BUILDER: Java = Java { at: 1453, on: c"com/android/billingclient/api/BillingFlowParams$$ProductDetailsParams", name: c"newBuilder", sig: c"()Lcom/android/billingclient/api/BillingFlowParams$$ProductDetailsParams$$Builder;" }
+priv const SHOP_ITEM_WARE: Java = Java { at: 1454, on: c"com/android/billingclient/api/BillingFlowParams$$ProductDetailsParams$$Builder", name: c"setProductDetails", sig: c"(Lcom/android/billingclient/api/ProductDetails;)Lcom/android/billingclient/api/BillingFlowParams$$ProductDetailsParams$$Builder;" }
+priv const SHOP_ITEM_TOKEN: Java = Java { at: 1455, on: c"com/android/billingclient/api/BillingFlowParams$$ProductDetailsParams$$Builder", name: c"setOfferToken", sig: c"(Ljava/lang/String;)Lcom/android/billingclient/api/BillingFlowParams$$ProductDetailsParams$$Builder;" }
+priv const SHOP_ITEM_DONE: Java = Java { at: 1456, on: c"com/android/billingclient/api/BillingFlowParams$$ProductDetailsParams$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/BillingFlowParams$$ProductDetailsParams;" }
+priv const SHOP_INSTEAD_BUILDER: Java = Java { at: 1457, on: c"com/android/billingclient/api/BillingFlowParams$$SubscriptionUpdateParams", name: c"newBuilder", sig: c"()Lcom/android/billingclient/api/BillingFlowParams$$SubscriptionUpdateParams$$Builder;" }
+priv const SHOP_INSTEAD_OLD: Java = Java { at: 1458, on: c"com/android/billingclient/api/BillingFlowParams$$SubscriptionUpdateParams$$Builder", name: c"setOldPurchaseToken", sig: c"(Ljava/lang/String;)Lcom/android/billingclient/api/BillingFlowParams$$SubscriptionUpdateParams$$Builder;" }
+priv const SHOP_INSTEAD_DONE: Java = Java { at: 1459, on: c"com/android/billingclient/api/BillingFlowParams$$SubscriptionUpdateParams$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/BillingFlowParams$$SubscriptionUpdateParams;" }
+priv const SHOP_HAVE_BUILDER: Java = Java { at: 1460, on: c"com/android/billingclient/api/QueryPurchasesParams", name: c"newBuilder", sig: c"()Lcom/android/billingclient/api/QueryPurchasesParams$$Builder;" }
+priv const SHOP_HAVE_KIND: Java = Java { at: 1461, on: c"com/android/billingclient/api/QueryPurchasesParams$$Builder", name: c"setProductType", sig: c"(Ljava/lang/String;)Lcom/android/billingclient/api/QueryPurchasesParams$$Builder;" }
+priv const SHOP_HAVE_DONE: Java = Java { at: 1462, on: c"com/android/billingclient/api/QueryPurchasesParams$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/QueryPurchasesParams;" }
+priv const SHOP_USE_BUILDER: Java = Java { at: 1463, on: c"com/android/billingclient/api/ConsumeParams", name: c"newBuilder", sig: c"()Lcom/android/billingclient/api/ConsumeParams$$Builder;" }
+priv const SHOP_USE_TOKEN: Java = Java { at: 1464, on: c"com/android/billingclient/api/ConsumeParams$$Builder", name: c"setPurchaseToken", sig: c"(Ljava/lang/String;)Lcom/android/billingclient/api/ConsumeParams$$Builder;" }
+priv const SHOP_USE_DONE: Java = Java { at: 1465, on: c"com/android/billingclient/api/ConsumeParams$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/ConsumeParams;" }
+priv const SHOP_KEEP_BUILDER: Java = Java { at: 1466, on: c"com/android/billingclient/api/AcknowledgePurchaseParams", name: c"newBuilder", sig: c"()Lcom/android/billingclient/api/AcknowledgePurchaseParams$$Builder;" }
+priv const SHOP_KEEP_TOKEN: Java = Java { at: 1467, on: c"com/android/billingclient/api/AcknowledgePurchaseParams$$Builder", name: c"setPurchaseToken", sig: c"(Ljava/lang/String;)Lcom/android/billingclient/api/AcknowledgePurchaseParams$$Builder;" }
+priv const SHOP_KEEP_DONE: Java = Java { at: 1468, on: c"com/android/billingclient/api/AcknowledgePurchaseParams$$Builder", name: c"build", sig: c"()Lcom/android/billingclient/api/AcknowledgePurchaseParams;" }
+priv const SHOP_PAID_LIST: Java = Java { at: 1469, on: c"com/android/billingclient/api/Purchase", name: c"getProducts", sig: c"()Ljava/util/List;" }
+priv const SHOP_PAID_TOKEN: Java = Java { at: 1470, on: c"com/android/billingclient/api/Purchase", name: c"getPurchaseToken", sig: c"()Ljava/lang/String;" }
+priv const SHOP_PAID_STATE: Java = Java { at: 1471, on: c"com/android/billingclient/api/Purchase", name: c"getPurchaseState", sig: c"()I" }
+priv const SHOP_PAID_COUNT: Java = Java { at: 1472, on: c"com/android/billingclient/api/Purchase", name: c"getQuantity", sig: c"()I" }
+priv const SHOP_PAID_KEPT: Java = Java { at: 1473, on: c"com/android/billingclient/api/Purchase", name: c"isAcknowledged", sig: c"()Z" }
+// Java's own lists, and Google's messages.
+priv const SHOP_NEW_ITEMS: Java = Java { at: 1474, on: c"java/util/ArrayList", name: c"<init>", sig: c"()V" }
+priv const SHOP_ITEMS_ADD: Java = Java { at: 1475, on: c"java/util/List", name: c"add", sig: c"(Ljava/lang/Object;)Z" }
+priv const SHOP_ITEMS_COUNT: Java = Java { at: 1476, on: c"java/util/List", name: c"size", sig: c"()I" }
+priv const SHOP_ITEMS_AT: Java = Java { at: 1477, on: c"java/util/List", name: c"get", sig: c"(I)Ljava/lang/Object;" }
+priv const SHOP_SET_LIST: Java = Java { at: 1478, on: c"java/util/Set", name: c"toArray", sig: c"()[Ljava/lang/Object;" }
+priv const SHOP_SET_COUNT: Java = Java { at: 1479, on: c"java/util/Set", name: c"size", sig: c"()I" }
+priv const SHOP_MAP_KEYS: Java = Java { at: 1480, on: c"java/util/Map", name: c"keySet", sig: c"()Ljava/util/Set;" }
+priv const SHOP_MAP_GET: Java = Java { at: 1481, on: c"java/util/Map", name: c"get", sig: c"(Ljava/lang/Object;)Ljava/lang/Object;" }
+priv const SHOP_PUSH_HEAR: Java = Java { at: 1482, on: c"bone/Push", name: c"hear", sig: c"(Ljava/lang/reflect/InvocationHandler;)V" }
+priv const SHOP_PUSH_THERE: Java = Java { at: 1483, on: c"com/google/firebase/messaging/FirebaseMessaging", name: c"getInstance", sig: c"()Lcom/google/firebase/messaging/FirebaseMessaging;" }
+priv const SHOP_PUSH_ENTER: Java = Java { at: 1484, on: c"com/google/firebase/messaging/FirebaseMessaging", name: c"register", sig: c"()Lcom/google/android/gms/tasks/Task;" }
+priv const SHOP_PUSH_LEAVE: Java = Java { at: 1485, on: c"com/google/firebase/messaging/FirebaseMessaging", name: c"unregister", sig: c"()Lcom/google/android/gms/tasks/Task;" }
+priv const SHOP_TASK_ENDS: Java = Java { at: 1486, on: c"com/google/android/gms/tasks/Task", name: c"addOnCompleteListener", sig: c"(Lcom/google/android/gms/tasks/OnCompleteListener;)Lcom/google/android/gms/tasks/Task;" }
+priv const SHOP_TASK_WELL: Java = Java { at: 1487, on: c"com/google/android/gms/tasks/Task", name: c"isSuccessful", sig: c"()Z" }
+priv const SHOP_TASK_ERROR: Java = Java { at: 1488, on: c"com/google/android/gms/tasks/Task", name: c"getException", sig: c"()Ljava/lang/Exception;" }
+priv const SHOP_NEWS_DATA: Java = Java { at: 1489, on: c"com/google/firebase/messaging/RemoteMessage", name: c"getData", sig: c"()Ljava/util/Map;" }
+priv const SHOP_NEWS_NOTE: Java = Java { at: 1490, on: c"com/google/firebase/messaging/RemoteMessage", name: c"getNotification", sig: c"()Lcom/google/firebase/messaging/RemoteMessage$$Notification;" }
+priv const SHOP_NEWS_TITLE: Java = Java { at: 1491, on: c"com/google/firebase/messaging/RemoteMessage$$Notification", name: c"getTitle", sig: c"()Ljava/lang/String;" }
+priv const SHOP_NEWS_TEXT: Java = Java { at: 1492, on: c"com/google/firebase/messaging/RemoteMessage$$Notification", name: c"getBody", sig: c"()Ljava/lang/String;" }
+priv const SHOP_PAGE_INTENT: Java = Java { at: 1493, on: c"android/app/Activity", name: c"getIntent", sig: c"()Landroid/content/Intent;" }
+priv const SHOP_INTENT_ALL: Java = Java { at: 1494, on: c"android/content/Intent", name: c"getExtras", sig: c"()Landroid/os/Bundle;" }
+priv const SHOP_INTENT_DROP: Java = Java { at: 1495, on: c"android/content/Intent", name: c"removeExtra", sig: c"(Ljava/lang/String;)V" }
+priv const SHOP_INTENT_FLAGS: Java = Java { at: 1496, on: c"android/content/Intent", name: c"getFlags", sig: c"()I" }
+priv const SHOP_EXTRA_KEYS: Java = Java { at: 1497, on: c"android/os/Bundle", name: c"keySet", sig: c"()Ljava/util/Set;" }
+priv const SHOP_EXTRA_GET: Java = Java { at: 1498, on: c"android/os/Bundle", name: c"get", sig: c"(Ljava/lang/String;)Ljava/lang/Object;" }
+priv const SHOP_NEW_LONG_TEXT: Java = Java { at: 1499, on: c"android/app/Notification$$BigTextStyle", name: c"<init>", sig: c"()V" }
+priv const SHOP_LONG_TEXT: Java = Java { at: 1500, on: c"android/app/Notification$$BigTextStyle", name: c"bigText", sig: c"(Ljava/lang/CharSequence;)Landroid/app/Notification$$BigTextStyle;" }
+priv const SHOP_NOTICE_CLOSES: Java = Java { at: 1501, on: c"android/app/Notification$$Builder", name: c"setAutoCancel", sig: c"(Z)Landroid/app/Notification$$Builder;" }
+priv const SHOP_PUSH_SHOW: Java = Java { at: 1502, on: c"android/app/NotificationManager", name: c"notify", sig: c"(Ljava/lang/String;ILandroid/app/Notification;)V" }
+
+/// The words that Google uses for its two kinds.
+priv fn shop_google(kind: WareKind) -> str { if kind == .Subscription { "subs" } else { "inapp" } }
+
+pub fn DroidHost.shop_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    if module == "push" { return h.push_call(method) }
+    if module != "shop" { return .Unknown }
+    let d = h.d
+    if !d.knows(c"com/android/billingclient/api/BillingClient") {
+        h.shop_reply("shop missing")
+        return .No
+    }
+    let t = list_words(args)
+    match method {
+        "open" => {
+            h.shop.wares = shop_wares(args)
+            h.shop.told.clear()
+            h.shop.aloud = true
+            if h.shop.stage == 2 { h.shop_begin() } else { h.shop_connect() }
+        }
+        "buy" => {
+            if t.len() < 2 { return .No }
+            let why = h.shop_buy(t[0], t[1], if t.len() > 2 { t[2].clone() } else { "" })
+            if why.len() > 0 {
+                h.shop_reply("shop refused ${shop_list([t[0].clone(), why])}")
+                return .No
+            }
+        }
+        "done" => {
+            if t.len() != 1 { return .No }
+            let found = false
+            for k in h.shop.known {
+                if k.token != t[0] { continue }
+                found = true
+                let id = d.hold(d.words(k.token))
+                if shop_kind_in(h.shop.wares, k.product) == .Consumable {
+                    let ask = d.obj(d.obj(d.still(SHOP_USE_BUILDER, [0]), SHOP_USE_TOKEN, [id]), SHOP_USE_DONE, [0])
+                    d.run(h.shop.client, SHOP_BILL_USE, [ask, d.listener(c"com/android/billingclient/api/ConsumeResponseListener", SHOP_DONE, id)])
+                } else if k.kept {
+                    h.shop_reply("shop delivered ${t[0]}")
+                } else {
+                    let ask = d.obj(d.obj(d.still(SHOP_KEEP_BUILDER, [0]), SHOP_KEEP_TOKEN, [id]), SHOP_KEEP_DONE, [0])
+                    d.run(h.shop.client, SHOP_BILL_KEEP, [ask, d.listener(c"com/android/billingclient/api/AcknowledgePurchaseResponseListener", SHOP_DONE, id)])
+                }
+                break
+            }
+            if !found {
+                h.shop_reply("shop failed no such purchase: ${t[0]}")
+                return .No
+            }
+        }
+        "owned" | "restore" => {
+            h.shop.aloud = true
+            if h.shop.stage == 2 { h.shop_have() } else { h.shop_connect() }
+        }
+        "manage" => {
+            let to = d.make(NEW_INTENT, [d.words("android.intent.action.VIEW")])
+            let _ = d.obj(to, INTENT_DATA, [d.still(URI, [d.words("https://play.google.com/store/account/subscriptions?package=${d.package()}")])])
+            d.run(d.get(D_ACTIVITY), GO, [to])
+        }
+        "receipt" => h.shop_reply("shop receipt ")
+        _ => { return .Unknown }
+    }
+    .Yes
+}
+
+priv fn DroidHost.shop_reply<S, Msg>(mut h: DroidHost<S, Msg>, text: str) { say_news(mut h.replies, text) }
+
+/// Finds Google's shop on this phone. It connects again by itself later on.
+priv fn DroidHost.shop_connect<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.shop.stage != 0 { return }
+    let d = h.d
+    if h.shop.client == 0 {
+        let builder = d.still(SHOP_BILL_BUILDER, [d.whole()])
+        let _ = d.obj(builder, SHOP_BILL_HEARS, [d.listener(c"com/android/billingclient/api/PurchasesUpdatedListener", SHOP_PAID, 0)])
+        let pends = d.obj(d.obj(d.still(SHOP_PENDS_BUILDER, [0]), SHOP_PENDS_ONCE, [0]), SHOP_PENDS_DONE, [0])
+        let _ = d.obj(builder, SHOP_BILL_PENDS, [pends])
+        let _ = d.obj(builder, SHOP_BILL_AGAIN, [0])
+        h.shop.client = d.hold(d.obj(builder, SHOP_BILL_DONE, [0]))
+    }
+    if h.shop.client == 0 {
+        h.shop_reply("shop failed Google's library did not start")
+        return
+    }
+    h.shop.stage = 1
+    d.run(h.shop.client, SHOP_BILL_START, [d.listener(c"com/android/billingclient/api/BillingClientStateListener", SHOP_READY, 0)])
+}
+
+/// The shop is there: asks for the products and for what is owned.
+priv fn DroidHost.shop_begin<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if h.shop.asked == 0 && !h.shop.wares.is_empty() {
+        for p in h.shop.products { d.let_go(p.1) }
+        h.shop.products.clear()
+        h.shop.unknown.clear()
+        h.shop.trouble = ""
+        // One question may hold only one of Google's two kinds.
+        for google in ["inapp", "subs"] {
+            let list = d.make(SHOP_NEW_ITEMS, [0])
+            let any = false
+            for w in h.shop.wares {
+                if shop_google(w.kind) != google { continue }
+                let one = d.obj(d.obj(d.still(SHOP_ASK_BUILDER, [0]), SHOP_ASK_ID, [d.words(w.id)]), SHOP_ASK_KIND, [d.words(google)])
+                let _ = d.yes(list, SHOP_ITEMS_ADD, [d.obj(one, SHOP_ASK_MADE, [0])])
+                any = true
+            }
+            if !any { continue }
+            h.shop.asked += 1
+            let ask = d.obj(d.obj(d.still(SHOP_ASKS_BUILDER, [0]), SHOP_ASKS_LIST, [list]), SHOP_ASKS_DONE, [0])
+            d.run(h.shop.client, SHOP_BILL_PRODUCTS, [ask, d.listener(c"com/android/billingclient/api/ProductDetailsResponseListener", SHOP_FOUND, 0)])
+        }
+    }
+    h.shop_have()
+}
+
+/// Asks what is owned.
+priv fn DroidHost.shop_have<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.shop.looks > 0 { return }
+    let d = h.d
+    h.shop.have.clear()
+    for google in ["inapp", "subs"] {
+        h.shop.looks += 1
+        let ask = d.obj(d.obj(d.still(SHOP_HAVE_BUILDER, [0]), SHOP_HAVE_KIND, [d.words(google)]), SHOP_HAVE_DONE, [0])
+        d.run(h.shop.client, SHOP_BILL_PURCHASES, [ask, d.listener(c"com/android/billingclient/api/PurchasesResponseListener", SHOP_HAVE, 0)])
+    }
+}
+
+/// Opens Google's page. The answer says why it did not, or is "".
+priv fn DroidHost.shop_buy<S, Msg>(mut h: DroidHost<S, Msg>, product: str, offer: str, old: str) -> str needs { Vm, std.Unsafe } {
+    let d = h.d
+    let about: u64 = 0
+    for p in h.shop.products { if p.0 == product { about = p.1 } }
+    if about == 0 { return "the shop does not know this product, or cmds.shop_open has no answer yet" }
+    let (way, ways) = d.shop_ways(about)
+    let mark = way.token
+    if offer.len() > 0 {
+        mark = ""
+        for w in ways { if w.offer.id == offer { mark = w.token.clone() } }
+        if mark.len() == 0 { return "there is no such offer for this person: $offer" }
+    }
+    let item = d.obj(d.still(SHOP_ITEM_BUILDER, [0]), SHOP_ITEM_WARE, [about])
+    if mark.len() > 0 { let _ = d.obj(item, SHOP_ITEM_TOKEN, [d.words(mark)]) }
+    let list = d.make(SHOP_NEW_ITEMS, [0])
+    let _ = d.yes(list, SHOP_ITEMS_ADD, [d.obj(item, SHOP_ITEM_DONE, [0])])
+    let flow = d.obj(d.still(SHOP_FLOW_BUILDER, [0]), SHOP_FLOW_LIST, [list])
+    if old.len() > 0 {
+        let instead = d.obj(d.still(SHOP_INSTEAD_BUILDER, [0]), SHOP_INSTEAD_OLD, [d.words(old)])
+        let _ = d.obj(flow, SHOP_FLOW_INSTEAD, [d.obj(instead, SHOP_INSTEAD_DONE, [0])])
+    }
+    let result = d.obj(h.shop.client, SHOP_BILL_BUY, [d.get(D_ACTIVITY), d.obj(flow, SHOP_FLOW_DONE, [0])])
+    if result == 0 { return "Google's page did not open" }
+    h.shop.buying = product.clone()
+    let code = d.int(result, SHOP_RESULT_CODE, [0])
+    if code == 0 { return "" }
+    d.shop_why(result)
+}
+
+/// Google's reason, with its number.
+priv fn Droid.shop_why(d: Droid, result: u64) -> str needs { Vm, std.Unsafe } {
+    let code = d.int(result, SHOP_RESULT_CODE, [0])
+    let name = match code {
+        2 | 12 => "no connection"
+        3 => "no Google Play for purchases here"
+        4 => "not for sale to this person"
+        5 => "a mistake in the app or in the Play Console"
+        7 => "owned already"
+        8 => "not owned"
+        _ => "failed"
+    }
+    "$name ($code) ${d.str(d.obj(result, SHOP_RESULT_WORDS, [0]))}"
+}
+
+/// A way to buy a product, and the mark by which Google knows it.
+priv struct ShopWay { offer: Offer, token: str = "" }
+
+priv fn Droid.shop_count(d: Droid, list: u64) -> u64 needs { Vm, std.Unsafe } { std.num.max(d.int(list, SHOP_ITEMS_COUNT, [0]), 0).to_u64() }
+
+/// The usual way to buy a product, and all of them. For a subscription the usual one is the first that begins with days for nothing, or else the first
+/// that Google names: it names only those that this person may have.
+priv fn Droid.shop_ways(d: Droid, about: u64) -> (ShopWay, Vec<ShopWay>) needs { Vm, std.Unsafe } {
+    let all: Vec<ShopWay> = []
+    let subs = d.obj(about, SHOP_WARE_SUBS, [0])
+    if subs != 0 {
+        for i in 0..d.shop_count(subs) {
+            let o = d.obj(subs, SHOP_ITEMS_AT, [i])
+            let plan = d.str(d.obj(o, SHOP_SUB_PLAN, [0]))
+            let more = d.str(d.obj(o, SHOP_SUB_OFFER, [0]))
+            let w = Offer { id: if more.len() > 0 { "$plan/$more" } else { plan } }
+            let phases = d.obj(d.obj(o, SHOP_SUB_PHASES, [0]), SHOP_PHASE_LIST, [0])
+            let n = d.shop_count(phases)
+            for k in 0..n {
+                let p = d.obj(phases, SHOP_ITEMS_AT, [k])
+                let amount = d.long(p, SHOP_PHASE_AMOUNT, [0]).to_f64() / 1000000.0
+                let price = d.str(d.obj(p, SHOP_PHASE_PRICE, [0]))
+                let period = d.str(d.obj(p, SHOP_PHASE_PERIOD, [0]))
+                if k + 1 == n {
+                    // The last one goes on for good.
+                    w.price = price
+                    w.amount = amount
+                    w.currency = d.str(d.obj(p, SHOP_PHASE_MONEY, [0]))
+                    w.period = period
+                } else if amount == 0.0 {
+                    w.trial = shop_times(period, d.int(p, SHOP_PHASE_TIMES, [0]).to_i64())
+                } else if w.first_price.len() == 0 {
+                    w.first_price = price
+                }
+            }
+            all.push(ShopWay { offer: w, token: d.str(d.obj(o, SHOP_SUB_TOKEN, [0])) })
+        }
+        if all.is_empty() { return (ShopWay { offer: Offer { id: "" } }, all) }
+        let best = all[0].clone()
+        for w in all { if w.offer.trial.len() > 0 && best.offer.trial.len() == 0 { best = w.clone() } }
+        return (best, all)
+    }
+    let list = d.obj(about, SHOP_WARE_ONCES, [0])
+    if list != 0 { for i in 0..d.shop_count(list) { all.push(d.shop_once(d.obj(list, SHOP_ITEMS_AT, [i]))) } }
+    (d.shop_once(d.obj(about, SHOP_WARE_ONCE, [0])), all)
+}
+
+priv fn Droid.shop_once(d: Droid, o: u64) -> ShopWay needs { Vm, std.Unsafe } {
+    if o == 0 { return ShopWay { offer: Offer { id: "" } } }
+    let way = d.str(d.obj(o, SHOP_ONCE_WAY, [0]))
+    let more = d.str(d.obj(o, SHOP_ONCE_OFFER, [0]))
+    ShopWay {
+        offer: Offer {
+            id: if more.len() > 0 { "$way/$more" } else { way }, price: d.str(d.obj(o, SHOP_ONCE_PRICE, [0]))
+            amount: d.long(o, SHOP_ONCE_AMOUNT, [0]).to_f64() / 1000000.0, currency: d.str(d.obj(o, SHOP_ONCE_MONEY, [0]))
+        }
+        token: d.str(d.obj(o, SHOP_ONCE_TOKEN, [0]))
+    }
+}
+
+/// "P1W" twice is "P2W".
+priv fn shop_times(period: str, times: i64) -> str {
+    let n = list_numbers(period)
+    if times < 2 || n.len() != 1 || period.len() < 3 { return period.clone() }
+    "P${n[0].to_i64() * times}${period[period.len() - 1..period.len()]}"
+}
+
+/// A listener of this part heard something. False when the app need not know.
+pub fn DroidHost.shop_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    // What `shop_work` packed: what the listener stands for, and what it was given.
+    let own = d.item(about, 0)
+    let given = d.item(about, 1)
+    match what + SHOP_AGAIN {
+        SHOP_READY => h.shop_ready(mut w, d.item(given, 0))
+        SHOP_FOUND => h.shop_found(mut w, d.item(given, 0), d.item(given, 1))
+        SHOP_HAVE => h.shop_has(mut w, d.item(given, 0), d.item(given, 1))
+        SHOP_PAID => h.shop_paid(mut w, d.item(given, 0), d.item(given, 1))
+        SHOP_DONE => {
+            let id = d.str(own)
+            let result = d.item(given, 0)
+            // 8: it was used up before.
+            let code = d.int(result, SHOP_RESULT_CODE, [0])
+            if code == 0 || code == 8 {
+                for i in 0..h.shop.known.len() { if h.shop.known[i].token == id { h.shop.known[i].kept = true } }
+                say_news(mut w, "shop delivered $id")
+            } else {
+                // The purchase stays as it is, and is told again at the next start.
+                h.shop.told = shop_but(std.mem.take(mut h.shop.told), id)
+                say_news(mut w, "shop failed ${d.shop_why(result)}")
+            }
+        }
+        PUSH_NEWS => h.push_heard(mut w, d.told(given), d.item(given, 1))
+        PUSH_ENDS => {
+            let task = d.item(given, 0)
+            // The address itself comes to `bone.Push`.
+            if !d.yes(task, SHOP_TASK_WELL, [0]) { say_news(mut w, "push failed ${d.str(d.obj(task, SHOP_TASK_ERROR, [0]))}") }
+        }
+        _ => {}
+    }
+    d.let_go(about)
+    !w.words.is_empty()
+}
+
+priv fn shop_but(list: Vec<str>, id: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in list { if t != id { out.push(t.clone()) } }
+    out
+}
+
+/// Google's shop is there, or not. Without a result the connection was lost: it comes back by itself with the next question.
+priv fn DroidHost.shop_ready<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, result: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if result == 0 { return }
+    let code = d.int(result, SHOP_RESULT_CODE, [0])
+    if code != 0 {
+        h.shop.stage = 0
+        say_news(mut w, if code == 3 || code == -2 { "shop missing" } else { "shop failed ${d.shop_why(result)}" })
+        return
+    }
+    if h.shop.stage == 2 { return }
+    h.shop.stage = 2
+    h.shop_begin()
+}
+
+/// The answer to one of the two questions for products.
+priv fn DroidHost.shop_found<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, result: u64, found: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if d.int(result, SHOP_RESULT_CODE, [0]) != 0 {
+        h.shop.trouble = d.shop_why(result)
+    } else {
+        let list = d.obj(found, SHOP_FOUND_LIST, [0])
+        for i in 0..d.shop_count(list) {
+            let p = d.obj(list, SHOP_ITEMS_AT, [i])
+            h.shop.products.push((d.str(d.obj(p, SHOP_WARE_ID, [0])), d.hold(p)))
+        }
+        let not = d.obj(found, SHOP_UNFOUND_LIST, [0])
+        for i in 0..d.shop_count(not) { h.shop.unknown.push(d.str(d.obj(d.obj(not, SHOP_ITEMS_AT, [i]), SHOP_UNFOUND_ID, [0]))) }
+    }
+    if h.shop.asked > 0 { h.shop.asked -= 1 }
+    if h.shop.asked > 0 { return }
+    if h.shop.trouble.len() > 0 { say_news(mut w, "shop failed ${h.shop.trouble}") }
+    if h.shop.trouble.len() > 0 && h.shop.products.is_empty() { return }
+    // In the order in which the app sells them.
+    let out: Vec<str> = []
+    for ware in h.shop.wares {
+        for p in h.shop.products {
+            if p.0 != ware.id { continue }
+            let (usual, all) = d.shop_ways(p.1)
+            let o = usual.offer
+            let offers: Vec<Offer> = []
+            for a in all { offers.push(a.offer.clone()) }
+            shop_put_product(mut out, Product {
+                id: ware.id.clone(), kind: ware.kind, title: d.str(d.obj(p.1, SHOP_WARE_NAME, [0])), text: d.str(d.obj(p.1, SHOP_WARE_TEXT, [0])), price: o.price.clone()
+                amount: o.amount, currency: o.currency.clone(), period: o.period.clone(), trial: o.trial.clone(), first_price: o.first_price.clone(), offers
+            })
+        }
+    }
+    say_news(mut w, "shop products ${shop_list(out)}")
+    if !h.shop.unknown.is_empty() { say_news(mut w, "shop unknown ${shop_list(h.shop.unknown)}") }
+}
+
+/// Reads one purchase and tells the app when it is new. The answer is what is owned, or nothing.
+priv fn DroidHost.shop_slip<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, p: u64) -> Option<ShopSlip> needs { Vm, std.Unsafe } {
+    let d = h.d
+    let state = d.int(p, SHOP_PAID_STATE, [0])
+    let s = ShopSlip {
+        token: d.str(d.obj(p, SHOP_PAID_TOKEN, [0])), product: d.str(d.obj(d.obj(p, SHOP_PAID_LIST, [0]), SHOP_ITEMS_AT, [0]))
+        count: d.int(p, SHOP_PAID_COUNT, [0]).to_i64(), kept: d.yes(p, SHOP_PAID_KEPT, [0])
+    }
+    // 1: paid. 2: it waits for the money, and gets the same name again when that is there.
+    let name = if state == 1 { s.token.clone() } else { "waits ${s.token}" }
+    let new = !(h.shop.told.any { x => x == name })
+    if state == 2 {
+        if new {
+            h.shop.told.push(name)
+            say_news(mut w, "shop pending ${s.product}")
+        }
+        return .None
+    }
+    if state != 1 { return .None }
+    if !(h.shop.known.any { k => k.token == s.token }) { h.shop.known.push(s.clone()) }
+    let used = shop_kind_in(h.shop.wares, s.product) == .Consumable
+    // One that is used up is gone from Google's list once it was delivered.
+    if new && (used || !s.kept) {
+        h.shop.told.push(name)
+        let one: Vec<str> = []
+        shop_put_purchase(mut one, s.token, s.product, s.count)
+        say_news(mut w, "shop bought ${shop_list(one)}")
+    }
+    if used { .None } else { .Some(s) }
+}
+
+/// The answer to one of the two questions for what is owned.
+priv fn DroidHost.shop_has<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, result: u64, list: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if d.int(result, SHOP_RESULT_CODE, [0]) != 0 {
+        // Without a full answer nothing is said about what is owned, or somebody would lose what they paid for.
+        if h.shop.aloud { say_news(mut w, "shop failed ${d.shop_why(result)}") }
+        h.shop.aloud = false
+    } else {
+        for i in 0..d.shop_count(list) { if h.shop_slip(mut w, d.obj(list, SHOP_ITEMS_AT, [i])) is .Some(s) { h.shop.have.push(s) } }
+    }
+    if h.shop.looks > 0 { h.shop.looks -= 1 }
+    if h.shop.looks > 0 || !h.shop.aloud { return }
+    h.shop.aloud = false
+    let out: Vec<str> = []
+    for s in h.shop.have { shop_put_purchase(mut out, s.token, s.product, s.count) }
+    say_news(mut w, "shop owned ${shop_list(out)}")
+}
+
+/// Google's page has closed, or something was bought outside the app.
+priv fn DroidHost.shop_paid<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, result: u64, list: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let code = d.int(result, SHOP_RESULT_CODE, [0])
+    let product = std.mem.take(mut h.shop.buying)
+    if code == 0 {
+        if list != 0 { for i in 0..d.shop_count(list) { let _ = h.shop_slip(mut w, d.obj(list, SHOP_ITEMS_AT, [i])) } }
+    } else if code == 1 {
+        say_news(mut w, "shop cancelled $product")
+    } else {
+        say_news(mut w, "shop refused ${shop_list([product, d.shop_why(result)])}")
+        // Owned already: perhaps it was never delivered.
+        if code == 7 { h.shop_have() }
+    }
+}
+
+// Notifications from a server.
+
+priv fn DroidHost.push_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    // Android counts by itself.
+    if method == "badge" { return .Yes }
+    if !d.knows(c"bone/Push") || !d.knows(c"com/google/firebase/messaging/FirebaseMessaging") {
+        h.shop_reply("push missing")
+        return .No
+    }
+    match method {
+        "on" => {
+            if d.get(D_SDK) >= 33 && !d.may(MAY_NOTIFY) {
+                h.shop.asks = true
+                d.run(d.get(D_ACTIVITY), ASK_PERSON, [d.list(c"java/lang/String", [d.words(MAY_NOTIFY)]), ji(PUSH_ASKS)])
+            } else {
+                let w = Wire {}
+                h.push_go(mut w)
+                for word in w.words { h.replies.word(word) }
+            }
+        }
+        "off" => { let _ = d.obj(d.still(SHOP_PUSH_THERE, [0]), SHOP_PUSH_LEAVE, [0]) }
+        _ => { return .Unknown }
+    }
+    .Yes
+}
+
+/// The person allows it, or Android does not ask.
+priv fn DroidHost.push_go<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if !d.yes(d.system("notification"), NOTICES_ON, [0]) {
+        say_news(mut w, "push denied")
+        return
+    }
+    h.push_hear()
+    // Google's library finds its settings in the app, where tools/libs.sh put them.
+    let there = d.still(SHOP_PUSH_THERE, [0])
+    if there == 0 {
+        say_news(mut w, "push failed there was no google-services.json in the app's folder when it was built")
+        return
+    }
+    let task = d.obj(there, SHOP_PUSH_ENTER, [0])
+    if task == 0 {
+        say_news(mut w, "push failed Google's library refused")
+        return
+    }
+    let _ = d.obj(task, SHOP_TASK_ENDS, [d.listener(c"com/google/android/gms/tasks/OnCompleteListener", PUSH_ENDS, 0)])
+}
+
+/// From now on `bone.Push` tells Blood of what it hears.
+priv fn DroidHost.push_hear<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.shop.hears { return }
+    h.shop.hears = true
+    h.d.still_run(SHOP_PUSH_HEAR, [h.d.ear(h.d.get(D_CLASS), PUSH_NEWS, 0)])
+}
+
+/// Google's service has an address for this phone, or a message.
+priv fn DroidHost.push_heard<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, name: str, what: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if name == "onRegistered" {
+        say_news(mut w, "push address ${d.str(what)}")
+        return
+    }
+    if name != "onMessageReceived" { return }
+    let note = d.obj(what, SHOP_NEWS_NOTE, [0])
+    let t: Vec<str> = [d.str(d.obj(note, SHOP_NEWS_TITLE, [0])), d.str(d.obj(note, SHOP_NEWS_TEXT, [0]))]
+    let data = d.obj(what, SHOP_NEWS_DATA, [0])
+    let keys = d.obj(data, SHOP_MAP_KEYS, [0])
+    let list = d.obj(keys, SHOP_SET_LIST, [0])
+    for i in 0..std.num.max(d.int(keys, SHOP_SET_COUNT, [0]), 0).to_u64() {
+        let key = d.item(list, i)
+        t.push(d.str(key))
+        t.push(d.str(d.obj(data, SHOP_MAP_GET, [key])))
+    }
+    // The library itself shows them only while the app is not open.
+    if t[0].len() + t[1].len() > 0 { h.push_show(t) }
+    say_news(mut w, "push message ${shop_list(t)}")
+}
+
+/// Shows a message as a notification. A tap on it comes back like a tap on one that Google's library has shown.
+priv fn DroidHost.push_show<S, Msg>(mut h: DroidHost<S, Msg>, t: Vec<str>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let ctx = d.whole()
+    let notices = d.system("notification")
+    let channel = d.words("messages")
+    d.run(notices, ADD_CHANNEL, [d.make(NEW_CHANNEL, [channel, d.words("Messages"), ji(4)])])
+    h.shop.shown += 1
+    let open = d.make(NEW_INTENT, [d.words("android.intent.action.MAIN")])
+    let _ = d.obj(open, INTENT_TO, [ctx, d.words("bone.Main")])
+    let _ = d.obj(open, INTENT_EXTRA, [d.words("google.message_id"), d.words("bone")])
+    let _ = d.obj(open, INTENT_EXTRA, [d.words("bone.title"), d.words(t[0])])
+    let _ = d.obj(open, INTENT_EXTRA, [d.words("bone.text"), d.words(t[1])])
+    let i: u64 = 2
+    while i + 1 < t.len() {
+        let _ = d.obj(open, INTENT_EXTRA, [d.words(t[i]), d.words(t[i + 1])])
+        i += 2
+    }
+    let tap = d.still(PENDING_PAGE, [ctx, ji(3000 + h.shop.shown), open, ji(201326592)])
+    let b = d.make(NEW_NOTICE, [ctx, channel])
+    let _ = d.obj(b, NOTICE_ICON, [ji(17301598)])
+    if t[0].len() > 0 { let _ = d.obj(b, NOTICE_TITLE, [d.words(t[0])]) }
+    let _ = d.obj(b, NOTICE_LINE, [d.words(t[1])])
+    let _ = d.obj(b, NOTICE_STYLE, [d.obj(d.make(SHOP_NEW_LONG_TEXT, [0]), SHOP_LONG_TEXT, [d.words(t[1])])])
+    let _ = d.obj(b, NOTICE_OPENS, [tap])
+    let _ = d.obj(b, SHOP_NOTICE_CLOSES, [1])
+    d.run(notices, SHOP_PUSH_SHOW, [d.words("bone.push"), ji(3000 + h.shop.shown), d.obj(b, NOTICE_DONE, [0])])
+}
+
+/// A wish that opened the app, when it comes from a tap on a message. It is told once.
+pub fn DroidHost.shop_intent<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, intent: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if intent == 0 || !d.knows(c"bone/Push") { return }
+    // Opened again from the list of the last apps: Android gives the old wish once more.
+    if d.int(intent, SHOP_INTENT_FLAGS, [0]) & 0x10_0000 != 0 { return }
+    let extras = d.obj(intent, SHOP_INTENT_ALL, [0])
+    if extras == 0 || d.obj(extras, SHOP_EXTRA_GET, [d.words("google.message_id")]) == 0 { return }
+    let t: Vec<str> = [d.str(d.obj(extras, SHOP_EXTRA_GET, [d.words("bone.title")])), d.str(d.obj(extras, SHOP_EXTRA_GET, [d.words("bone.text")]))]
+    let keys = d.obj(extras, SHOP_EXTRA_KEYS, [0])
+    let list = d.obj(keys, SHOP_SET_LIST, [0])
+    for i in 0..std.num.max(d.int(keys, SHOP_SET_COUNT, [0]), 0).to_u64() {
+        let key = d.item(list, i)
+        let name = d.str(key)
+        // What Google's library and we put beside the server's data.
+        if name.starts_with("google.") || name.starts_with("gcm.") || name.starts_with("bone.") || name == "from" || name == "collapse_key" { continue }
+        t.push(name)
+        t.push(d.str(d.obj(extras, SHOP_EXTRA_GET, [key])))
+    }
+    d.run(intent, SHOP_INTENT_DROP, [d.words("google.message_id")])
+    say_news(mut w, "push opened ${shop_list(t)}")
+}
+
+/// Another page has answered (`AT_RESULT`: `code` is -1 for yes, `intent` its answer), or the person was asked for a permission
+/// (`AT_ANSWERED`: look with `d.may`).
+pub fn DroidHost.shop_result<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, request: u32, code: i32, intent: u64) needs { Vm, std.Unsafe } {
+    if what != AT_ANSWERED || !h.shop.asks { return }
+    h.shop.asks = false
+    if h.d.may(MAY_NOTIFY) { h.push_go(mut w) } else { say_news(mut w, "push denied") }
+}
+
+/// The first page is open, or the app is back in front.
+pub fn DroidHost.shop_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first: bool) needs { Vm, std.Unsafe } {
+    if first { h.shop_intent(mut w, h.d.obj(h.d.get(D_ACTIVITY), SHOP_PAGE_INTENT, [0])) }
+    // Perhaps the person has paid in a store meanwhile, or a parent has agreed.
+    if !first && h.shop.stage == 2 { h.shop_have() }
+}
+
+/// What a listener gives back to Android. Those that return a truth need `d.box_bool`, or the app crashes.
+pub fn Droid.shop_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs { Vm, std.Unsafe } { 0 }
+
+/// On a thread of Google's libraries. It must not touch the app: what came is held and goes to the main thread, where `shop_event` lets go of it.
+pub fn Droid.shop_work(d: Droid, kind: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    let pack = d.list(c"java/lang/Object", [about, args])
+    // The name of a purchase, which its one listener held. The pack has it now.
+    if kind == SHOP_DONE { d.let_go(about) }
+    d.later(kind - SHOP_AGAIN, d.hold(pack), 0)
+}

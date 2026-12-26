@@ -1,0 +1,846 @@
+/// Where the phone is, face or fingerprint, and links that open the app: Android's part. Its news are 200 to 299; those from 290 come on threads of their own. Its requests to other pages have the same
+/// numbers. Its Java methods have the places 1200 to 1399.
+namespace bone
+
+pub struct PersonDroid {
+    /// Hear the places: one for a single place, one for all that follow. They are kept for good.
+    near: u64 = 0
+    along: u64 = 0
+    /// Whether the app waits for a place, and whether an exact one.
+    wants_now: bool = false
+    now_exact: bool = true
+    wants_follow: bool = false
+    follow_exact: bool = true
+    follow_metres: f32 = 0.0
+    follows: bool = false
+    /// The best place so far, which is told when no better one comes in time, and which of the waits this is.
+    best: str = ""
+    best_metres: f64 = 0.0
+    turn: u64 = 0
+    /// When the satellites last gave a place, in milliseconds.
+    stars_at: u64 = 0
+    /// The question for the permission is on the screen, how often it was, and whether the person said no.
+    asking: bool = false
+    asked: u32 = 0
+    refused: bool = false
+    /// The questions for face, finger or PIN, of which the first is on the screen. Then what hears the answer, and which question it is for.
+    wishes: Vec<PersonWish> = []
+    call: u64 = 0
+    question: u64 = 0
+    /// Android's own page for the PIN is open.
+    pin: bool = false
+    /// Work with secrets, one after the other. The first is being done.
+    jobs: Vec<u64> = []
+}
+
+priv const NEWS_NEAR: u32 = 200
+priv const NEWS_ALONG: u32 = 201
+priv const NEWS_WAITED: u32 = 202
+priv const NEWS_PIN: u32 = 203
+priv const NEWS_UNLOCK: u32 = 204
+priv const NEWS_SECRET: u32 = 206
+priv const ASKS_PIN: i32 = 210
+priv const ASKS_PLACE: i32 = 211
+/// On a thread of its own.
+priv const WORK_SECRET: u32 = 290
+
+priv const PLACE_EXACT: str = "android.permission.ACCESS_FINE_LOCATION"
+priv const PLACE_ROUGH: str = "android.permission.ACCESS_COARSE_LOCATION"
+priv const USE_FACE: str = "android.permission.USE_BIOMETRIC"
+
+// Android itself.
+priv const PERSON_PACKAGES: Java = Java { at: 1200, on: c"android/content/Context", name: c"getPackageManager", sig: c"()Landroid/content/pm/PackageManager;" }
+priv const PERSON_PACKAGE: Java = Java { at: 1201, on: c"android/content/pm/PackageManager", name: c"getPackageInfo", sig: c"(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;" }
+priv const PERSON_HAS: Java = Java { at: 1202, on: c"android/content/pm/PackageManager", name: c"hasSystemFeature", sig: c"(Ljava/lang/String;)Z" }
+priv const PERSON_NAME: Java = Java { at: 1203, on: c"android/content/Context", name: c"getPackageName", sig: c"()Ljava/lang/String;" }
+priv const PERSON_METHOD: Java = Java { at: 1204, on: c"java/lang/Class", name: c"getMethod", sig: c"(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" }
+priv const PERSON_INVOKE: Java = Java { at: 1205, on: c"java/lang/reflect/Method", name: c"invoke", sig: c"(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;" }
+priv const PERSON_SIZE: Java = Java { at: 1206, on: c"java/util/List", name: c"size", sig: c"()I" }
+priv const PERSON_AT: Java = Java { at: 1207, on: c"java/util/List", name: c"get", sig: c"(I)Ljava/lang/Object;" }
+priv const PERSON_GO: Java = Java { at: 1208, on: c"android/app/Activity", name: c"startActivityForResult", sig: c"(Landroid/content/Intent;I)V" }
+priv const PERSON_MAIN: Java = Java { at: 1209, on: c"android/content/Context", name: c"getMainExecutor", sig: c"()Ljava/util/concurrent/Executor;" }
+
+// Places.
+priv const PLACES_ON: Java = Java { at: 1210, on: c"android/location/LocationManager", name: c"isLocationEnabled", sig: c"()Z" }
+priv const PLACES_BY: Java = Java { at: 1211, on: c"android/location/LocationManager", name: c"isProviderEnabled", sig: c"(Ljava/lang/String;)Z" }
+priv const PLACES_ASK: Java = Java { at: 1212, on: c"android/location/LocationManager", name: c"requestLocationUpdates", sig: c"(Ljava/lang/String;JFLandroid/location/LocationListener;Landroid/os/Looper;)V" }
+priv const PLACES_END: Java = Java { at: 1213, on: c"android/location/LocationManager", name: c"removeUpdates", sig: c"(Landroid/location/LocationListener;)V" }
+priv const PLACES_LAST: Java = Java { at: 1214, on: c"android/location/LocationManager", name: c"getLastKnownLocation", sig: c"(Ljava/lang/String;)Landroid/location/Location;" }
+priv const PLACE_ACCURACY: Java = Java { at: 1215, on: c"android/location/Location", name: c"getAccuracy", sig: c"()F" }
+priv const PLACE_HAS_HEIGHT: Java = Java { at: 1216, on: c"android/location/Location", name: c"hasAltitude", sig: c"()Z" }
+priv const PLACE_HAS_SPEED: Java = Java { at: 1217, on: c"android/location/Location", name: c"hasSpeed", sig: c"()Z" }
+priv const PLACE_SPEED: Java = Java { at: 1218, on: c"android/location/Location", name: c"getSpeed", sig: c"()F" }
+priv const PLACE_HAS_HEADING: Java = Java { at: 1219, on: c"android/location/Location", name: c"hasBearing", sig: c"()Z" }
+priv const PLACE_HEADING: Java = Java { at: 1220, on: c"android/location/Location", name: c"getBearing", sig: c"()F" }
+priv const PLACE_BY: Java = Java { at: 1221, on: c"android/location/Location", name: c"getProvider", sig: c"()Ljava/lang/String;" }
+
+// Face, finger and PIN.
+priv const UNLOCK_NEW: Java = Java { at: 1230, on: c"android/hardware/biometrics/BiometricPrompt$$Builder", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+priv const UNLOCK_TITLE: Java = Java { at: 1231, on: c"android/hardware/biometrics/BiometricPrompt$$Builder", name: c"setTitle", sig: c"(Ljava/lang/CharSequence;)Landroid/hardware/biometrics/BiometricPrompt$$Builder;" }
+priv const UNLOCK_BUTTON: Java = Java { at: 1232, on: c"android/hardware/biometrics/BiometricPrompt$$Builder", name: c"setNegativeButton", sig: c"(Ljava/lang/CharSequence;Ljava/util/concurrent/Executor;Landroid/content/DialogInterface$$OnClickListener;)Landroid/hardware/biometrics/BiometricPrompt$$Builder;" }
+priv const UNLOCK_OR_PIN: Java = Java { at: 1233, on: c"android/hardware/biometrics/BiometricPrompt$$Builder", name: c"setDeviceCredentialAllowed", sig: c"(Z)Landroid/hardware/biometrics/BiometricPrompt$$Builder;" }
+priv const UNLOCK_WAYS: Java = Java { at: 1234, on: c"android/hardware/biometrics/BiometricPrompt$$Builder", name: c"setAllowedAuthenticators", sig: c"(I)Landroid/hardware/biometrics/BiometricPrompt$$Builder;" }
+priv const UNLOCK_BUILD: Java = Java { at: 1235, on: c"android/hardware/biometrics/BiometricPrompt$$Builder", name: c"build", sig: c"()Landroid/hardware/biometrics/BiometricPrompt;" }
+priv const UNLOCK_SHOW: Java = Java { at: 1236, on: c"android/hardware/biometrics/BiometricPrompt", name: c"authenticate", sig: c"(Landroid/os/CancellationSignal;Ljava/util/concurrent/Executor;Landroid/hardware/biometrics/BiometricPrompt$$AuthenticationCallback;)V" }
+priv const UNLOCK_SIGNAL: Java = Java { at: 1237, on: c"android/os/CancellationSignal", name: c"<init>", sig: c"()V" }
+priv const UNLOCK_SECURE: Java = Java { at: 1238, on: c"android/app/KeyguardManager", name: c"isDeviceSecure", sig: c"()Z" }
+priv const UNLOCK_PAGE: Java = Java { at: 1239, on: c"android/app/KeyguardManager", name: c"createConfirmDeviceCredentialIntent", sig: c"(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/Intent;" }
+priv const UNLOCK_CAN: Java = Java { at: 1240, on: c"android/hardware/biometrics/BiometricManager", name: c"canAuthenticate", sig: c"(I)I" }
+priv const UNLOCK_CAN_29: Java = Java { at: 1241, on: c"android/hardware/biometrics/BiometricManager", name: c"canAuthenticate", sig: c"()I" }
+priv const UNLOCK_CAN_28: Java = Java { at: 1242, on: c"android/hardware/fingerprint/FingerprintManager", name: c"hasEnrolledFingerprints", sig: c"()Z" }
+
+// Secrets.
+priv const STORE: Java = Java { at: 1250, on: c"java/security/KeyStore", name: c"getInstance", sig: c"(Ljava/lang/String;)Ljava/security/KeyStore;" }
+priv const STORE_LOAD: Java = Java { at: 1251, on: c"java/security/KeyStore", name: c"load", sig: c"(Ljava/security/KeyStore$$LoadStoreParameter;)V" }
+priv const STORE_KEY: Java = Java { at: 1252, on: c"java/security/KeyStore", name: c"getKey", sig: c"(Ljava/lang/String;[C)Ljava/security/Key;" }
+priv const STORE_DROP: Java = Java { at: 1253, on: c"java/security/KeyStore", name: c"deleteEntry", sig: c"(Ljava/lang/String;)V" }
+priv const STORE_HAS: Java = Java { at: 1254, on: c"java/security/KeyStore", name: c"containsAlias", sig: c"(Ljava/lang/String;)Z" }
+priv const KEY_MAKER: Java = Java { at: 1255, on: c"javax/crypto/KeyGenerator", name: c"getInstance", sig: c"(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/KeyGenerator;" }
+priv const KEY_MAKER_PLAIN: Java = Java { at: 1256, on: c"javax/crypto/KeyGenerator", name: c"getInstance", sig: c"(Ljava/lang/String;)Ljavax/crypto/KeyGenerator;" }
+priv const KEY_SPEC: Java = Java { at: 1257, on: c"javax/crypto/KeyGenerator", name: c"init", sig: c"(Ljava/security/spec/AlgorithmParameterSpec;)V" }
+priv const KEY_LONG: Java = Java { at: 1258, on: c"javax/crypto/KeyGenerator", name: c"init", sig: c"(I)V" }
+priv const KEY_MAKE: Java = Java { at: 1259, on: c"javax/crypto/KeyGenerator", name: c"generateKey", sig: c"()Ljavax/crypto/SecretKey;" }
+priv const PAIR_MAKER: Java = Java { at: 1260, on: c"java/security/KeyPairGenerator", name: c"getInstance", sig: c"(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyPairGenerator;" }
+priv const PAIR_SPEC: Java = Java { at: 1261, on: c"java/security/KeyPairGenerator", name: c"initialize", sig: c"(Ljava/security/spec/AlgorithmParameterSpec;)V" }
+priv const PAIR_MAKE: Java = Java { at: 1262, on: c"java/security/KeyPairGenerator", name: c"generateKeyPair", sig: c"()Ljava/security/KeyPair;" }
+priv const PAIR_OPEN: Java = Java { at: 1263, on: c"java/security/KeyPair", name: c"getPublic", sig: c"()Ljava/security/PublicKey;" }
+priv const SPEC_NEW: Java = Java { at: 1264, on: c"android/security/keystore/KeyGenParameterSpec$$Builder", name: c"<init>", sig: c"(Ljava/lang/String;I)V" }
+priv const SPEC_MODES: Java = Java { at: 1265, on: c"android/security/keystore/KeyGenParameterSpec$$Builder", name: c"setBlockModes", sig: c"([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$$Builder;" }
+priv const SPEC_PADS: Java = Java { at: 1266, on: c"android/security/keystore/KeyGenParameterSpec$$Builder", name: c"setEncryptionPaddings", sig: c"([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$$Builder;" }
+priv const SPEC_LONG: Java = Java { at: 1267, on: c"android/security/keystore/KeyGenParameterSpec$$Builder", name: c"setKeySize", sig: c"(I)Landroid/security/keystore/KeyGenParameterSpec$$Builder;" }
+priv const SPEC_PERSON: Java = Java { at: 1268, on: c"android/security/keystore/KeyGenParameterSpec$$Builder", name: c"setUserAuthenticationRequired", sig: c"(Z)Landroid/security/keystore/KeyGenParameterSpec$$Builder;" }
+priv const SPEC_WAYS: Java = Java { at: 1269, on: c"android/security/keystore/KeyGenParameterSpec$$Builder", name: c"setUserAuthenticationParameters", sig: c"(II)Landroid/security/keystore/KeyGenParameterSpec$$Builder;" }
+priv const SPEC_SECONDS: Java = Java { at: 1270, on: c"android/security/keystore/KeyGenParameterSpec$$Builder", name: c"setUserAuthenticationValidityDurationSeconds", sig: c"(I)Landroid/security/keystore/KeyGenParameterSpec$$Builder;" }
+priv const SPEC_BUILD: Java = Java { at: 1271, on: c"android/security/keystore/KeyGenParameterSpec$$Builder", name: c"build", sig: c"()Landroid/security/keystore/KeyGenParameterSpec;" }
+priv const CIPHER: Java = Java { at: 1272, on: c"javax/crypto/Cipher", name: c"getInstance", sig: c"(Ljava/lang/String;)Ljavax/crypto/Cipher;" }
+priv const CIPHER_KEY: Java = Java { at: 1273, on: c"javax/crypto/Cipher", name: c"init", sig: c"(ILjava/security/Key;)V" }
+priv const CIPHER_KEY_WITH: Java = Java { at: 1274, on: c"javax/crypto/Cipher", name: c"init", sig: c"(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V" }
+priv const CIPHER_START: Java = Java { at: 1275, on: c"javax/crypto/Cipher", name: c"getIV", sig: c"()[B" }
+priv const CIPHER_DO: Java = Java { at: 1276, on: c"javax/crypto/Cipher", name: c"doFinal", sig: c"([B)[B" }
+priv const CIPHER_WITH: Java = Java { at: 1277, on: c"javax/crypto/spec/GCMParameterSpec", name: c"<init>", sig: c"(I[B)V" }
+priv const KEY_OF: Java = Java { at: 1278, on: c"javax/crypto/spec/SecretKeySpec", name: c"<init>", sig: c"([BLjava/lang/String;)V" }
+priv const KEY_BYTES: Java = Java { at: 1279, on: c"java/security/Key", name: c"getEncoded", sig: c"()[B" }
+priv const TO_64: Java = Java { at: 1280, on: c"android/util/Base64", name: c"encodeToString", sig: c"([BI)Ljava/lang/String;" }
+priv const FROM_64: Java = Java { at: 1281, on: c"android/util/Base64", name: c"decode", sig: c"(Ljava/lang/String;I)[B" }
+priv const TEXT_OF: Java = Java { at: 1282, on: c"java/lang/String", name: c"<init>", sig: c"([BLjava/lang/String;)V" }
+priv const PREF_DROP: Java = Java { at: 1283, on: c"android/content/SharedPreferences$$Editor", name: c"remove", sig: c"(Ljava/lang/String;)Landroid/content/SharedPreferences$$Editor;" }
+priv const PREF_SURE: Java = Java { at: 1284, on: c"android/content/SharedPreferences$$Editor", name: c"commit", sig: c"()Z" }
+
+// Links.
+priv const LINK_FIRST: Java = Java { at: 1290, on: c"android/app/Activity", name: c"getIntent", sig: c"()Landroid/content/Intent;" }
+priv const LINK_KEEP: Java = Java { at: 1291, on: c"android/app/Activity", name: c"setIntent", sig: c"(Landroid/content/Intent;)V" }
+priv const LINK_WHAT: Java = Java { at: 1292, on: c"android/content/Intent", name: c"getAction", sig: c"()Ljava/lang/String;" }
+priv const LINK_URL: Java = Java { at: 1293, on: c"android/content/Intent", name: c"getDataString", sig: c"()Ljava/lang/String;" }
+priv const LINK_FLAGS: Java = Java { at: 1294, on: c"android/content/Intent", name: c"getFlags", sig: c"()I" }
+priv const LINK_TOLD: Java = Java { at: 1295, on: c"android/content/Intent", name: c"hasExtra", sig: c"(Ljava/lang/String;)Z" }
+
+pub fn DroidHost.person_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    if module != "place" && module != "unlock" && module != "secret" { return .Unknown }
+    let w = Wire {}
+    let did = if module == "place" { h.person_place(mut w, method, args) } else if module == "unlock" { h.person_unlock(mut w, method, args) } else { h.person_secret(mut w, token, method, args) }
+    for word in w.words { h.replies.word(word) }
+    did
+}
+
+/// A listener of this part heard something. False when the app need not know.
+pub fn DroidHost.person_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    match what {
+        200 => h.person_near(mut w, args)
+        201 => h.person_along(mut w, args)
+        202 => h.person_waited(mut w, about)
+        203 => h.person_wants_pin(mut w, about)
+        204 => h.person_unlocks(mut w, about, args)
+        206 => h.person_secret_done(mut w, about)
+        _ => {}
+    }
+    !w.words.is_empty()
+}
+
+/// Another page has answered (`AT_RESULT`: `code` is -1 for yes, `intent` its answer), or the person was asked for a permission
+/// (`AT_ANSWERED`: look with `d.may`).
+pub fn DroidHost.person_result<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, request: u32, code: i32, intent: u64) needs { Vm, std.Unsafe } {
+    if what == AT_RESULT && request == ASKS_PIN.to_u32() && h.person.pin {
+        h.person.pin = false
+        h.person_done(mut w, if code == -1 { "yes" } else { "cancelled" })
+        h.person_next(mut w)
+    }
+    // An empty list means that another question was in the way. `person_look` then asks again.
+    if what == AT_ANSWERED && request == ASKS_PLACE.to_u32() && person_count(h.d, intent) > 0 {
+        h.person.asking = false
+        h.person.asked = 0
+        h.person.refused = !h.d.may(PLACE_ROUGH) && !h.d.may(PLACE_EXACT)
+        h.person_place_go(mut w)
+    }
+}
+
+/// The first page is open, or the app is back in front.
+pub fn DroidHost.person_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first: bool) needs { Vm, std.Unsafe } {
+    let d = h.d
+    // The link that started the page stays with it, so it gets a mark once it is told. One from the list of recent apps is an old one.
+    let intent = d.obj(d.get(D_ACTIVITY), LINK_FIRST, [0])
+    if intent != 0 && d.int(intent, LINK_FLAGS, [0]) & 0x10_0000 == 0 { h.person_link(mut w, intent) }
+    if first { return }
+    // The answers of other pages come before this. Without one, somebody else had the screen.
+    if h.person.asking {
+        h.person.asking = false
+        if h.person.asked >= 3 { h.person.refused = true }
+        h.person_place_go(mut w)
+    }
+    if h.person.pin {
+        h.person.pin = false
+        h.person_done(mut w, "cancelled")
+        h.person_next(mut w)
+    }
+}
+
+/// What a listener gives back to Android. Those that return a truth need `d.box_bool`, or the app crashes.
+pub fn Droid.person_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs { Vm, std.Unsafe } { 0 }
+
+/// On a thread of its own. It must not touch the app: `d.later(kind, about, 0)` brings the result to `person_event`.
+pub fn Droid.person_work(d: Droid, kind: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    if kind != WORK_SECRET { return }
+    d.frame()
+    let j = job_at(about)
+    d.person_safe(mut j)
+    std.ffi.MutPtr.from_raw<Job>(about).write(j)
+    d.later(NEWS_SECRET, about, 0)
+    d.end_frame()
+}
+
+/// A link or another app called this one while it was open.
+pub fn DroidHost.person_intent<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, intent: u64) needs { Vm, std.Unsafe } { h.person_link(mut w, intent) }
+
+// Links.
+
+/// A link that came while the first page was not there yet is kept for `person_look`.
+pub fn Droid.person_keep_link(d: Droid, intent: u64) needs { Vm, std.Unsafe } { d.run(d.get(D_ACTIVITY), LINK_KEEP, [intent]) }
+
+priv fn DroidHost.person_link<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, intent: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if intent == 0 || d.str(d.obj(intent, LINK_WHAT, [0])) != "android.intent.action.VIEW" { return }
+    let url = d.str(d.obj(intent, LINK_URL, [0]))
+    let mark = d.words("bone.told")
+    if url.len() == 0 || d.yes(intent, LINK_TOLD, [mark]) { return }
+    let _ = d.obj(intent, INTENT_EXTRA, [mark, mark])
+    say_news(mut w, "link $url")
+}
+
+// Small helps.
+
+/// The function in place `n` of Java's table, for what java.blood has no name for.
+priv fn person_f(d: Droid, n: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(std.ffi.MutPtr.from_raw<u64>(d.env).read() + n * 8).read() }
+
+/// How long a list is.
+priv fn person_count(d: Droid, list: u64) -> u64 needs { Vm, std.Unsafe } { if list == 0 { 0 } else { Vm.word1(person_f(d, 171), d.env, list) & 0x7FFF_FFFF } }
+
+priv fn person_is(d: Droid, o: u64, class: std.ffi.CStr) -> bool needs { Vm, std.Unsafe } {
+    let c = d.class(class)
+    o != 0 && c != 0 && Vm.word2(person_f(d, 32), d.env, o, c) & 255 != 0
+}
+
+/// Whether the app's manifest has this permission: tools/features.py leaves it out when the Info.plist does not ask for it.
+priv fn person_has(d: Droid, permission: str) -> bool needs { Vm, std.Unsafe } {
+    let me = d.get(D_ACTIVITY)
+    let info = d.obj(d.obj(me, PERSON_PACKAGES, [0]), PERSON_PACKAGE, [d.obj(me, PERSON_NAME, [0]), ji(4096)])
+    if info == 0 { return false }
+    let field = Vm.member(person_f(d, 94), d.env, d.class(c"android/content/pm/PackageInfo"), c"requestedPermissions", c"[Ljava/lang/String;")
+    if !d.calm() || field == 0 { return false }
+    let list = Vm.word2(person_f(d, 95), d.env, info, field)
+    for i in 0..person_count(d, list) { if d.str(d.item(list, i)) == permission { return true } }
+    false
+}
+
+/// Asks an object for a number with 64 bits by the name of the method, as a text. The usual way has no such numbers with a point.
+priv fn person_wide(d: Droid, o: u64, class: std.ffi.CStr, name: str) -> f64 needs { Vm, std.Unsafe } {
+    person_number(d.str(d.obj(d.obj(d.class(class), PERSON_METHOD, [d.words(name), 0]), PERSON_INVOKE, [o, 0]))) ?? std.f64.NAN
+}
+
+// Places.
+
+priv fn DroidHost.person_place<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let n = list_numbers(args)
+    if method == "stop" {
+        h.person_place_end()
+        return .Yes
+    }
+    if !person_has(h.d, PLACE_ROUGH) {
+        say_news(mut w, "place missing")
+        return .No
+    }
+    if method == "now" && n.len() == 1 {
+        h.person.wants_now = true
+        h.person.now_exact = n[0] == 1.0
+    } else if method == "follow" && n.len() == 2 {
+        h.person.wants_follow = true
+        h.person.follow_metres = n[0].to_f32()
+        h.person.follow_exact = n[1] == 1.0
+        h.person.follows = false
+    } else {
+        return .No
+    }
+    if !h.person.asking { h.person_place_go(mut w) }
+    .Yes
+}
+
+/// Asks the person if need be, and begins what the app waits for.
+priv fn DroidHost.person_place_go<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    if !h.person.wants_now && !h.person.wants_follow { return }
+    let d = h.d
+    let fine = d.may(PLACE_EXACT)
+    let some = fine || d.may(PLACE_ROUGH)
+    let exact = h.person.wants_now && h.person.now_exact || h.person.wants_follow && h.person.follow_exact
+    if !some && h.person.refused {
+        h.person_place_end()
+        say_news(mut w, "place denied")
+        return
+    }
+    // Whoever chose a rough place is not asked for an exact one again, also not after the next start.
+    if !some || exact && !fine && !person_asked_exact(d) {
+        h.person.asking = true
+        h.person.asked += 1
+        if exact { person_note_exact(d) }
+        let list = if exact { d.list(c"java/lang/String", [d.words(PLACE_EXACT), d.words(PLACE_ROUGH)]) } else { d.list(c"java/lang/String", [d.words(PLACE_ROUGH)]) }
+        d.run(d.get(D_ACTIVITY), ASK_PERSON, [list, ji(ASKS_PLACE)])
+        return
+    }
+    let places = d.system("location")
+    if !d.yes(places, PLACES_ON, [0]) {
+        h.person_place_end()
+        say_news(mut w, "place off")
+        return
+    }
+    if h.person.wants_now { h.person_begin_now(mut w, places, fine) }
+    if h.person.wants_follow && !h.person.follows { h.person_begin_follow(mut w, places, fine) }
+}
+
+/// Where this is noted there is nothing secret.
+priv fn person_notes(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), PREFS, [d.words("bone.person"), 0]) }
+
+priv fn person_asked_exact(d: Droid) -> bool needs { Vm, std.Unsafe } { d.obj(person_notes(d), PREF_GET, [d.words("exact"), 0]) != 0 }
+
+priv fn person_note_exact(d: Droid) needs { Vm, std.Unsafe } {
+    let edit = d.obj(person_notes(d), PREF_EDIT, [0])
+    let _ = d.obj(edit, PREF_PUT, [d.words("exact"), d.words("asked")])
+    d.run(edit, PREF_SAVE, [0])
+}
+
+/// Who may tell the place now: "fused" is Android's own mixture, from Android 12 on. The satellites are for an exact place, or when nobody else
+/// is there. `fine`: the person allows an exact one, which they need.
+priv fn person_sources(d: Droid, places: u64, fine: bool, exact: bool, all: bool) -> Vec<str> needs { Vm, std.Unsafe } {
+    let out: Vec<str> = []
+    if d.get(D_SDK) >= 31 && d.yes(places, PLACES_BY, [d.words("fused")]) {
+        out.push("fused")
+        if !all { return out }
+    }
+    if d.yes(places, PLACES_BY, [d.words("network")]) { out.push("network") }
+    if fine && (exact || out.is_empty()) && d.yes(places, PLACES_BY, [d.words("gps")]) { out.push("gps") }
+    out
+}
+
+priv fn person_ear(d: Droid, known: u64, kind: u32) -> u64 needs { Vm, std.Unsafe } { if known != 0 { known } else { d.hold(d.listener(c"android/location/LocationListener", kind, 0)) } }
+
+priv fn DroidHost.person_begin_now<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, places: u64, fine: bool) needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.person.near = person_ear(d, h.person.near, NEWS_NEAR)
+    d.run(places, PLACES_END, [h.person.near])
+    h.person.best = ""
+    h.person.turn += 1
+    let exact = fine && h.person.now_exact
+    let from = person_sources(d, places, fine, exact, true)
+    // One that the phone has found a moment ago will do.
+    let now = d.still_long(CLOCK, [0]).to_i64()
+    for name in from {
+        let last = d.obj(places, PLACES_LAST, [d.words(name)])
+        if last == 0 { continue }
+        let age = now - person_time(d, last)
+        let metres = d.float(last, PLACE_ACCURACY, [0])
+        if if exact { age < 20_000 && metres <= 50.0 } else { age < 600_000 } {
+            h.person.wants_now = false
+            say_news(mut w, person_place_words(d, last))
+            return
+        }
+    }
+    if from.is_empty() {
+        h.person.wants_now = false
+        say_news(mut w, "place unknown")
+        return
+    }
+    for name in from { d.run(places, PLACES_ASK, [d.words(name), 0, jf(0.0), h.person.near, d.still(MAIN_LOOPER, [0])]) }
+    d.later(NEWS_WAITED, h.person.turn * 2, 8000)
+    d.later(NEWS_WAITED, h.person.turn * 2 + 1, 25_000)
+}
+
+priv fn DroidHost.person_begin_follow<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, places: u64, fine: bool) needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.person.along = person_ear(d, h.person.along, NEWS_ALONG)
+    d.run(places, PLACES_END, [h.person.along])
+    let from = person_sources(d, places, fine, h.person.follow_exact, false)
+    if from.is_empty() {
+        h.person.wants_follow = false
+        say_news(mut w, "place unknown")
+        return
+    }
+    h.person.follows = true
+    h.person.stars_at = 0
+    for name in from { d.run(places, PLACES_ASK, [d.words(name), 1000, jf(h.person.follow_metres), h.person.along, d.still(MAIN_LOOPER, [0])]) }
+}
+
+priv fn DroidHost.person_place_end<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.person.wants_now = false
+    h.person.wants_follow = false
+    h.person.follows = false
+    h.person.best = ""
+    let places = d.system("location")
+    for ear in [h.person.near, h.person.along] { if ear != 0 { d.run(places, PLACES_END, [ear]) } }
+}
+
+/// What a listener for places was given: a place, a list of them, or the name of a source that was turned on or off. 0 for the last.
+priv fn person_place_in(d: Droid, args: u64) -> u64 needs { Vm, std.Unsafe } {
+    if person_count(d, args) == 0 { return 0 }
+    let o = d.item(args, 0)
+    if person_is(d, o, c"android/location/Location") { return o }
+    if !person_is(d, o, c"java/util/List") { return 0 }
+    let n = d.int(o, PERSON_SIZE, [0])
+    if n <= 0 { return 0 }
+    let last = d.obj(o, PERSON_AT, [ji(n - 1)])
+    if person_is(d, last, c"android/location/Location") { last } else { 0 }
+}
+
+/// The person may turn off location in the middle of it.
+priv fn DroidHost.person_still_on<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    if h.d.yes(h.d.system("location"), PLACES_ON, [0]) { return }
+    h.person_place_end()
+    say_news(mut w, "place off")
+}
+
+priv fn DroidHost.person_near<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, args: u64) needs { Vm, std.Unsafe } {
+    if !h.person.wants_now { return }
+    let d = h.d
+    let place = person_place_in(d, args)
+    if place == 0 {
+        h.person_still_on(mut w)
+        return
+    }
+    let metres = d.float(place, PLACE_ACCURACY, [0]).to_f64()
+    if h.person.best.len() == 0 || metres < h.person.best_metres {
+        h.person.best = person_place_words(d, place)
+        h.person.best_metres = metres
+    }
+    // The first is often the one of the telephone masts. An exact one may follow.
+    if h.person.now_exact && metres > 50.0 && d.may(PLACE_EXACT) { return }
+    h.person_tell_best(mut w)
+}
+
+priv fn DroidHost.person_tell_best<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    h.person.wants_now = false
+    h.d.run(h.d.system("location"), PLACES_END, [h.person.near])
+    let best = std.mem.replace(mut h.person.best, "")
+    say_news(mut w, if best.len() > 0 { best } else { "place unknown" })
+}
+
+/// `about` is twice the number of the wait, and one more for the end of all patience.
+priv fn DroidHost.person_waited<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, about: u64) needs { Vm, std.Unsafe } {
+    if !h.person.wants_now || about / 2 != h.person.turn { return }
+    if h.person.best.len() > 0 || about % 2 == 1 { h.person_tell_best(mut w) }
+}
+
+priv fn DroidHost.person_along<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, args: u64) needs { Vm, std.Unsafe } {
+    if !h.person.wants_follow { return }
+    let d = h.d
+    let place = person_place_in(d, args)
+    if place == 0 {
+        h.person_still_on(mut w)
+        return
+    }
+    // While the satellites tell the place, the masts would only make it jump.
+    let by = d.str(d.obj(place, PLACE_BY, [0]))
+    let now = d.still_long(CLOCK, [0])
+    if by == "gps" { h.person.stars_at = now }
+    if by == "network" && now < h.person.stars_at + 15_000 { return }
+    say_news(mut w, person_place_words(d, place))
+}
+
+priv fn person_time(d: Droid, place: u64) -> i64 needs { Vm, std.Unsafe } {
+    let t = person_wide(d, place, c"android/location/Location", "getTime")
+    if std.f64.is_nan(t) { 0 } else { t.to_i64() }
+}
+
+priv fn person_place_words(d: Droid, place: u64) -> str needs { Vm, std.Unsafe } {
+    let class = c"android/location/Location"
+    let height = if d.yes(place, PLACE_HAS_HEIGHT, [0]) { person_wide(d, place, class, "getAltitude") } else { std.f64.NAN }
+    let speed = if d.yes(place, PLACE_HAS_SPEED, [0]) { d.float(place, PLACE_SPEED, [0]).to_f64() } else { std.f64.NAN }
+    let heading = if d.yes(place, PLACE_HAS_HEADING, [0]) { d.float(place, PLACE_HEADING, [0]).to_f64() } else { std.f64.NAN }
+    place_news(person_wide(d, place, class, "getLatitude"), person_wide(d, place, class, "getLongitude"), d.float(place, PLACE_ACCURACY, [0]).to_f64(), height, speed, heading, person_time(d, place))
+}
+
+// Face, finger and PIN.
+
+priv fn person_secure(d: Droid) -> bool needs { Vm, std.Unsafe } { d.yes(d.system("keyguard"), UNLOCK_SECURE, [0]) }
+
+priv fn DroidHost.person_unlock<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    if !person_has(h.d, USE_FACE) {
+        say_news(mut w, "unlock missing")
+        return .No
+    }
+    if method == "kind" {
+        say_news(mut w, "unlock kind ${person_unlock_how(h.d)}")
+        return .Yes
+    }
+    let t = list_words(args)
+    if method != "ask" || t.len() != 1 { return .No }
+    h.person_wish(mut w, PersonWish { reason: t[0].clone() })
+    .Yes
+}
+
+/// Android tells which of them the phone has, and whether the person uses any, but not which one.
+priv fn person_unlock_how(d: Droid) -> str needs { Vm, std.Unsafe } {
+    if !person_secure(d) { return "nothing" }
+    let sdk = d.get(D_SDK)
+    let uses = if sdk >= 30 { d.int(d.system("biometric"), UNLOCK_CAN, [ji(255)]) == 0 && d.system("biometric") != 0 }
+        else if sdk == 29 { d.int(d.system("biometric"), UNLOCK_CAN_29, [0]) == 0 && d.system("biometric") != 0 }
+        else { d.yes(d.system("fingerprint"), UNLOCK_CAN_28, [0]) }
+    if !uses { return "code" }
+    let all = d.obj(d.get(D_ACTIVITY), PERSON_PACKAGES, [0])
+    let finger = d.yes(all, PERSON_HAS, [d.words("android.hardware.fingerprint")])
+    let face = d.yes(all, PERSON_HAS, [d.words("android.hardware.biometrics.face")])
+    let eyes = d.yes(all, PERSON_HAS, [d.words("android.hardware.biometrics.iris")])
+    if finger && !face && !eyes { "finger" } else if face && !finger && !eyes { "face" } else if eyes && !finger && !face { "eyes" } else { "either" }
+}
+
+/// One question at a time: the others wait.
+priv fn DroidHost.person_wish<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, move wish: PersonWish) needs { Vm, std.Unsafe } {
+    h.person.wishes.push(move wish)
+    if h.person.wishes.len() == 1 { h.person_next(mut w) }
+}
+
+/// Puts the first question on the screen. What cannot be asked is answered at once.
+priv fn DroidHost.person_next<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    while !h.person.wishes.is_empty() {
+        if !person_secure(h.d) {
+            h.person_done(mut w, "unset")
+        } else if h.person_prompt() || h.person_pin_page() {
+            return
+        } else {
+            h.person_done(mut w, "no")
+        }
+    }
+}
+
+priv fn DroidHost.person_reason<S, Msg>(h: DroidHost<S, Msg>) -> str {
+    let r = h.person.wishes[0].reason.clone()
+    if r.len() > 0 { r } else { "Unlock" }
+}
+
+/// Android's own question at the bottom of the screen. False when the app has no class to hear the answer with.
+priv fn DroidHost.person_prompt<S, Msg>(mut h: DroidHost<S, Msg>) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.person.question += 1
+    let call = d.teller("bone.Unlock", NEWS_UNLOCK, h.person.question)
+    if call == 0 { return false }
+    let me = d.get(D_ACTIVITY)
+    let main = d.obj(me, PERSON_MAIN, [0])
+    let ask = d.make(UNLOCK_NEW, [me])
+    let _ = d.obj(ask, UNLOCK_TITLE, [d.words(h.person_reason())])
+    let sdk = d.get(D_SDK)
+    if sdk >= 30 {
+        // The PIN will do as well. A secret opens only for a face or finger that Android calls strong.
+        let _ = d.obj(ask, UNLOCK_WAYS, [ji(if h.person.wishes[0].token != 0 { 0x800F } else { 0x80FF })])
+    } else if sdk == 29 {
+        let _ = d.obj(ask, UNLOCK_OR_PIN, [1])
+    } else {
+        // Android 9 does not know the PIN here, but wants a button.
+        let _ = d.obj(ask, UNLOCK_BUTTON, [d.words("PIN"), main, d.listener(c"android/content/DialogInterface$$OnClickListener", NEWS_PIN, h.person.question)])
+    }
+    let box = d.obj(ask, UNLOCK_BUILD, [0])
+    if box == 0 || main == 0 { return false }
+    d.let_go(h.person.call)
+    h.person.call = d.hold(call)
+    d.run(box, UNLOCK_SHOW, [d.make(UNLOCK_SIGNAL, [0]), main, call])
+    true
+}
+
+/// Android's page that asks for the PIN, the pattern or the password.
+priv fn DroidHost.person_pin_page<S, Msg>(mut h: DroidHost<S, Msg>) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let page = d.obj(d.system("keyguard"), UNLOCK_PAGE, [d.words(h.person_reason()), 0])
+    if page == 0 { return false }
+    // What the question before this one still has to say is of no interest.
+    h.person.question += 1
+    h.person.pin = true
+    d.run(d.get(D_ACTIVITY), PERSON_GO, [page, ji(ASKS_PIN)])
+    true
+}
+
+priv fn DroidHost.person_wants_pin<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, question: u64) needs { Vm, std.Unsafe } {
+    if question != h.person.question || h.person.wishes.is_empty() || h.person_pin_page() { return }
+    h.person_done(mut w, "no")
+    h.person_next(mut w)
+}
+
+/// `bone.Unlock` heard something. The numbers are Android's.
+priv fn DroidHost.person_unlocks<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, question: u64, args: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if question != h.person.question || h.person.wishes.is_empty() { return }
+    let name = d.told(args)
+    let word = ""
+    if name == "onAuthenticationSucceeded" { word = "yes" }
+    if name == "onAuthenticationError" {
+        word = match d.int(d.item(args, 1), NUMBER, [0]) {
+            3 => "cancelled"
+            5 => "cancelled"
+            10 => "cancelled"
+            13 => "cancelled"
+            14 => "unset"
+            // No finger known, no reader, or it takes no more: the PIN is left.
+            1 => "pin"
+            7 => "pin"
+            9 => "pin"
+            11 => "pin"
+            12 => "pin"
+            15 => "pin"
+            _ => "no"
+        }
+    }
+    // A finger that was not right may try again.
+    if word == "" { return }
+    if word == "pin" {
+        if h.person_pin_page() { return }
+        word = "no"
+    }
+    h.person_done(mut w, word)
+    h.person_next(mut w)
+}
+
+/// The first question has its answer: for the app, or for the secret behind it.
+priv fn DroidHost.person_done<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, word: str) needs { Vm, std.Unsafe } {
+    if h.person.wishes.is_empty() { return }
+    let wish = h.person.wishes.remove(0) catch { _ => PersonWish { reason: "" } }
+    h.person.question += 1
+    h.d.let_go(h.person.call)
+    h.person.call = 0
+    if wish.token == 0 {
+        say_news(mut w, "unlock $word")
+    } else if word == "yes" {
+        h.person_begin_job(wish.token, JOB_OPEN, [wish.name.clone()])
+    } else {
+        reply_later(mut w, wish.token, false, word)
+    }
+}
+
+// Secrets. Android keeps the keys, in a part of the phone that gives them to nobody, and the secrets lie locked in a file of the app.
+//
+// One without a lock is locked with one key for all of them. One that only the person may open has a key of its own, in two halves: anybody may
+// lock with the open half, so keeping it asks nobody, and Android lets the other half work only for half a minute after face, finger or PIN.
+
+priv const JOB_KEEP: u64 = 1
+priv const JOB_LOCK: u64 = 2
+priv const JOB_FORGET: u64 = 3
+priv const JOB_READ: u64 = 4
+priv const JOB_OPEN: u64 = 5
+/// Whether there is a locked one.
+priv const JOB_FIND: u64 = 6
+
+priv const JOB_DONE: u64 = 1
+priv const JOB_EMPTY: u64 = 2
+priv const JOB_FAILED: u64 = 3
+
+priv const SAFE_FILE: str = "bone.secrets"
+priv const SAFE_FILE_LOCKED: str = "bone.secrets.locked"
+priv const SAFE_KEY: str = "bone.secret"
+
+priv fn DroidHost.person_secret<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, token: u32, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let t = list_words(args)
+    if method == "keep" && t.len() == 2 {
+        h.person_begin_job(0, JOB_KEEP, t)
+        return .Yes
+    }
+    if method == "lock" && t.len() == 2 {
+        let word = if !person_has(h.d, USE_FACE) { "missing" } else if !person_secure(h.d) { "unset" } else { "" }
+        if word == "" {
+            h.person_begin_job(0, JOB_LOCK, t)
+            return .Yes
+        }
+        say_news(mut w, "secret $word ${t[0]}")
+        return .No
+    }
+    if method == "forget" && t.len() == 1 {
+        h.person_begin_job(0, JOB_FORGET, t)
+        return .Yes
+    }
+    if token == 0 { return .No }
+    if method == "read" && t.len() == 1 {
+        h.person_begin_job(token, JOB_READ, t)
+        return .Later
+    }
+    if method != "open" || t.len() != 2 { return .No }
+    if person_has(h.d, USE_FACE) { h.person_begin_job(token, JOB_FIND, t) } else { reply_later(mut w, token, false, "missing") }
+    .Later
+}
+
+/// Making a key may take a second, so all this has a thread. One after the other, or a secret would be read before it is kept.
+priv fn DroidHost.person_begin_job<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, what: u64, texts: Vec<str>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let list: Vec<u64> = []
+    for s in texts { list.push(d.words(s)) }
+    let at = Vm.room(7, 8)
+    std.ffi.MutPtr.from_raw<Job>(at).write(Job { token: token.to_u64(), slot: what, serial: 0, words: d.hold(d.list(c"java/lang/String", list)), count: list.len(), status: 0, result: 0 })
+    h.person.jobs.push(at)
+    if h.person.jobs.len() == 1 { d.person_thread(at) }
+}
+
+priv fn Droid.person_thread(d: Droid, at: u64) needs { Vm, std.Unsafe } { d.run(d.make(NEW_THREAD, [d.listener(c"java/lang/Runnable", WORK_SECRET, at)]), THREAD_GO, [0]) }
+
+/// A piece of that work is done.
+priv fn DroidHost.person_secret_done<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, at: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let j = job_at(at)
+    let name = d.str(d.item(j.words, 0))
+    let token = j.token.to_u32()
+    if j.slot == JOB_FIND && j.status == JOB_DONE {
+        h.person_wish(mut w, PersonWish { token, name, reason: d.str(d.item(j.words, 1)) })
+    } else if token != 0 {
+        reply_later(mut w, token, j.status == JOB_DONE, if j.status == JOB_DONE { d.str(j.result) } else if j.status == JOB_EMPTY { "empty" } else { "failed" })
+    } else if j.status != JOB_DONE {
+        say_news(mut w, "secret failed $name")
+    }
+    d.end_job(at)
+    h.person.jobs = without_job(std.mem.take(mut h.person.jobs), at)
+    if !h.person.jobs.is_empty() { d.person_thread(h.person.jobs[0]) }
+}
+
+priv fn without_job(list: Vec<u64>, at: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for one in list { if one != at { out.push(one) } }
+    out
+}
+
+/// On the thread of the work.
+priv fn Droid.person_safe(d: Droid, mut j: Job) needs { Vm, std.Unsafe } {
+    let name = d.item(j.words, 0)
+    let own = d.words("$SAFE_KEY.${d.str(name)}")
+    let store = d.still(STORE, [d.words("AndroidKeyStore")])
+    d.run(store, STORE_LOAD, [0])
+    let ok = false
+    if j.slot == JOB_FORGET {
+        d.safe_drop(store, name, own)
+        ok = true
+    } else if j.slot == JOB_KEEP {
+        let text = d.safe_lock(d.safe_key(store), d.obj(d.item(j.words, 1), TEXT_BYTES, [0]))
+        // What was locked under this name is replaced too.
+        if text.len() > 0 {
+            d.safe_drop(store, name, own)
+            ok = d.safe_put(SAFE_FILE, name, text)
+        }
+    } else if j.slot == JOB_LOCK {
+        d.safe_drop(store, name, own)
+        let text = d.safe_lock_for_person(own, d.obj(d.item(j.words, 1), TEXT_BYTES, [0]))
+        ok = text.len() > 0 && d.safe_put(SAFE_FILE_LOCKED, name, text)
+    } else {
+        let locked = j.slot != JOB_READ
+        let text = d.str(d.obj(d.safe_file(if locked { SAFE_FILE_LOCKED } else { SAFE_FILE }), PREF_GET, [name, 0]))
+        // A backup may bring the file to another phone, but never the key. Then there is nothing to read.
+        if text.len() == 0 || !d.yes(store, STORE_HAS, [if locked { own } else { d.words(SAFE_KEY) }]) {
+            j.status = JOB_EMPTY
+            return
+        }
+        if j.slot == JOB_FIND {
+            ok = true
+        } else {
+            let bytes = if locked { d.safe_open_for_person(store, own, text) } else { d.safe_open(d.obj(store, STORE_KEY, [d.words(SAFE_KEY), 0]), text) }
+            if bytes != 0 {
+                j.result = d.hold(d.make(TEXT_OF, [bytes, d.words("UTF-8")]))
+                ok = j.result != 0
+            }
+        }
+    }
+    j.status = if ok { JOB_DONE } else { JOB_FAILED }
+}
+
+priv fn Droid.safe_file(d: Droid, file: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), PREFS, [d.words(file), 0]) }
+
+priv fn Droid.safe_put(d: Droid, file: str, name: u64, text: str) -> bool needs { Vm, std.Unsafe } {
+    let edit = d.obj(d.safe_file(file), PREF_EDIT, [0])
+    let _ = d.obj(edit, PREF_PUT, [name, d.words(text)])
+    d.yes(edit, PREF_SURE, [0])
+}
+
+/// Both kinds under this name, and the key that only the locked one had.
+priv fn Droid.safe_drop(d: Droid, store: u64, name: u64, own: u64) needs { Vm, std.Unsafe } {
+    for file in [SAFE_FILE, SAFE_FILE_LOCKED] {
+        let edit = d.obj(d.safe_file(file), PREF_EDIT, [0])
+        let _ = d.obj(edit, PREF_DROP, [name])
+        let _ = d.yes(edit, PREF_SURE, [0])
+    }
+    if d.yes(store, STORE_HAS, [own]) { d.run(store, STORE_DROP, [own]) }
+}
+
+/// The one key for all secrets without a lock, made at the first of them.
+priv fn Droid.safe_key(d: Droid, store: u64) -> u64 needs { Vm, std.Unsafe } {
+    let known = d.obj(store, STORE_KEY, [d.words(SAFE_KEY), 0])
+    if known != 0 { return known }
+    // 3: to lock and to open.
+    let spec = d.make(SPEC_NEW, [d.words(SAFE_KEY), ji(3)])
+    let _ = d.obj(spec, SPEC_MODES, [d.list(c"java/lang/String", [d.words("GCM")])])
+    let _ = d.obj(spec, SPEC_PADS, [d.list(c"java/lang/String", [d.words("NoPadding")])])
+    let _ = d.obj(spec, SPEC_LONG, [ji(256)])
+    let maker = d.still(KEY_MAKER, [d.words("AES"), d.words("AndroidKeyStore")])
+    d.run(maker, KEY_SPEC, [d.obj(spec, SPEC_BUILD, [0])])
+    d.obj(maker, KEY_MAKE, [0])
+}
+
+priv fn Droid.to_64(d: Droid, bytes: u64) -> str needs { Vm, std.Unsafe } { if bytes == 0 { "" } else { d.str(d.still(TO_64, [bytes, ji(2)])) } }
+
+priv fn Droid.from_64(d: Droid, text: str) -> u64 needs { Vm, std.Unsafe } { d.still(FROM_64, [d.words(text), ji(2)]) }
+
+/// What the cipher began with, and the locked bytes. Nothing when it failed.
+priv fn Droid.safe_lock(d: Droid, key: u64, bytes: u64) -> str needs { Vm, std.Unsafe } {
+    if key == 0 || bytes == 0 { return "" }
+    let c = d.still(CIPHER, [d.words("AES/GCM/NoPadding")])
+    d.run(c, CIPHER_KEY, [ji(1), key])
+    // Before the work, because afterwards the cipher may have forgotten it.
+    let start = d.obj(c, CIPHER_START, [0])
+    let shut = d.obj(c, CIPHER_DO, [bytes])
+    if shut == 0 || start == 0 { "" } else { "${d.to_64(start)}:${d.to_64(shut)}" }
+}
+
+priv fn Droid.safe_open(d: Droid, key: u64, text: str) -> u64 needs { Vm, std.Unsafe } {
+    let t = std.text.split(text, ":")
+    if key == 0 || t.len() != 2 { return 0 }
+    let c = d.still(CIPHER, [d.words("AES/GCM/NoPadding")])
+    d.run(c, CIPHER_KEY_WITH, [ji(2), key, d.make(CIPHER_WITH, [ji(128), d.from_64(t[0])])])
+    d.obj(c, CIPHER_DO, [d.from_64(t[1])])
+}
+
+/// The secret is locked with a key made for it alone, and that key with the open half of the pair.
+priv fn Droid.safe_lock_for_person(d: Droid, own: u64, bytes: u64) -> str needs { Vm, std.Unsafe } {
+    let spec = d.make(SPEC_NEW, [own, ji(3)])
+    let _ = d.obj(spec, SPEC_PADS, [d.list(c"java/lang/String", [d.words("PKCS1Padding")])])
+    let _ = d.obj(spec, SPEC_LONG, [ji(2048)])
+    let _ = d.obj(spec, SPEC_PERSON, [1])
+    // Half a minute after a strong face or finger (2) or the PIN (1).
+    let _ = if d.get(D_SDK) >= 30 { d.obj(spec, SPEC_WAYS, [ji(30), ji(3)]) } else { d.obj(spec, SPEC_SECONDS, [ji(30)]) }
+    let maker = d.still(PAIR_MAKER, [d.words("RSA"), d.words("AndroidKeyStore")])
+    d.run(maker, PAIR_SPEC, [d.obj(spec, SPEC_BUILD, [0])])
+    let half = d.obj(d.obj(maker, PAIR_MAKE, [0]), PAIR_OPEN, [0])
+    let plain = d.still(KEY_MAKER_PLAIN, [d.words("AES")])
+    d.run(plain, KEY_LONG, [ji(256)])
+    let key = d.obj(plain, KEY_MAKE, [0])
+    if half == 0 || key == 0 { return "" }
+    let c = d.still(CIPHER, [d.words("RSA/ECB/PKCS1Padding")])
+    d.run(c, CIPHER_KEY, [ji(1), half])
+    let shut = d.obj(c, CIPHER_DO, [d.obj(key, KEY_BYTES, [0])])
+    let text = d.safe_lock(key, bytes)
+    if shut == 0 || text.len() == 0 { "" } else { "${d.to_64(shut)}:$text" }
+}
+
+priv fn Droid.safe_open_for_person(d: Droid, store: u64, own: u64, text: str) -> u64 needs { Vm, std.Unsafe } {
+    let at = person_find(text, ':', 0)
+    let half = d.obj(store, STORE_KEY, [own, 0])
+    if half == 0 || at == text.len() { return 0 }
+    let c = d.still(CIPHER, [d.words("RSA/ECB/PKCS1Padding")])
+    d.run(c, CIPHER_KEY, [ji(2), half])
+    let key = d.obj(c, CIPHER_DO, [d.from_64(text[0..at].clone())])
+    if key == 0 { return 0 }
+    d.safe_open(d.make(KEY_OF, [key, d.words("AES")]), text[at + 1..text.len()].clone())
+}

@@ -1,0 +1,82 @@
+/// Only in development builds, see tools/live.py: what goes from the old code to the new one besides the app's `State`: the timers and
+/// questions that still run, and where each page was scrolled to.
+namespace bone
+
+pub fn Runtime.live_put<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable + LiveForm>(r: Runtime<S, Msg>, mut out: std.bytes.Bytes) {
+    out.push_str("\"state\":")
+    LiveWhole.live_all(r.state, mut out)
+    out.push_str(",\"token\":${r.token},\"back\":${r.back},\"timers\":[")
+    for i in 0..r.timers.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("[${r.timers[i].token},")
+        LiveForm.live_put(r.timers[i].msg, mut out)
+        out.push_str("]")
+    }
+    out.push_str("],\"asks\":[")
+    for i in 0..r.asks.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("[${r.asks[i].token},")
+        LiveForm.live_put(r.asks[i].msgs, mut out)
+        out.push_str("]")
+    }
+    out.push_str("],\"scrolls\":[")
+    let first = true
+    for i in 0..r.view.scrolls.len() {
+        if r.view.scrolls[i].y == 0.0 { continue }
+        if !first { out.push_str(",") }
+        first = false
+        out.push_str("[${r.view.scrolls[i].id.bits},")
+        let n: Vec<f32> = [r.view.scrolls[i].x, r.view.scrolls[i].y, r.view.scrolls[i].width, r.view.scrolls[i].height]
+        LiveForm.live_put(n, mut out)
+        out.push_str("]")
+    }
+    out.push_str("]")
+}
+
+priv fn live_or<T: LiveForm>(c: std.json.Cursor, key: str, move other: T) -> T {
+    try { if move live_kept<T>(c, key)? is .Some(v) { return move v } } catch { std.json.Bad { .. } => {} }
+    other
+}
+
+/// `same`: in the same process, where the phone's timers still run. `fresh`: the app begins anew.
+pub fn Runtime.live_wear<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable + LiveForm>(mut r: Runtime<S, Msg>, c: std.json.Cursor, same: bool, fresh: bool, mut lost: Vec<str>) {
+    if same {
+        // Away from the old numbers, so that no late answer finds a new question.
+        r.token = live_or<u32>(c, "token", 0) + 100
+        r.back = live_or<bool>(c, "back", false)
+    }
+    if fresh { return }
+    try { if c.get_field("state")? is .Some(state) { LiveWhole.live_wear(mut r.state, state, mut lost) } } catch { std.json.Bad { .. } => lost.push("everything") }
+    let nothing: Vec<(u64, Vec<f32>)> = []
+    for (bits, n) in move live_or<Vec<(u64, Vec<f32>)>>(c, "scrolls", move nothing) {
+        if n.len() == 4 { r.view.scrolls.push(Scroll { id: Id { bits }, x: n[0], y: n[1], width: n[2], height: n[3], over: n[1] < 0.0, push: true }) }
+    }
+    if !same { return }
+    // One by one: a message that the new code does not know is left out.
+    try {
+        let timers = std.json.Cursor.new(c.field("timers")?.raw()?)
+        while timers.next_elem()? is .Some(one) {
+            if move live_msg<Msg>(one) is .Some(msg) { r.timers.push(Timer<Msg> { token: live_at<u32>(one, 0)?, msg: move msg }) }
+        }
+        let asks = std.json.Cursor.new(c.field("asks")?.raw()?)
+        while asks.next_elem()? is .Some(one) {
+            if move live_msgs<Msg>(one) is .Some(msgs) { r.asks.push(Ask<Msg> { token: live_at<u32>(one, 0)?, msgs: move msgs }) }
+        }
+    } catch { std.json.Bad { .. } => {} }
+}
+
+priv fn live_msg<Msg: std.Clone + std.Storable + LiveForm>(one: std.json.Cursor) -> Option<Msg> { try { .Some(live_at<Msg>(one, 1)?) } catch { std.json.Bad { .. } => .None } }
+
+priv fn live_msgs<Msg: std.Clone + std.Storable + LiveForm>(one: std.json.Cursor) -> Option<Vec<Msg>> { try { .Some(live_at<Vec<Msg>>(one, 1)?) } catch { std.json.Bad { .. } => .None } }
+
+/// For the person who writes the app.
+pub fn live_lost(lost: Vec<str>) -> str { if lost.is_empty() { "ok" } else { "New code. These fields of State could not be kept and began anew: ${std.text.join(lost, ", ")}" } }
+
+pub fn live_flag(b: bool) -> u64 { if b { 1 } else { 0 } }
+
+/// The knobs and the timer of the sound go over. The sound itself begins from silence in new memory, because the old one belongs to old code.
+pub fn live_sound(to: u64, from: u64) needs { std.Unsafe } {
+    if to == 0 || from == 0 { return }
+    for i in 0u64..KNOBS { std.ffi.MutPtr.from_raw<u32>(to + i * 4).write(std.ffi.MutPtr.from_raw<u32>(from + i * 4).read()) }
+    for at in [AT_ORDER, AT_SEEN, AT_LEFT, AT_ENDED] { std.ffi.MutPtr.from_raw<u64>(to + at).write(std.ffi.MutPtr.from_raw<u64>(from + at).read()) }
+}

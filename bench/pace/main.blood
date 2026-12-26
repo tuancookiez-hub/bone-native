@@ -1,0 +1,82 @@
+namespace pace
+
+layer Stand: bone.Ruler { fn size(piece: u64, room: f32) -> (f32, f32) { (std.num.min(80.0, room), 20.0) } }
+
+fn us(a: u64, b: u64) -> f64 { (b - a).to_f64() / 1000.0 }
+
+fn middle(mut v: Vec<f64>) -> f64 {
+    for i in 1..v.len() {
+        let k = i
+        while k > 0 && v[k - 1] > v[k] {
+            let t = v[k]
+            v[k] = v[k - 1]
+            v[k - 1] = t
+            k -= 1
+        }
+    }
+    v[v.len() / 2]
+}
+
+fn news(kind: u32, rest: Vec<u32>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for _ in 0..3 { b.push_u32_le(0) }
+    b.push_u32_le(kind)
+    for w in rest { b.push_u32_le(w) }
+    b
+}
+
+pub fn main() needs { std.sys.Clock, std.sys.Stdio } {
+    for rows in [30u64, 100, 1000, 5000] {
+        let s = app.State { rows }
+        for i in 0..rows { s.names.push("Bone number $i") }
+        let r = bone.Runtime.new<app.State, app.Msg>(move s)
+        let w = bone.Wire {}
+        bone.Env { width: 400.0, height: 800.0, scale: 3.0 }.write(mut w)
+        r.step(news(bone.EV_START, w.words).view_of(), app.draw, app.on)
+        let l = bone.Layout {}
+        let steps: Vec<f64> = []
+        let lays: Vec<f64> = []
+        let idle: Vec<f64> = []
+        let words: u64 = 0
+        for n in 0..41 {
+            let a = std.sys.Clock.now()
+            r.dispatch(if n % 2 == 0 { app.Msg.Mark } else { app.Msg.Tick }, app.on)
+            r.step(news(bone.EV_REDRAW, []).view_of(), app.draw, app.on)
+            let b = std.sys.Clock.now()
+            l.pieces.clear()
+            for i in 0..r.view.tree.nodes.len() { l.pieces.push(i) }
+            provide { Stand } { l.run(r.view.tree, 400.0, 800.0) }
+            let c = std.sys.Clock.now()
+            if n % 2 == 0 {
+                steps.push(us(a, b))
+                words = r.out.words.len()
+            } else { idle.push(us(a, b)) }
+            lays.push(us(b, c))
+        }
+        // The two halves of an update apart: describing the screen, and comparing it with the one before.
+        let a = bone.View.new<app.Msg>()
+        let b = bone.View.new<app.Msg>()
+        let slots = bone.Slots {}
+        let scratch = bone.Scratch {}
+        let env = bone.Env { width: 400.0, height: 800.0, scale: 3.0 }
+        let draws: Vec<f64> = []
+        let finds: Vec<f64> = []
+        for n in 0..41 {
+            let x = std.sys.Clock.now()
+            b.start(env)
+            app.draw(r.state, mut b)
+            b.finish()
+            let y = std.sys.Clock.now()
+            let out = bone.Wire {}
+            let _ = bone.reconcile(a.tree, mut b.tree, mut slots, mut scratch, mut out, env.platform)
+            let z = std.sys.Clock.now()
+            std.mem.swap(mut a, mut b)
+            if n > 0 {
+                draws.push(us(x, y))
+                finds.push(us(y, z))
+            }
+        }
+        std.sys.Stdio.eprintln("SPLIT rows $rows describe ${middle(mut draws).round()} us, compare ${middle(mut finds).round()} us")
+        std.sys.Stdio.eprintln("PACE rows $rows nodes ${r.view.tree.nodes.len()} change ${middle(mut steps).round()} us, nothing new ${middle(mut idle).round()} us, layout ${middle(mut lays).round()} us, words $words")
+    }
+}

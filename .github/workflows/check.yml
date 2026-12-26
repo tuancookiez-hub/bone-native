@@ -30,7 +30,7 @@ jobs:
       - name: The lists of outside names are up to date
         run: |
           python3 tools/names.py
-          git diff --exit-code -- bone/package.blood
+          git diff --exit-code -- bone/package.blood bone/parts.blood
 
   android:
     runs-on: ubuntu-latest
@@ -40,7 +40,7 @@ jobs:
       - run: bash tools/get-blood.sh
       - run: |
           export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          for app in hello alarm tour; do bash tools/android.sh examples/$app; done
+          for app in hello alarm tour parts; do bash tools/android.sh examples/$app; done
 
   iphone:
     runs-on: macos-latest
@@ -49,5 +49,5 @@ jobs:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
       - run: |
-          for app in hello tour; do bash tools/iphone.sh sim examples/$app; done
-          bash tools/iphone.sh phone examples/tour
+          for app in hello alarm tour parts; do bash tools/iphone.sh sim examples/$app; done
+          for app in tour parts; do bash tools/iphone.sh phone examples/$app; done

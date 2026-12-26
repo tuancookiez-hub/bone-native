@@ -1,0 +1,847 @@
+/// The date picker, photos, files and the camera: the iPhone's part.
+///
+/// All delegates are one object of our class `BonePick`. Its functions may be called on any thread and touch nothing of the app: they keep what they were
+/// given and send a word with its address to the main thread, where `pick_news` goes on.
+namespace bone
+
+/// What the host remembers for this part.
+pub struct PickState {
+    /// Our `BonePick`, once it is needed.
+    ear: u64 = 0
+    /// The photos on their way: which picking they belong to, how many are missing, and those that are there, in the order of choosing.
+    run: u32 = 0
+    left: u64 = 0
+    got: Vec<str> = []
+    video: bool = false
+    /// Whether the page for files is for putting one somewhere.
+    exports: bool = false
+    /// What waits for the person's answer: 1 a photo, 2 a video. The live camera waits by itself.
+    wants: u32 = 0
+    asked: bool = false
+    /// The live camera: its view and slot, the session, the camera itself, and what takes photos and reads codes.
+    view: u64 = 0
+    slot: u64 = 0
+    session: u64 = 0
+    device: u64 = 0
+    shots: u64 = 0
+    marks: u64 = 0
+    front: bool = false
+    torch: bool = false
+    codes: bool = false
+    /// The codes that it sees now, and when it last did.
+    marked: Vec<PickMark> = []
+}
+
+struct PickMark { text: str, seen: f64 }
+
+/// Everything that only this part asks of the iPhone, and its own functions that the iPhone calls.
+pub extern service PickKit {
+    @c_symbol("bone_pick_turned") fn on_turned() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_photos") fn on_photos() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_loaded") fn on_loaded() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_files") fn on_files() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_closed") fn on_closed() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_taken") fn on_taken() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_untaken") fn on_untaken() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_allowed") fn on_allowed() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_pick_shot") fn on_shot() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_marks") fn on_marks() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_runs") fn on_runs() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_show") fn on_show() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_pick_layer") fn on_layer() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+
+    // The date picker.
+    @objc("calendarWithIdentifier:") fn calendar_named(class: Obj, name: Obj) -> Obj;
+    @objc("dateFromComponents:") fn date_from(o: Obj, parts: Obj) -> u64;
+    @objc("setYear:") fn set_year(o: Obj, n: i64);
+    @objc("setMonth:") fn set_month(o: Obj, n: i64);
+    @objc("setDay:") fn set_day(o: Obj, n: i64);
+    @objc("setMinimumDate:") fn set_first(o: Obj, date: u64);
+    @objc("setMaximumDate:") fn set_last(o: Obj, date: u64);
+
+    // Files and texts.
+    fn home() -> Obj = "NSHomeDirectory";
+    fn passing() -> Obj = "NSTemporaryDirectory";
+    fn jpeg(image: Obj, quality: f64) -> u64 = "UIImageJPEGRepresentation";
+    @objc("defaultManager") fn files(class: Obj) -> Obj;
+    @objc("createDirectoryAtPath:withIntermediateDirectories:attributes:error:") fn make_folder(o: Obj, path: Obj, between: bool, facts: u64, error: u64) -> bool;
+    @objc("copyItemAtPath:toPath:error:") fn copy_file(o: Obj, from: Obj, to: Obj, error: u64) -> bool;
+    @objc("moveItemAtPath:toPath:error:") fn move_file(o: Obj, from: Obj, to: Obj, error: u64) -> bool;
+    @objc("removeItemAtPath:error:") fn drop_file(o: Obj, path: Obj, error: u64) -> bool;
+    @objc("attributesOfItemAtPath:error:") fn facts(o: Obj, path: Obj, error: u64) -> u64;
+    @objc("fileSize") fn bytes(o: Obj) -> u64;
+    @objc("path") fn path_of(url: Obj) -> u64;
+    @objc("lastPathComponent") fn last_part(o: Obj) -> u64;
+    @objc("stringWithContentsOfFile:encoding:error:") fn read_words(class: Obj, path: Obj, how: u64, error: u64) -> u64;
+    @objc("writeToFile:atomically:encoding:error:") fn write_words(o: Obj, path: Obj, whole: bool, how: u64, error: u64) -> bool;
+    @objc("writeToFile:atomically:") fn write_data(o: Obj, path: Obj, whole: bool) -> bool;
+
+    // The phone's own pages.
+    @objc("dismissViewControllerAnimated:completion:") fn close(o: Obj, animated: bool, block: u64);
+    @objc("setSelectionLimit:") fn set_limit(o: Obj, n: i64);
+    @objc("setFilter:") fn set_filter(o: Obj, filter: Obj);
+    @objc("setPreferredAssetRepresentationMode:") fn set_form(o: Obj, mode: i64);
+    @objc("imagesFilter") fn only_photos(class: Obj) -> Obj;
+    @objc("videosFilter") fn only_videos(class: Obj) -> Obj;
+    @objc("initWithConfiguration:") fn photo_page(o: Obj, settings: Obj) -> Obj;
+    @objc("itemProvider") fn provider(o: Obj) -> Obj;
+    @objc("suggestedName") fn called(o: Obj) -> u64;
+    @objc("loadFileRepresentationForTypeIdentifier:completionHandler:") fn load_file(o: Obj, kind: Obj, block: u64) -> u64;
+    @objc("typeWithIdentifier:") fn type_named(class: Obj, name: Obj) -> u64;
+    @objc("typeWithFilenameExtension:") fn type_ending(class: Obj, ending: Obj) -> u64;
+    @objc("typeWithMIMEType:") fn type_mime(class: Obj, name: Obj) -> u64;
+    @objc("initForOpeningContentTypes:asCopy:") fn file_page(o: Obj, types: Obj, copy: bool) -> Obj;
+    @objc("initForExportingURLs:asCopy:") fn export_page(o: Obj, urls: Obj, copy: bool) -> Obj;
+    @objc("isSourceTypeAvailable:") fn has_source(class: Obj, kind: i64) -> bool;
+    @objc("setSourceType:") fn set_source_kind(o: Obj, kind: i64);
+    @objc("setMediaTypes:") fn set_media(o: Obj, types: Obj);
+
+    // The live camera.
+    @objc("authorizationStatusForMediaType:") fn allowed(class: Obj, media: Obj) -> i64;
+    @objc("requestAccessForMediaType:completionHandler:") fn ask_camera(class: Obj, media: Obj, block: u64);
+    @objc("defaultDeviceWithDeviceType:mediaType:position:") fn camera(class: Obj, kind: Obj, media: Obj, side: i64) -> u64;
+    @objc("deviceInputWithDevice:error:") fn input_of(class: Obj, device: Obj, error: u64) -> u64;
+    @objc("beginConfiguration") fn begin_set(o: Obj);
+    @objc("commitConfiguration") fn end_set(o: Obj);
+    @objc("canSetSessionPreset:") fn can_preset(o: Obj, name: Obj) -> bool;
+    @objc("setSessionPreset:") fn set_preset(o: Obj, name: Obj);
+    @objc("canAddInput:") fn can_input(o: Obj, input: Obj) -> bool;
+    @objc("addInput:") fn add_input(o: Obj, input: Obj);
+    @objc("canAddOutput:") fn can_output(o: Obj, output: Obj) -> bool;
+    @objc("addOutput:") fn add_output(o: Obj, output: Obj);
+    @objc("isRunning") fn running(o: Obj) -> bool;
+    @objc("setSession:") fn set_session(layer: Obj, session: u64);
+    @objc("setVideoGravity:") fn set_gravity(layer: Obj, name: Obj);
+    @objc("connection") fn wire_of(layer: Obj) -> u64;
+    @objc("connectionWithMediaType:") fn wire_for(output: Obj, media: Obj) -> u64;
+    @objc("isVideoRotationAngleSupported:") fn can_turn(o: Obj, angle: f64) -> bool;
+    @objc("setVideoRotationAngle:") fn turn(o: Obj, angle: f64);
+    @objc("interfaceOrientation") fn held(scene: Obj) -> i64;
+    @objc("hasTorch") fn has_torch(o: Obj) -> bool;
+    @objc("isTorchModeSupported:") fn can_torch(o: Obj, mode: i64) -> bool;
+    @objc("lockForConfiguration:") fn lock(o: Obj, error: u64) -> bool;
+    @objc("unlockForConfiguration") fn unlock(o: Obj);
+    @objc("setTorchMode:") fn set_torch(o: Obj, mode: i64);
+    @objc("photoSettingsWithFormat:") fn shot_with(class: Obj, form: Obj) -> Obj;
+    @objc("capturePhotoWithSettings:delegate:") fn shoot(o: Obj, settings: Obj, delegate: Obj);
+    @objc("fileDataRepresentation") fn shot_data(o: Obj) -> u64;
+    @objc("setMetadataObjectsDelegate:queue:") fn hear_marks(o: Obj, delegate: Obj, queue: u64);
+    @objc("availableMetadataObjectTypes") fn known_marks(o: Obj) -> Obj;
+    @objc("setMetadataObjectTypes:") fn set_marks(o: Obj, types: Obj);
+    @objc("containsObject:") fn contains(o: Obj, one: Obj) -> bool;
+    @objc("stringValue") fn mark_text(o: Obj) -> u64;
+    @objc("imageWithContentsOfFile:") fn image_file(class: Obj, path: Obj) -> u64;
+    @objc("imageByPreparingThumbnailOfSize:") fn smaller(o: Obj, move size: Pair) -> u64;
+    @objc("imageByPreparingForDisplay") fn prepared(o: Obj) -> u64;
+}
+
+/// Sends a word to `pick_news`.
+priv fn pick_tell(text: str) needs { Kit } { tell_page("\u{1}pick $text") }
+
+/// A name that a framework of iOS keeps as a constant, or 0 when the app does not link it.
+priv fn pick_constant(name: std.ffi.CStr) -> u64 needs { Kit, std.Unsafe } {
+    let at = Kit.symbol(-2, name)
+    if at == 0 { 0 } else { std.ffi.MutPtr.from_raw<u64>(at).read() }
+}
+
+/// What the app's Info.plist says about this key.
+priv fn pick_key(name: str) -> bool needs { Kit } { Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words(name)) != 0 }
+
+@c_fn("bone_pick_turned")
+pub fn pick_turned(this: u64, cmd: u64, sender: u64) { provide { std.Unsafe } { provide { Kit } { pick_tell("turned ${Kit.tag(Obj { raw: sender })}") } } }
+
+@c_fn("bone_pick_photos")
+pub fn pick_photos_chosen(this: u64, cmd: u64, page: u64, results: u64) {
+    provide { std.Unsafe } { provide { Kit, PickKit } {
+        PickKit.close(Obj { raw: page }, true, 0)
+        pick_tell("photos ${Kit.hold(Obj { raw: results }).raw}")
+    } }
+}
+
+/// On a thread of its own. The file is there only until this returns.
+@c_fn("bone_pick_loaded")
+pub fn pick_loaded(block: u64, url: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit, PickKit } {
+        let pool = Kit.pool()
+        let which = std.ffi.MutPtr.from_raw<u64>(block + 40).read()
+        let file = if url == 0 { "" } else { pick_copy(Obj { raw: url }, "${which >> 32}", true) }
+        pick_tell("got $which [$file]")
+        Kit.end_pool(pool)
+    } }
+}
+
+@c_fn("bone_pick_files")
+pub fn pick_files_chosen(this: u64, cmd: u64, page: u64, urls: u64) { provide { std.Unsafe } { provide { Kit } { pick_tell("files ${Kit.hold(Obj { raw: urls }).raw}") } } }
+
+@c_fn("bone_pick_closed")
+pub fn pick_closed(this: u64, cmd: u64, page: u64) { provide { std.Unsafe } { provide { Kit } { pick_tell("closed") } } }
+
+@c_fn("bone_pick_taken")
+pub fn pick_taken(this: u64, cmd: u64, page: u64, info: u64) {
+    provide { std.Unsafe } { provide { Kit, PickKit } {
+        PickKit.close(Obj { raw: page }, true, 0)
+        pick_tell("taken ${Kit.hold(Obj { raw: info }).raw}")
+    } }
+}
+
+@c_fn("bone_pick_untaken")
+pub fn pick_untaken(this: u64, cmd: u64, page: u64) {
+    provide { std.Unsafe } { provide { Kit, PickKit } {
+        PickKit.close(Obj { raw: page }, true, 0)
+        pick_tell("closed")
+    } }
+}
+
+/// Whether the person allows the camera.
+@c_fn("bone_pick_allowed")
+pub fn pick_allowed(block: u64, yes: u64) { provide { std.Unsafe } { provide { Kit } { pick_tell(if yes & 255 != 0 { "allowed 1" } else { "allowed 0" }) } } }
+
+/// The live camera took a photo.
+@c_fn("bone_pick_shot")
+pub fn pick_shot(this: u64, cmd: u64, output: u64, photo: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit, PickKit } {
+        let data = if error != 0 || photo == 0 { 0 } else { PickKit.shot_data(Obj { raw: photo }) }
+        pick_tell("shot ${if data == 0 { 0 } else { Kit.hold(Obj { raw: data }).raw }}")
+    } }
+}
+
+/// It sees codes, many times a second.
+@c_fn("bone_pick_marks")
+pub fn pick_marks(this: u64, cmd: u64, output: u64, list: u64, wire: u64) {
+    provide { std.Unsafe } { provide { Kit, PickKit } {
+        let class = Kit.class_if(c"AVMetadataMachineReadableCodeObject")
+        if list == 0 || class == 0 { return }
+        let all = Obj { raw: list }
+        for i in 0..Kit.count(all) {
+            let one = Kit.item(all, i)
+            let text = if Kit.is_a(one, Obj { raw: class }) { PickKit.mark_text(one) } else { 0 }
+            if text != 0 { pick_tell("code ${Kit.utf8(Obj { raw: text }) ?? ""}") }
+        }
+    } }
+}
+
+/// The camera runs, for the first time or again. iOS puts the light out in between.
+@c_fn("bone_pick_runs")
+pub fn pick_runs(this: u64, cmd: u64, note: u64) { provide { std.Unsafe } { provide { Kit } { pick_tell("runs") } } }
+
+/// The live camera's view shows a picture of the camera instead of an ordinary layer.
+@c_fn("bone_pick_layer")
+pub fn pick_layer(this: u64, cmd: u64) -> u64 {
+    provide { std.Unsafe } { provide { Kit } {
+        let class = Kit.class_if(c"AVCaptureVideoPreviewLayer")
+        if class == 0 { Kit.class(c"CALayer").raw } else { class }
+    } }
+}
+
+/// When the app starts: a class of our own for each kind of delegate, and methods for the app and its scene, which are still open.
+pub fn pick_classes(app: Obj, scene: Obj) needs { Kit, PickKit } {
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BonePick", 0)
+    for name in [c"PHPickerViewControllerDelegate", c"UIDocumentPickerDelegate", c"UINavigationControllerDelegate", c"UIImagePickerControllerDelegate", c"AVCapturePhotoCaptureDelegate", c"AVCaptureMetadataOutputObjectsDelegate"] { adopt(c, name) }
+    let _ = Kit.add_method(c, Kit.sel(c"turned:"), PickKit.on_turned().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"picker:didFinishPicking:"), PickKit.on_photos().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"documentPicker:didPickDocumentsAtURLs:"), PickKit.on_files().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"documentPickerWasCancelled:"), PickKit.on_closed().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"imagePickerController:didFinishPickingMediaWithInfo:"), PickKit.on_taken().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"imagePickerControllerDidCancel:"), PickKit.on_untaken().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"captureOutput:didFinishProcessingPhoto:error:"), PickKit.on_shot().raw(), c"v@:@@@")
+    let _ = Kit.add_method(c, Kit.sel(c"captureOutput:didOutputMetadataObjects:fromConnection:"), PickKit.on_marks().raw(), c"v@:@@@")
+    let _ = Kit.add_method(c, Kit.sel(c"cameraRuns:"), PickKit.on_runs().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"showFile:"), PickKit.on_show().raw(), c"v@:@")
+    Kit.end_class(c)
+    Kit.tie(c, Kit.sel(c"boneHome"), PickKit.home().raw, 1)
+    let lens = Kit.new_class(Kit.class(c"UIView"), c"BoneLens", 0)
+    // `layerClass` belongs to the class itself, so it goes into the class of the class.
+    let _ = Kit.add_method(Kit.class_of(lens), Kit.sel(c"layerClass"), PickKit.on_layer().raw(), c"#@:")
+    Kit.end_class(lens)
+}
+
+priv fn Host.pick_ear<S, Msg>(mut h: Host<S, Msg>) -> Obj needs { Kit } {
+    if h.pick.ear == 0 { h.pick.ear = Kit.make(Kit.class(c"BonePick")).raw }
+    Obj { raw: h.pick.ear }
+}
+
+/// The page on top, so that another can show above everything.
+priv fn Host.pick_top<S, Msg>(h: Host<S, Msg>) -> u64 needs { Kit } {
+    let window = Kit.window(Obj { raw: h.root })
+    let c = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+    while c != 0 {
+        let next = Kit.presented(Obj { raw: c })
+        if next == 0 { break }
+        c = next
+    }
+    c
+}
+
+/// Shows a page of the phone and gives it away.
+priv fn Host.pick_open<S, Msg>(mut h: Host<S, Msg>, page: Obj) needs { Kit } {
+    Kit.set_delegate(page, h.pick_ear())
+    let top = h.pick_top()
+    if top == 0 { h.reply_news("pick closed") } else { Kit.present(Obj { raw: top }, page, true, 0) }
+    Kit.release(page)
+}
+
+// Files.
+
+priv fn pick_files() -> Obj needs { Kit, PickKit } { PickKit.files(Kit.class(c"NSFileManager")) }
+
+/// Where the app keeps its copies. iOS gives the app another folder with each update, so only the part behind this is told to anyone.
+priv fn pick_folder() -> str needs { Kit } {
+    // `pick_classes` has put it there.
+    let home = Kit.tied(Kit.class(c"BonePick"), Kit.sel(c"boneHome"))
+    "${if home == 0 { "" } else { Kit.utf8(Obj { raw: home }) ?? "" }}/Documents/picked/"
+}
+
+/// The place in the phone of an address such as "file:picked/17-0.jpg", or nothing when it is no file.
+pub fn pick_path(link: str) -> str needs { Kit } {
+    if link.starts_with(PICK_FOLDER) { return "${pick_folder()}${link[PICK_FOLDER.len()..link.len()]}" }
+    if link.starts_with("file:///") { return link[7..link.len()].clone() }
+    if link.starts_with("file:/") { return link[5..link.len()].clone() }
+    ""
+}
+
+/// The place for a new file, and its address. `mark` tells apart those that come in the same moment.
+priv fn pick_new(mark: str, name: str) -> (str, str) needs { Kit, PickKit } {
+    let _ = PickKit.make_folder(pick_files(), words(pick_folder()), true, 0, 0)
+    let end = pick_ending(name)
+    let file = "${(Kit.unix() * 1000.0).to_i64()}-$mark${if end.len() > 0 { ".$end" } else { "" }}"
+    ("${pick_folder()}$file", "$PICK_FOLDER$file")
+}
+
+priv fn pick_bytes(path: str) -> u64 needs { Kit, PickKit } {
+    let facts = PickKit.facts(pick_files(), words(path), 0)
+    if facts == 0 { 0 } else { PickKit.bytes(Obj { raw: facts }) }
+}
+
+/// Copies a file into the app's own folder. Its three texts, or nothing. On any thread.
+priv fn pick_copy(url: Obj, mark: str, stays: bool) -> str needs { Kit, PickKit } {
+    let from = PickKit.path_of(url)
+    if from == 0 { return "" }
+    let last = PickKit.last_part(url)
+    let name = if last == 0 { "file" } else { Kit.utf8(Obj { raw: last }) ?? "file" }
+    let (path, link) = pick_new(mark, name)
+    let ok = if stays { PickKit.copy_file(pick_files(), Obj { raw: from }, words(path), 0) } else { PickKit.move_file(pick_files(), Obj { raw: from }, words(path), 0) }
+    if ok { pick_three(link, name, "${pick_bytes(path)}") } else { "" }
+}
+
+/// Writes what the camera gave.
+priv fn pick_write(data: Obj, name: str) -> str needs { Kit, PickKit } {
+    let (path, link) = pick_new("0", name)
+    if PickKit.write_data(data, words(path), true) { pick_three(link, name, "${pick_bytes(path)}") } else { "" }
+}
+
+/// The kind of file for iOS, or 0.
+priv fn pick_type(kind: str) -> u64 needs { Kit, PickKit } {
+    let known = Kit.class_if(c"UTType")
+    if known == 0 { return 0 }
+    let class = Obj { raw: known }
+    let whole = match kind {
+        "image" => "public.image"
+        "image/*" => "public.image"
+        "video" => "public.movie"
+        "video/*" => "public.movie"
+        "audio" => "public.audio"
+        "audio/*" => "public.audio"
+        "text" => "public.text"
+        "text/*" => "public.text"
+        "*/*" => "public.item"
+        _ => ""
+    }
+    if whole.len() > 0 { return PickKit.type_named(class, words(whole)) }
+    if kind.contains("/") { PickKit.type_mime(class, words(kind)) } else { PickKit.type_ending(class, words(if kind.starts_with(".") { kind[1..kind.len()].clone() } else { kind.clone() })) }
+}
+
+/// Puts a copy with the right name aside and asks where it should go.
+priv fn Host.pick_export<S, Msg>(mut h: Host<S, Msg>, path: str) needs { Kit, PickKit } {
+    h.pick.exports = true
+    let urls = Kit.array(Kit.class(c"NSArray"), [Kit.file_url(Kit.class(c"NSURL"), words(path))], 1)
+    h.pick_open(PickKit.export_page(Kit.alloc(Kit.class(c"UIDocumentPickerViewController")), urls, true))
+}
+
+/// What the app asks for by name.
+pub fn Host.pick_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Kit, PickKit, std.Unsafe } {
+    if module != "pick" { return .Unknown }
+    if method == "photos" {
+        let n = list_numbers(args)
+        if n.len() != 2 { return .No }
+        let settings = Kit.class_if(c"PHPickerConfiguration")
+        let page = Kit.class_if(c"PHPickerViewController")
+        let filter = Kit.class_if(c"PHPickerFilter")
+        if settings == 0 || page == 0 || filter == 0 {
+            h.reply_news("pick missing photos")
+            return .No
+        }
+        h.pick.video = n[1] == 1.0
+        let c = Kit.make(Obj { raw: settings })
+        PickKit.set_limit(c, n[0].to_i64())
+        PickKit.set_filter(c, if h.pick.video { PickKit.only_videos(Obj { raw: filter }) } else { PickKit.only_photos(Obj { raw: filter }) })
+        // 2: as JPEG and H.264, which every server and every phone can read.
+        PickKit.set_form(c, 2)
+        h.pick_open(PickKit.photo_page(Kit.alloc(Obj { raw: page }), c))
+        Kit.release(c)
+        return .Yes
+    }
+    if method == "file" {
+        let types: Vec<Obj> = []
+        for kind in list_words(args) {
+            let one = pick_type(kind)
+            if one != 0 { types.push(Obj { raw: one }) }
+        }
+        if types.is_empty() {
+            let all = pick_type("*/*")
+            if all == 0 {
+                h.reply_news("pick missing file")
+                return .No
+            }
+            types.push(Obj { raw: all })
+        }
+        h.pick.exports = false
+        h.pick_open(PickKit.file_page(Kit.alloc(Kit.class(c"UIDocumentPickerViewController")), Kit.array(Kit.class(c"NSArray"), types, types.len()), true))
+        return .Yes
+    }
+    if method == "take" {
+        h.pick.wants = if list_numbers(args) == [1.0] { 2 } else { 1 }
+        h.pick_take()
+        return .Yes
+    }
+    if method == "snap" { return if h.lens_snap() { .Yes } else { .No } }
+    let t = list_words(args)
+    if method == "read" && t.len() == 1 {
+        let path = words(pick_path(t[0]))
+        let class = Kit.class(c"NSString")
+        let text = PickKit.read_words(class, path, 4, 0)
+        // Not UTF-8: then the old alphabet of Western Europe, which can read anything.
+        if text == 0 { text = PickKit.read_words(class, path, 5, 0) }
+        if text == 0 {
+            h.reply_news("pick failed text")
+            return .No
+        }
+        h.reply_news("pick text [${quoted(t[0])},${quoted(Kit.utf8(Obj { raw: text }) ?? "")}]")
+        return .Yes
+    }
+    if method == "keep" && t.len() == 2 {
+        let name = pick_tidy(t[0], true)
+        let _ = PickKit.make_folder(pick_files(), words(pick_folder()), true, 0, 0)
+        if !PickKit.write_words(words(t[1]), words("${pick_folder()}$name"), true, 4, 0) {
+            h.reply_news("pick failed text")
+            return .No
+        }
+        h.reply_news("pick kept [${pick_three("$PICK_FOLDER$name", t[0], "${t[1].len()}")}]")
+        return .Yes
+    }
+    if method == "export_text" && t.len() == 2 || method == "export_file" && t.len() == 2 {
+        let text = method == "export_text"
+        let to = "${Kit.utf8(PickKit.passing()) ?? ""}/${pick_tidy(if text { t[0].clone() } else { t[1].clone() }, false)}"
+        let _ = PickKit.drop_file(pick_files(), words(to), 0)
+        let ok = if text { PickKit.write_words(words(t[1]), words(to), true, 4, 0) } else { PickKit.copy_file(pick_files(), words(pick_path(t[0])), words(to), 0) }
+        if ok { h.pick_export(to) } else { h.reply_news("pick failed export") }
+        return if ok { .Yes } else { .No }
+    }
+    if method == "forget" && t.len() == 1 { return if t[0].starts_with(PICK_FOLDER) && PickKit.drop_file(pick_files(), words(pick_path(t[0])), 0) { .Yes } else { .No } }
+    .No
+}
+
+// The camera.
+
+/// Whether the app may ask for the camera at all: iOS ends an app that did not say why. "" when it may use it now, "ask" when the person must be asked,
+/// "denied" or "missing camera".
+priv fn pick_camera_word(sound: bool) -> str needs { Kit, PickKit } {
+    let class = Kit.class_if(c"AVCaptureDevice")
+    if class == 0 || !pick_key("NSCameraUsageDescription") || sound && !pick_key("NSMicrophoneUsageDescription") { return "missing camera" }
+    let is_allowed = PickKit.allowed(Obj { raw: class }, words("vide"))
+    if is_allowed == 3 { "" } else if is_allowed == 0 { "ask" } else { "denied" }
+}
+
+priv fn Host.pick_ask<S, Msg>(h: Host<S, Msg>) needs { Kit, PickKit, std.Unsafe } {
+    let class = Kit.class_if(c"AVCaptureDevice")
+    if class != 0 { PickKit.ask_camera(Obj { raw: class }, words("vide"), plain_block(h.root, PickKit.on_allowed().raw())) }
+}
+
+/// The phone's own camera page.
+priv fn Host.pick_take<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, std.Unsafe } {
+    let video = h.pick.wants == 2
+    let word = pick_camera_word(video)
+    let class = Kit.class(c"UIImagePickerController")
+    if word == "ask" {
+        h.pick_ask()
+        return
+    }
+    h.pick.wants = 0
+    if word.len() == 0 && !PickKit.has_source(class, 1) { word = "missing camera" }
+    if word.len() > 0 {
+        h.reply_news("pick $word")
+        return
+    }
+    // The live camera must let go of it first.
+    h.lens_shut()
+    let page = Kit.make(class)
+    PickKit.set_source_kind(page, 1)
+    PickKit.set_media(page, Kit.array(Kit.class(c"NSArray"), [words(if video { "public.movie" } else { "public.image" })], 1))
+    h.pick_open(page)
+}
+
+/// Starts the live camera, when there is a view for it.
+priv fn Host.lens_open<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, std.Unsafe } {
+    if h.pick.view == 0 || h.pick.session != 0 { return }
+    let word = pick_camera_word(false)
+    if word == "ask" {
+        if !h.pick.asked { h.pick_ask() }
+        h.pick.asked = true
+        return
+    }
+    if word.len() > 0 {
+        h.reply_news("pick $word")
+        return
+    }
+    let wide = pick_constant(c"AVCaptureDeviceTypeBuiltInWideAngleCamera")
+    let sessions = Kit.class_if(c"AVCaptureSession")
+    let device = if wide == 0 || sessions == 0 { 0 } else { PickKit.camera(Kit.class(c"AVCaptureDevice"), Obj { raw: wide }, words("vide"), if h.pick.front { 2 } else { 1 }) }
+    let input = if device == 0 { 0 } else { PickKit.input_of(Kit.class(c"AVCaptureDeviceInput"), Obj { raw: device }, 0) }
+    if input == 0 {
+        // The simulator has none.
+        h.reply_news("pick missing camera")
+        return
+    }
+    let session = Kit.make(Obj { raw: sessions })
+    PickKit.begin_set(session)
+    let sharp = pick_constant(c"AVCaptureSessionPresetPhoto")
+    if sharp != 0 && PickKit.can_preset(session, Obj { raw: sharp }) { PickKit.set_preset(session, Obj { raw: sharp }) }
+    if PickKit.can_input(session, Obj { raw: input }) { PickKit.add_input(session, Obj { raw: input }) }
+    let shots = Kit.make(Kit.class(c"AVCapturePhotoOutput"))
+    if PickKit.can_output(session, shots) { PickKit.add_output(session, shots) }
+    h.pick.shots = shots.raw
+    if h.pick.codes {
+        let marks = Kit.make(Kit.class(c"AVCaptureMetadataOutput"))
+        if PickKit.can_output(session, marks) {
+            PickKit.add_output(session, marks)
+            // iOS throws when it is asked for a kind that this camera cannot read.
+            let types: Vec<Obj> = []
+            let can = PickKit.known_marks(marks)
+            for name in [
+                c"AVMetadataObjectTypeQRCode", c"AVMetadataObjectTypeEAN13Code", c"AVMetadataObjectTypeEAN8Code", c"AVMetadataObjectTypeCode128Code"
+                c"AVMetadataObjectTypeCode39Code", c"AVMetadataObjectTypeDataMatrixCode", c"AVMetadataObjectTypeAztecCode", c"AVMetadataObjectTypePDF417Code"
+            ] {
+                let one = pick_constant(name)
+                if one != 0 && PickKit.contains(can, Obj { raw: one }) { types.push(Obj { raw: one }) }
+            }
+            // The main queue is this symbol itself, not what it points to.
+            PickKit.hear_marks(marks, h.pick_ear(), Kit.symbol(-2, c"_dispatch_main_q"))
+            PickKit.set_marks(marks, Kit.array(Kit.class(c"NSArray"), types, types.len()))
+        }
+        h.pick.marks = marks.raw
+    }
+    PickKit.end_set(session)
+    h.pick.session = session.raw
+    h.pick.device = Kit.hold(Obj { raw: device }).raw
+    let layer = Kit.layer(Obj { raw: h.pick.view })
+    PickKit.set_session(layer, session.raw)
+    let fill = pick_constant(c"AVLayerVideoGravityResizeAspectFill")
+    if fill != 0 { PickKit.set_gravity(layer, Obj { raw: fill }) }
+    h.lens_turn()
+    let center = Kit.center(Kit.class(c"NSNotificationCenter"))
+    for name in [c"AVCaptureSessionDidStartRunningNotification", c"AVCaptureSessionInterruptionEndedNotification"] {
+        let known = pick_constant(name)
+        if known != 0 { Kit.listen(center, h.pick_ear(), Kit.sel(c"cameraRuns:"), Obj { raw: known }, session.raw) }
+    }
+    // It takes half a second, so not on the main thread.
+    Kit.detach(Kit.class(c"NSThread"), Kit.sel(c"startRunning"), session, session)
+}
+
+priv fn Host.lens_shut<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit } {
+    if h.pick.session == 0 { return }
+    let session = Obj { raw: h.pick.session }
+    PickKit.set_session(Kit.layer(Obj { raw: h.pick.view }), 0)
+    // The thread holds the session until it has stopped.
+    Kit.detach(Kit.class(c"NSThread"), Kit.sel(c"stopRunning"), session, session)
+    for o in [h.pick.session, h.pick.device, h.pick.shots, h.pick.marks] { if o != 0 { Kit.release(Obj { raw: o }) } }
+    h.pick.session = 0
+    h.pick.device = 0
+    h.pick.shots = 0
+    h.pick.marks = 0
+}
+
+/// The picture stands upright however the phone is held.
+priv fn Host.lens_turn<S, Msg>(h: Host<S, Msg>) needs { Kit, PickKit } {
+    if h.pick.session == 0 { return }
+    let window = Kit.window(Obj { raw: h.root })
+    let scene = if window == 0 { 0 } else { Kit.scene_of(Obj { raw: window }) }
+    let how = if scene == 0 { 1 } else { PickKit.held(Obj { raw: scene }) }
+    let angle: f64 = match how {
+        2 => 270.0
+        3 => 0.0
+        4 => 180.0
+        _ => 90.0
+    }
+    for wire in [PickKit.wire_of(Kit.layer(Obj { raw: h.pick.view })), PickKit.wire_for(Obj { raw: h.pick.shots }, words("vide"))] {
+        if wire != 0 && PickKit.can_turn(Obj { raw: wire }, angle) { PickKit.turn(Obj { raw: wire }, angle) }
+    }
+}
+
+priv fn Host.lens_light<S, Msg>(h: Host<S, Msg>) needs { Kit, PickKit } {
+    if h.pick.device == 0 { return }
+    let device = Obj { raw: h.pick.device }
+    let mode: i64 = if h.pick.torch { 1 } else { 0 }
+    if !PickKit.has_torch(device) || !PickKit.can_torch(device, mode) || !PickKit.lock(device, 0) { return }
+    PickKit.set_torch(device, mode)
+    PickKit.unlock(device)
+}
+
+priv fn Host.lens_snap<S, Msg>(mut h: Host<S, Msg>) -> bool needs { Kit, PickKit, std.Unsafe } {
+    let shots = Obj { raw: h.pick.shots }
+    // iOS ends the app when there is nothing to take a photo of.
+    let ready = h.pick.session != 0 && PickKit.running(Obj { raw: h.pick.session }) && PickKit.wire_for(shots, words("vide")) != 0
+    let key = pick_constant(c"AVVideoCodecKey")
+    let jpeg = pick_constant(c"AVVideoCodecTypeJPEG")
+    if !ready || key == 0 || jpeg == 0 {
+        h.reply_news("pick failed camera")
+        return false
+    }
+    h.lens_turn()
+    PickKit.shoot(shots, PickKit.shot_with(Kit.class(c"AVCapturePhotoSettings"), Kit.pair(Kit.class(c"NSDictionary"), Obj { raw: jpeg }, Obj { raw: key })), h.pick_ear())
+    true
+}
+
+/// News from this part's own functions, on the main thread. What the app should hear goes into `w` with `say_news`.
+pub fn Host.pick_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, PickKit, std.Unsafe } {
+    h.pick_word(mut w, text)
+    // What the functions below had to say: the host clears its replies before it goes on.
+    for word in std.mem.take(mut h.replies.words) { w.word(word) }
+}
+
+priv fn Host.pick_word<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, PickKit, std.Unsafe } {
+    let (word, rest) = pick_split(text)
+    if word == "turned" {
+        // The tag of a view is its slot and one.
+        let slot = pick_number(rest)
+        if slot == 0 || slot > h.pieces.len() || h.pieces[slot - 1].view != V_DATE || h.nodes[slot - 1] == NONE { return }
+        let node = h.nodes[slot - 1]
+        let t = h.app.view.tree
+        let day = picked_day(Obj { raw: h.pieces[slot - 1].obj })
+        if !t.pick_timed(node) { if read_day(t.attr_str(node, K_VALUE)) is .Some(was) { day.minute = was.minute } }
+        view_says(mut w, (slot - 1).to_u32(), day.text())
+    } else if word == "closed" {
+        say_news(mut w, "pick closed")
+        h.lens_open()
+    } else if word == "photos" {
+        h.pick_chosen(mut w, Obj { raw: pick_number(rest) })
+    } else if word == "got" {
+        let which = pick_number(rest)
+        let at = which >> 32
+        // From an older picking, or one too many.
+        if (which & 0xFFFF_FFFF).to_u32() != h.pick.run || h.pick.left == 0 || at >= h.pick.got.len() { return }
+        let (_, list) = pick_split(rest)
+        h.pick.got[at] = if list.len() > 2 { list[1..list.len() - 1].clone() } else { "" }
+        h.pick.left -= 1
+        if h.pick.left == 0 { h.pick_all_there(mut w) }
+    } else if word == "files" {
+        let urls = Obj { raw: pick_number(rest) }
+        if h.pick.exports {
+            say_news(mut w, "pick exported")
+        } else if Kit.count(urls) == 0 {
+            say_news(mut w, "pick closed")
+        } else {
+            // It is a copy already, so it only has to move.
+            let file = pick_copy(Kit.item(urls, 0), "0", false)
+            say_news(mut w, if file.len() > 0 { "pick file [$file]" } else { "pick failed file" })
+        }
+        Kit.release(urls)
+    } else if word == "taken" {
+        let info = Obj { raw: pick_number(rest) }
+        let image_key = pick_constant(c"UIImagePickerControllerOriginalImage")
+        let video_key = pick_constant(c"UIImagePickerControllerMediaURL")
+        let video = if video_key == 0 { 0 } else { Kit.at_key(info, Obj { raw: video_key }) }
+        let image = if image_key == 0 { 0 } else { Kit.at_key(info, Obj { raw: image_key }) }
+        let file = ""
+        if video != 0 {
+            file = pick_copy(Obj { raw: video }, "0", true)
+        } else if image != 0 {
+            let data = PickKit.jpeg(Obj { raw: image }, 0.9)
+            if data != 0 { file = pick_write(Obj { raw: data }, "photo.jpg") }
+        }
+        Kit.release(info)
+        say_news(mut w, if file.len() > 0 { "pick taken [$file]" } else { "pick failed camera" })
+        h.lens_open()
+    } else if word == "allowed" {
+        if h.pick.wants != 0 {
+            if rest == "1" {
+                h.pick_take()
+            } else {
+                h.pick.wants = 0
+                say_news(mut w, "pick denied")
+            }
+        } else if rest == "1" {
+            h.lens_open()
+        } else {
+            say_news(mut w, "pick denied")
+        }
+    } else if word == "shot" {
+        let data = pick_number(rest)
+        let file = if data == 0 { "" } else { pick_write(Obj { raw: data }, "photo.jpg") }
+        if data != 0 { Kit.release(Obj { raw: data }) }
+        say_news(mut w, if file.len() > 0 { "pick snap [$file]" } else { "pick failed camera" })
+    } else if word == "code" {
+        if !h.pick.codes { return }
+        let now = Kit.seconds()
+        h.pick.marked.retain { m => now - m.seen < 2.0 }
+        for m in mut h.pick.marked {
+            if m.text == rest {
+                m.seen = now
+                return
+            }
+        }
+        say_news(mut w, "pick code [${quoted(rest)}]")
+        h.pick.marked.push(PickMark { text: rest, seen: now })
+    } else if word == "runs" {
+        h.lens_turn()
+        if h.pick.torch { h.lens_light() }
+    }
+}
+
+/// Asks for each photo that was chosen. They come on other threads, in any order.
+priv fn Host.pick_chosen<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, list: Obj) needs { Kit, PickKit, std.Unsafe } {
+    let n = Kit.count(list)
+    h.pick.run += 1
+    h.pick.left = n
+    h.pick.got = Vec.filled<str>(n, "")
+    if n == 0 { say_news(mut w, "pick closed") }
+    for i in 0..n {
+        let block = answer_block(h.root, PickKit.on_loaded().raw(), h.pick.run, i)
+        let _ = PickKit.load_file(PickKit.provider(Kit.item(list, i)), words(if h.pick.video { "public.movie" } else { "public.image" }), block)
+    }
+    Kit.release(list)
+}
+
+priv fn Host.pick_all_there<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) {
+    let all = ""
+    for file in std.mem.take(mut h.pick.got) {
+        if file.len() == 0 { continue }
+        if all.len() > 0 { all.push(",") }
+        all.push(file)
+    }
+    say_news(mut w, if all.len() > 0 { "pick photos [$all]" } else { "pick failed photos" })
+}
+
+// Views.
+
+/// Always the calendar of most of the world: the person's own may count other years. What the picker shows stays the person's.
+priv fn pick_calendar() -> Obj needs { Kit, PickKit } { PickKit.calendar_named(Kit.class(c"NSCalendar"), words("gregorian")) }
+
+priv fn pick_date(d: Day) -> u64 needs { Kit, PickKit } {
+    let parts = Kit.make(Kit.class(c"NSDateComponents"))
+    PickKit.set_year(parts, d.year)
+    PickKit.set_month(parts, d.month)
+    PickKit.set_day(parts, d.day)
+    Kit.set_hour(parts, d.minute / 60)
+    Kit.set_minute(parts, d.minute % 60)
+    let date = PickKit.date_from(pick_calendar(), parts)
+    Kit.release(parts)
+    date
+}
+
+/// What a date picker shows now.
+priv fn picked_day(o: Obj) -> Day needs { Kit, PickKit } {
+    let c = pick_calendar()
+    let date = Kit.picked(o)
+    Day { year: Kit.date_part(c, 4, date), month: Kit.date_part(c, 8, date), day: Kit.date_part(c, 16, date), minute: Kit.date_part(c, 32, date) * 60 + Kit.date_part(c, 64, date) }
+}
+
+/// A new view, owned by the caller.
+pub fn Host.pick_make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) -> Obj needs { Kit, PickKit, std.Unsafe } {
+    let node = h.nodes[slot]
+    if h.app.view.tree.pick_look(node) == PICK_CAMERA {
+        h.lens_shut()
+        let o = Kit.make(Kit.class(c"BoneLens"))
+        h.pick.view = o.raw
+        h.pick.slot = slot
+        h.pick.asked = false
+        return o
+    }
+    let o = Kit.make(Kit.class(c"UIDatePicker"))
+    Kit.on(o, h.pick_ear(), Kit.sel(c"turned:"), 4096)
+    o
+}
+
+/// Its settings changed. `i` is its node.
+pub fn Host.pick_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, view: u32) needs { Kit, PickKit, std.Unsafe } {
+    let node = i.to_u32()
+    let look = h.app.view.tree.pick_look(node)
+    let camera = Kit.is_a(o, Kit.class(c"BoneLens"))
+    if camera != (look == PICK_CAMERA) { return }
+    if camera {
+        if o.raw != h.pick.view { return }
+        let front = h.app.view.tree.attr_true(node, PICK_FRONT)
+        let codes = h.app.view.tree.attr_true(node, PICK_CODES)
+        let torch = h.app.view.tree.attr_true(node, PICK_TORCH)
+        if front != h.pick.front || codes != h.pick.codes { h.lens_shut() }
+        h.pick.front = front
+        h.pick.codes = codes
+        let lit = torch != h.pick.torch
+        h.pick.torch = torch
+        if h.pick.session == 0 {
+            h.lens_open()
+        } else {
+            h.lens_turn()
+            if lit { h.lens_light() }
+        }
+        return
+    }
+    let t = h.app.view.tree
+    let timed = t.pick_timed(node)
+    // The mode first: a calendar cannot show a time alone, and iOS throws.
+    Kit.set_picks(o, if timed { 2 } else { 1 })
+    Kit.set_wheels(o, if look == 1 { 1 } else if look == 2 { 3 } else { 2 })
+    let tint = t.attr_bits(node, K_TINT_COLOR)
+    if tint != 0 { Kit.set_tint(o, paint(Color { argb: tint })) }
+    // The whole first and last day, when there is no time to choose.
+    PickKit.set_first(o, if read_day(t.attr_str(node, K_LEAST)) is .Some(d) { pick_date(if timed { d } else { Day { minute: 0, ..d } }) } else { 0 })
+    PickKit.set_last(o, if read_day(t.attr_str(node, K_MOST)) is .Some(d) { pick_date(if timed { d } else { Day { minute: 1439, ..d } }) } else { 0 })
+    if read_day(t.attr_str(node, K_VALUE)) is .Some(day) {
+        if picked_day(o) != day {
+            let date = pick_date(day)
+            if date != 0 { Kit.turn_to(o, Obj { raw: date }, false) }
+        }
+    }
+}
+
+/// It goes away.
+pub fn Host.pick_drop<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, view: u32) needs { Kit, PickKit, std.Unsafe } {
+    if o.raw != h.pick.view { return }
+    h.lens_shut()
+    h.pick.view = 0
+}
+
+// Pictures from files, for `View.image`.
+
+/// Reads the picture of a `file:` address on a thread of its own. It comes back as `AT_DONE`, like one from the internet.
+pub fn pick_show(root: u64, slot: u64, serial: u64, link: str) needs { Kit, std.Unsafe } {
+    let held = Kit.hold(Kit.array(Kit.class(c"NSArray"), [words(link)], 1))
+    let at = Kit.memory(7, 8)
+    std.ffi.MutPtr.from_raw<Job>(at).write(Job { token: 0, slot, serial, words: held.raw, count: 1, status: 0, result: 0 })
+    let who = Kit.make(Kit.class(c"BonePick"))
+    Kit.detach(Kit.class(c"NSThread"), Kit.sel(c"showFile:"), who, Kit.big_number(Kit.class(c"NSNumber"), at))
+    Kit.release(who)
+}
+
+/// No picture on a screen needs more dots than this on a side, and a photo of the camera would take 50 MB of memory.
+priv const PICK_MOST_DOTS: f64 = 2048.0
+
+@c_fn("bone_pick_show")
+pub fn pick_shows(this: u64, cmd: u64, note: u64) {
+    provide { std.Unsafe } { provide { Kit, PickKit } {
+        let pool = Kit.pool()
+        let at = Kit.big_number_of(Obj { raw: note })
+        let j = job_at(at)
+        let link = Kit.utf8(Kit.item(Obj { raw: j.words }, 0)) ?? ""
+        let image = PickKit.image_file(Kit.class(c"UIImage"), words(pick_path(link)))
+        if image != 0 {
+            let o = Obj { raw: image }
+            let size = Kit.image_size(o)
+            let k = PICK_MOST_DOTS / std.num.max(std.num.max(size.x, size.y), 1.0)
+            let ready = if k < 1.0 { PickKit.smaller(o, Pair { x: size.x * k, y: size.y * k }) } else { PickKit.prepared(o) }
+            j.result = Kit.hold(Obj { raw: if ready != 0 { ready } else { image } }).raw
+        }
+        std.ffi.MutPtr.from_raw<Job>(at).write(j)
+        let page = page_now()
+        if page != 0 { Kit.on_main(Obj { raw: page }, Kit.sel(c"boneDone:"), Obj { raw: note }, false) }
+        Kit.end_pool(pool)
+    } }
+}

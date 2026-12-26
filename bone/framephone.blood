@@ -1,0 +1,1333 @@
+/// Video, maps and web pages inside the app: the iPhone's part. A film is an AVPlayer, a page a WKWebView, a map an MKMapView, each inside a box
+/// that the page lays out. Their delegates only send a word to the host, with the number of the view: `tell_page("\u{1}frame look 3")`.
+namespace bone
+
+/// What the host remembers for this part.
+pub struct FrameState {
+    films: Vec<FrameFilm> = []
+    webs: Vec<FrameWeb> = []
+    maps: Vec<FrameMap> = []
+    /// The number of the newest view, and of the newest script. No number comes twice, so late news cannot reach a view that took a free slot.
+    last: u32 = 0
+    runs: Vec<FrameRun> = []
+    /// What hears the clock and the app's sleep, and the clock itself, which runs only while there is a film.
+    ear: u64 = 0
+    clock: u64 = 0
+}
+
+/// What the app was told last about a film.
+priv const FILM_NEW: u32 = 0
+priv const FILM_PLAYS: u32 = 1
+priv const FILM_RESTS: u32 = 2
+
+priv struct FrameFilm {
+    id: u32 = 0
+    slot: u32 = NONE
+    box: u64 = 0
+    helper: u64 = 0
+    player: u64 = 0
+    item: u64 = 0
+    /// The phone's player with its controls, or a view that is nothing but the picture.
+    shown: u64 = 0
+    bare: bool = false
+    link: str = ""
+    wants: bool = false
+    loops: bool = false
+    quiet: bool = false
+    from: f64 = 0.0
+    fit: u32 = 0
+    ready: bool = false
+    failed: bool = false
+    told: u32 = 0
+    at: f64 = 0.0
+    /// It played when the app went out of sight.
+    asleep: bool = false
+    /// The second player, for the whole screen.
+    full: u64 = 0
+}
+
+priv struct FrameWeb {
+    id: u32 = 0
+    slot: u32 = NONE
+    box: u64 = 0
+    helper: u64 = 0
+    web: u64 = 0
+    /// What the app asked for: address, HTML and base in one.
+    asked: str = ""
+    address: str = ""
+    title: str = ""
+}
+
+/// A script whose answer is on its way.
+priv struct FrameRun { number: u32, view: u32, name: str }
+
+priv struct FrameMap {
+    id: u32 = 0
+    slot: u32 = NONE
+    box: u64 = 0
+    helper: u64 = 0
+    map: u64 = 0
+    asked: str = ""
+    /// Where it should go, whether it went there, and whether it was anywhere before.
+    eye: MapEye = MapEye {}
+    placed: bool = true
+    seen: bool = false
+    told: MapEye = MapEye {}
+    /// The pins as the app wrote them, and their objects.
+    pins: Vec<str> = []
+    marks: Vec<u64> = []
+    ways: str = ""
+    lines: Vec<u64> = []
+    person: bool = false
+    manager: u64 = 0
+    /// The map goes to the person as soon as it is known where that is.
+    finds: bool = false
+    spot: MapSpot = MapSpot { lat: 0.0, lon: 0.0 }
+    found: bool = false
+    failed: bool = false
+}
+
+/// A time of AVFoundation: `value / scale` seconds. The first of the `flags` says that it means anything, the others that it is no usual number.
+@repr(C) @derive(Copy)
+pub struct FrameTime { value: i64, scale: i32, flags: u32, epoch: i64 }
+
+/// Everything that only this part asks of the iPhone, and its own functions that the iPhone calls.
+pub extern service FrameKit {
+    @c_symbol("bone_frame_saw") fn on_saw() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_end") fn on_end() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_broke") fn on_broke() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_tick") fn on_tick() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_sleep") fn on_sleep() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_wake") fn on_wake() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_layer") fn on_layer() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @c_symbol("bone_frame_grows") fn on_grows() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_shrinks") fn on_shrinks() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_decide") fn on_decide() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_begins") fn on_begins() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_done") fn on_done() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_fails") fn on_fails() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_gone") fn on_gone() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_window") fn on_window() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_frame_alert") fn on_alert() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_message") fn on_message() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_ran") fn on_ran() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_moved") fn on_moved() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_mark") fn on_mark() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_frame_line") fn on_line() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_frame_pin") fn on_pin() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_tap") fn on_tap() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_twice") fn on_twice() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_both") fn on_both() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_frame_person") fn on_person() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_frame_allowed") fn on_allowed() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+
+    fn autorelease(o: Obj) -> u64 = "objc_autorelease";
+    fn home() -> Obj = "NSHomeDirectory";
+    @objc("addObserver:forKeyPath:options:context:") fn watch(o: Obj, who: Obj, path: Obj, options: u64, context: u64);
+    @objc("removeObserver:forKeyPath:") fn unwatch(o: Obj, who: Obj, path: Obj);
+    @objc("removeObserver:") fn deafen(o: Obj, who: Obj);
+    @objc("invalidate") fn invalidate(o: Obj);
+    @objc("setAutoresizingMask:") fn set_grows(o: Obj, mask: u64);
+    @objc("localizedDescription") fn why(o: Obj) -> u64;
+    @objc("code") fn code(o: Obj) -> i64;
+    @objc("absoluteString") fn address(o: Obj) -> u64;
+    @objc("bundleURL") fn bundle_url(o: Obj) -> u64;
+    @objc("pathForResource:ofType:") fn resource(o: Obj, name: Obj, kind: u64) -> u64;
+
+    // Films.
+    @objc("playerItemWithURL:") fn film(class: Obj, url: Obj) -> Obj;
+    @objc("playerWithPlayerItem:") fn player(class: Obj, item: Obj) -> Obj;
+    @objc("setPlayer:") fn set_player(o: Obj, player: u64);
+    @objc("setVideoGravity:") fn set_fit(o: Obj, how: Obj);
+    @objc("setActionAtItemEnd:") fn set_at_end(o: Obj, how: i64);
+    @objc("setMuted:") fn set_quiet(o: Obj, on: bool);
+    @objc("play") fn play(o: Obj);
+    @objc("pause") fn pause(o: Obj);
+    @objc("status") fn state(o: Obj) -> i64;
+    @objc("timeControlStatus") fn moves(o: Obj) -> i64;
+    @objc("error") fn error(o: Obj) -> u64;
+    @objc("duration") fn long(o: Obj) -> FrameTime;
+    @objc("currentTime") fn now(o: Obj) -> FrameTime;
+    @objc("seekToTime:toleranceBefore:toleranceAfter:") fn seek(o: Obj, move to: FrameTime, move before: FrameTime, move after: FrameTime);
+    @objc("setUserInteractionEnabled:") fn set_hears(o: Obj, on: bool);
+    @objc("setUpdatesNowPlayingInfoCenter:") fn set_lock_screen(o: Obj, on: bool);
+    @objc("addChildViewController:") fn add_page(o: Obj, page: Obj);
+    @objc("didMoveToParentViewController:") fn page_added(o: Obj, parent: Obj);
+    @objc("willMoveToParentViewController:") fn page_leaves(o: Obj, parent: u64);
+    @objc("removeFromParentViewController") fn remove_page(o: Obj);
+    @objc("presentingViewController") fn shown_by(o: Obj) -> u64;
+    @objc("dismissViewControllerAnimated:completion:") fn dismiss(o: Obj, animated: bool, block: u64);
+
+    // Web pages.
+    @objc("userContentController") fn scripts(o: Obj) -> Obj;
+    @objc("addScriptMessageHandler:name:") fn hear_page(o: Obj, who: Obj, name: Obj);
+    @objc("removeScriptMessageHandlerForName:") fn forget_page(o: Obj, name: Obj);
+    @objc("initWithSource:injectionTime:forMainFrameOnly:") fn script(o: Obj, text: Obj, time: i64, main: bool) -> Obj;
+    @objc("addUserScript:") fn add_script(o: Obj, script: Obj);
+    @objc("setAllowsInlineMediaPlayback:") fn set_inline(o: Obj, on: bool);
+    @objc("initWithFrame:configuration:") fn page(o: Obj, move frame: Four, setup: Obj) -> Obj;
+    @objc("configuration") fn setup_of(o: Obj) -> Obj;
+    @objc("setNavigationDelegate:") fn set_guide(o: Obj, who: u64);
+    @objc("setUIDelegate:") fn set_speaker(o: Obj, who: u64);
+    @objc("loadRequest:") fn load(o: Obj, request: Obj) -> u64;
+    @objc("loadHTMLString:baseURL:") fn load_words(o: Obj, html: Obj, base: u64) -> u64;
+    @objc("loadFileURL:allowingReadAccessToURL:") fn load_file(o: Obj, url: Obj, folder: Obj) -> u64;
+    @objc("URL") fn url(o: Obj) -> u64;
+    @objc("title") fn title(o: Obj) -> u64;
+    @objc("canGoBack") fn can_back(o: Obj) -> bool;
+    @objc("canGoForward") fn can_forward(o: Obj) -> bool;
+    @objc("goBack") fn back(o: Obj) -> u64;
+    @objc("goForward") fn forward(o: Obj) -> u64;
+    @objc("reload") fn reload(o: Obj) -> u64;
+    @objc("stopLoading") fn stop(o: Obj);
+    @objc("evaluateJavaScript:completionHandler:") fn run(o: Obj, script: Obj, block: u64);
+    @objc("request") fn wish(o: Obj) -> Obj;
+    @objc("targetFrame") fn target(o: Obj) -> u64;
+    @objc("frameInfo") fn frame_of(o: Obj) -> u64;
+    @objc("isMainFrame") fn is_main(o: Obj) -> bool;
+    @objc("body") fn body(o: Obj) -> u64;
+    @objc("isValidJSONObject:") fn is_json(class: Obj, o: Obj) -> bool;
+    @objc("dataWithJSONObject:options:error:") fn json(class: Obj, o: Obj, options: u64, error: u64) -> u64;
+
+    // Maps.
+    @objc("setDelegate:") fn set_nobody(o: Obj, none: u64);
+    @objc("setRegion:animated:") fn set_region(o: Obj, move part: Four, animated: bool);
+    @objc("region") fn part_shown(o: Obj) -> Four;
+    @objc("setScrollEnabled:") fn set_scrolls(o: Obj, on: bool);
+    @objc("setZoomEnabled:") fn set_zooms(o: Obj, on: bool);
+    @objc("setRotateEnabled:") fn set_turns(o: Obj, on: bool);
+    @objc("setPitchEnabled:") fn set_tilts(o: Obj, on: bool);
+    @objc("setShowsUserLocation:") fn set_person(o: Obj, on: bool);
+    @objc("setCoordinate:") fn set_spot(o: Obj, move at: Pair);
+    @objc("coordinate") fn spot(o: Obj) -> Pair;
+    @objc("addAnnotation:") fn add_mark(o: Obj, mark: Obj);
+    @objc("removeAnnotation:") fn remove_mark(o: Obj, mark: Obj);
+    @objc("dequeueReusableAnnotationViewWithIdentifier:") fn old_mark(o: Obj, name: Obj) -> u64;
+    @objc("initWithAnnotation:reuseIdentifier:") fn mark_view(o: Obj, mark: Obj, name: Obj) -> Obj;
+    @objc("setAnnotation:") fn set_mark(o: Obj, mark: Obj);
+    @objc("setMarkerTintColor:") fn set_mark_color(o: Obj, color: Obj);
+    @objc("setCanShowCallout:") fn set_bubble(o: Obj, on: bool);
+    @objc("setDisplayPriority:") fn set_rank(o: Obj, rank: f32);
+    @objc("annotation") fn mark_of(o: Obj) -> u64;
+    @objc("polylineWithCoordinates:count:") fn line(class: Obj, @ptr points: [Pair], count: u64) -> Obj;
+    @objc("addOverlay:") fn add_line(o: Obj, line: Obj);
+    @objc("removeOverlay:") fn remove_line(o: Obj, line: Obj);
+    @objc("initWithPolyline:") fn line_view(o: Obj, line: Obj) -> Obj;
+    @objc("convertPoint:toCoordinateFromView:") fn spot_at(o: Obj, move at: Pair, view: Obj) -> Pair;
+    @objc("hitTest:withEvent:") fn hit(o: Obj, move at: Pair, event: u64) -> u64;
+    @objc("setNumberOfTapsRequired:") fn set_taps(o: Obj, count: u64);
+    @objc("setCancelsTouchesInView:") fn set_takes(o: Obj, on: bool);
+    @objc("requireGestureRecognizerToFail:") fn set_after(o: Obj, other: Obj);
+    @objc("requestWhenInUseAuthorization") fn ask_place(o: Obj);
+    @objc("authorizationStatus") fn may_place(o: Obj) -> i32;
+}
+
+// What iOS calls. Some of it comes on other threads, so nothing here touches the app.
+
+/// The number of the view that a helper belongs to.
+priv fn frame_id(helper: u64) -> u32 needs { Kit } {
+    let n = Kit.tied(Obj { raw: helper }, Kit.sel(c"frameId"))
+    if n == 0 { 0 } else { Kit.number_of(Obj { raw: n }) }
+}
+
+priv fn frame_tell(helper: u64, word: str, rest: str) needs { Kit } { tell_page("\u{1}frame $word ${frame_id(helper)} $rest") }
+
+priv fn frame_text(o: u64) -> str needs { Kit } { if o == 0 { "" } else { Kit.utf8(Obj { raw: o }) ?? "" } }
+
+/// Something of a film or a page has another value.
+@c_fn("bone_frame_saw")
+pub fn frame_saw(this: u64, cmd: u64, path: u64, of: u64, change: u64, context: u64) { provide { Kit } { frame_tell(this, "look", "") } }
+
+@c_fn("bone_frame_end")
+pub fn frame_end(this: u64, cmd: u64, note: u64) { provide { Kit } { frame_tell(this, "end", "") } }
+
+@c_fn("bone_frame_broke")
+pub fn frame_broke(this: u64, cmd: u64, note: u64) { provide { Kit } { frame_tell(this, "broke", "") } }
+
+@c_fn("bone_frame_tick")
+pub fn frame_tick(this: u64, cmd: u64, timer: u64) { provide { Kit } { frame_tell(this, "tick", "") } }
+
+@c_fn("bone_frame_sleep")
+pub fn frame_sleep(this: u64, cmd: u64, note: u64) { provide { Kit } { frame_tell(this, "sleep", "") } }
+
+@c_fn("bone_frame_wake")
+pub fn frame_wake(this: u64, cmd: u64, note: u64) { provide { Kit } { frame_tell(this, "wake", "") } }
+
+/// The class of the layer of `BoneFilm`: then the picture always has the size of the view.
+@c_fn("bone_frame_layer")
+pub fn frame_layer(this: u64, cmd: u64) -> u64 {
+    provide { Kit } {
+        let own = Kit.class_if(c"AVPlayerLayer")
+        if own != 0 { own } else { Kit.class_if(c"CALayer") }
+    }
+}
+
+/// The person used the button of the phone's player for the whole screen.
+@c_fn("bone_frame_grows")
+pub fn frame_grows(this: u64, cmd: u64, player: u64, how: u64) { provide { Kit } { frame_tell(this, "full", "1") } }
+
+@c_fn("bone_frame_shrinks")
+pub fn frame_shrinks(this: u64, cmd: u64, player: u64, how: u64) { provide { Kit } { frame_tell(this, "full", "0") } }
+
+/// Where the app's own files are, as an address.
+priv fn frame_home() -> str needs { Kit, FrameKit } {
+    let url = FrameKit.bundle_url(Kit.bundle(Kit.class(c"NSBundle")))
+    if url == 0 { "" } else { frame_plain(frame_text(FrameKit.address(Obj { raw: url }))) }
+}
+
+/// A phone has two names for the same folder.
+priv fn frame_plain(address: str) -> str { if address.starts_with("file:///private/") { "file:///${address[16..address.len()]}" } else { address.clone() } }
+
+priv fn frame_url_text(request: Obj) -> str needs { Kit, FrameKit } {
+    let url = FrameKit.url(request)
+    if url == 0 { "" } else { frame_text(FrameKit.address(Obj { raw: url })) }
+}
+
+/// A page wants to open an address. `done` is a block that must be called: 1 lets it.
+@c_fn("bone_frame_decide")
+pub fn frame_decide(this: u64, cmd: u64, web: u64, action: u64, done: u64) {
+    provide { std.Unsafe } { provide { Kit, FrameKit, Blocks } {
+        let address = frame_url_text(FrameKit.wish(Obj { raw: action }))
+        let to = FrameKit.target(Obj { raw: action })
+        let inside = to != 0 && !FrameKit.is_main(Obj { raw: to })
+        let other = Kit.tied(Obj { raw: this }, Kit.sel(c"frameOther")) != 0
+        let yes = frame_opens(frame_plain(address), inside, other, frame_home())
+        Blocks.one(block_code(done), done, if yes { 1 } else { 0 })
+        if !yes && !inside { frame_tell(this, "refused", address) }
+    } }
+}
+
+@c_fn("bone_frame_begins")
+pub fn frame_begins(this: u64, cmd: u64, web: u64, way: u64) {
+    provide { Kit, FrameKit } { frame_tell(this, "loading", frame_url_text(Obj { raw: web })) }
+}
+
+@c_fn("bone_frame_done")
+pub fn frame_done(this: u64, cmd: u64, web: u64, way: u64) { provide { Kit } { frame_tell(this, "done", "") } }
+
+@c_fn("bone_frame_fails")
+pub fn frame_fails(this: u64, cmd: u64, web: u64, way: u64, error: u64) {
+    provide { Kit, FrameKit } {
+        if error == 0 { return }
+        let code = FrameKit.code(Obj { raw: error })
+        // Another page took its place, or it was not allowed: that is no fault.
+        if code == -999 || code == 102 { return }
+        frame_tell(this, "failed", frame_text(FrameKit.why(Obj { raw: error })))
+    }
+}
+
+/// iOS ended the page, because it took too much memory.
+@c_fn("bone_frame_gone")
+pub fn frame_gone(this: u64, cmd: u64, web: u64) { provide { Kit } { frame_tell(this, "failed", "the phone ended this page") } }
+
+/// A page wants a new window. It opens in the same one: `decide` has allowed the address before.
+@c_fn("bone_frame_window")
+pub fn frame_window(this: u64, cmd: u64, web: u64, setup: u64, action: u64, looks: u64) -> u64 {
+    provide { Kit, FrameKit } { let _ = FrameKit.load(Obj { raw: web }, FrameKit.wish(Obj { raw: action })) }
+    0
+}
+
+/// The controller above all others, or 0.
+priv fn frame_top() -> u64 needs { Kit } {
+    let page = page_now()
+    let window = if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
+    let top = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+    let next = top
+    while next != 0 {
+        top = next
+        next = Kit.presented(Obj { raw: top })
+    }
+    top
+}
+
+/// `alert` in a page. The page goes on at once and does not wait for the person.
+@c_fn("bone_frame_alert")
+pub fn frame_alert(this: u64, cmd: u64, web: u64, text: u64, from: u64, done: u64) {
+    provide { std.Unsafe } { provide { Kit, Blocks } {
+        Blocks.none(block_code(done), done)
+        let top = frame_top()
+        if top == 0 { return }
+        let box = Kit.alert(Kit.class(c"UIAlertController"), words(""), Obj { raw: text }, 1)
+        Kit.add_action(box, Kit.action(Kit.class(c"UIAlertAction"), words("OK"), 0, 0))
+        Kit.present(Obj { raw: top }, box, true, 0)
+    } }
+}
+
+/// The page called `bone.say`. Pages inside the page are not heard.
+@c_fn("bone_frame_message")
+pub fn frame_message(this: u64, cmd: u64, scripts: u64, message: u64) {
+    provide { Kit, FrameKit } {
+        let m = Obj { raw: message }
+        let from = FrameKit.frame_of(m)
+        if from != 0 && !FrameKit.is_main(Obj { raw: from }) { return }
+        let body = FrameKit.body(m)
+        if body == 0 { return }
+        let plain = Kit.is_a(Obj { raw: body }, Kit.class(c"NSString"))
+        frame_tell(this, "says", if plain { frame_text(body) } else { frame_json(body) })
+    }
+}
+
+/// A script has ended. The block knows only its number.
+@c_fn("bone_frame_ran")
+pub fn frame_ran(block: u64, result: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit, FrameKit } { tell_page("\u{1}frame ran ${block_page(block)} ${frame_json(result)}") } }
+}
+
+/// What JavaScript gave, as JSON. A list around it lets iOS write single values too.
+priv fn frame_json(o: u64) -> str needs { Kit, FrameKit } {
+    if o == 0 { return "null" }
+    let list = Kit.array(Kit.class(c"NSArray"), [Obj { raw: o }], 1)
+    let maker = Kit.class(c"NSJSONSerialization")
+    if !FrameKit.is_json(maker, list) { return "null" }
+    let data = FrameKit.json(maker, list, 0, 0)
+    if data == 0 { return "null" }
+    let text = Kit.text_of(Kit.alloc(Kit.class(c"NSString")), Obj { raw: data }, 4)
+    if text == 0 { return "null" }
+    let out = frame_text(text)
+    Kit.release(Obj { raw: text })
+    if out.len() < 3 { "null" } else { out[1..out.len() - 1].clone() }
+}
+
+@c_fn("bone_frame_moved")
+pub fn frame_moved(this: u64, cmd: u64, map: u64, animated: u64) { provide { Kit } { frame_tell(this, "moved", "") } }
+
+/// The view of a pin. iOS has its own for the person.
+@c_fn("bone_frame_mark")
+pub fn frame_mark(this: u64, cmd: u64, map: u64, mark: u64) -> u64 {
+    provide { Kit, FrameKit } {
+        let m = Obj { raw: mark }
+        let color = Kit.tied(m, Kit.sel(c"frameColor"))
+        let class = Kit.class_if(c"MKMarkerAnnotationView")
+        if color == 0 || class == 0 { return 0 }
+        let old = FrameKit.old_mark(Obj { raw: map }, words("bone"))
+        let v = Obj { raw: old }
+        if old == 0 {
+            v = FrameKit.mark_view(Kit.alloc(Obj { raw: class }), m, words("bone"))
+            let _ = FrameKit.autorelease(v)
+        } else {
+            FrameKit.set_mark(v, m)
+        }
+        FrameKit.set_mark_color(v, paint(Color { argb: Kit.number_of(Obj { raw: color }) }))
+        FrameKit.set_bubble(v, true)
+        // All of them show, also where they are close together.
+        FrameKit.set_rank(v, 1000.0)
+        v.raw
+    }
+}
+
+@c_fn("bone_frame_line")
+pub fn frame_line(this: u64, cmd: u64, map: u64, line: u64) -> u64 {
+    provide { Kit, FrameKit } {
+        let l = Obj { raw: line }
+        let v = FrameKit.line_view(Kit.alloc(Kit.class(c"MKPolylineRenderer")), l)
+        let color = Kit.tied(l, Kit.sel(c"frameColor"))
+        let width = Kit.tied(l, Kit.sel(c"frameWidth"))
+        if color != 0 { Kit.set_stroke(v, paint(Color { argb: Kit.number_of(Obj { raw: color }) })) }
+        if width != 0 { Kit.set_line(v, Kit.number_of(Obj { raw: width }).to_f64() / 10.0) }
+        FrameKit.autorelease(v)
+    }
+}
+
+@c_fn("bone_frame_pin")
+pub fn frame_pin(this: u64, cmd: u64, map: u64, view: u64) {
+    provide { Kit, FrameKit } {
+        let mark = FrameKit.mark_of(Obj { raw: view })
+        let name = if mark == 0 { 0 } else { Kit.tied(Obj { raw: mark }, Kit.sel(c"frameName")) }
+        if name != 0 { frame_tell(this, "pin", frame_text(name)) }
+    }
+}
+
+/// A tap on the map. One on a pin is not meant for the map.
+@c_fn("bone_frame_tap")
+pub fn frame_tap(this: u64, cmd: u64, tap: u64) {
+    provide { Kit, FrameKit } {
+        let map = Kit.touched(Obj { raw: tap })
+        if map == 0 { return }
+        let m = Obj { raw: map }
+        let at = Kit.place(Obj { raw: tap }, m)
+        let on = FrameKit.hit(m, at, 0)
+        while on != 0 && on != map {
+            if Kit.is_a(Obj { raw: on }, Kit.class(c"MKAnnotationView")) { return }
+            on = Kit.above(Obj { raw: on })
+        }
+        let spot = FrameKit.spot_at(m, at, m)
+        frame_tell(this, "tap", "${spot.x} ${spot.y}")
+    }
+}
+
+/// Two taps: the map comes nearer by itself.
+@c_fn("bone_frame_twice")
+pub fn frame_twice(this: u64, cmd: u64, tap: u64) { }
+
+/// Our taps and those of the map do not shut each other out.
+@c_fn("bone_frame_both")
+pub fn frame_both(this: u64, cmd: u64, a: u64, b: u64) -> u64 { 1 }
+
+@c_fn("bone_frame_person")
+pub fn frame_person(this: u64, cmd: u64, map: u64, person: u64) {
+    provide { Kit, FrameKit } {
+        if person == 0 { return }
+        let at = FrameKit.spot(Obj { raw: person })
+        // iOS says this once before it knows anything.
+        if at.x.abs() > 90.0 || at.x == 0.0 && at.y == 0.0 { return }
+        frame_tell(this, "person", "${at.x} ${at.y}")
+    }
+}
+
+@c_fn("bone_frame_allowed")
+pub fn frame_allowed(this: u64, cmd: u64, manager: u64) { provide { Kit } { frame_tell(this, "allowed", "") } }
+
+/// When the app starts: one class that hears everything, and the view that is only the picture of a film.
+pub fn frame_classes(app: Obj, scene: Obj) needs { Kit, FrameKit } {
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneFrame", 0)
+    let _ = Kit.add_method(c, Kit.sel(c"observeValueForKeyPath:ofObject:change:context:"), FrameKit.on_saw().raw(), c"v@:@@@^v")
+    let _ = Kit.add_method(c, Kit.sel(c"frameEnd:"), FrameKit.on_end().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"frameBroke:"), FrameKit.on_broke().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"frameTick:"), FrameKit.on_tick().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"frameSleep:"), FrameKit.on_sleep().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"frameWake:"), FrameKit.on_wake().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"playerViewController:willBeginFullScreenPresentationWithAnimationCoordinator:"), FrameKit.on_grows().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"playerViewController:willEndFullScreenPresentationWithAnimationCoordinator:"), FrameKit.on_shrinks().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"webView:decidePolicyForNavigationAction:decisionHandler:"), FrameKit.on_decide().raw(), c"v@:@@@?")
+    let _ = Kit.add_method(c, Kit.sel(c"webView:didStartProvisionalNavigation:"), FrameKit.on_begins().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"webView:didFinishNavigation:"), FrameKit.on_done().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"webView:didFailNavigation:withError:"), FrameKit.on_fails().raw(), c"v@:@@@")
+    let _ = Kit.add_method(c, Kit.sel(c"webView:didFailProvisionalNavigation:withError:"), FrameKit.on_fails().raw(), c"v@:@@@")
+    let _ = Kit.add_method(c, Kit.sel(c"webViewWebContentProcessDidTerminate:"), FrameKit.on_gone().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"), FrameKit.on_window().raw(), c"@@:@@@@")
+    let _ = Kit.add_method(c, Kit.sel(c"webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:"), FrameKit.on_alert().raw(), c"v@:@@@@?")
+    let _ = Kit.add_method(c, Kit.sel(c"userContentController:didReceiveScriptMessage:"), FrameKit.on_message().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"mapView:regionDidChangeAnimated:"), FrameKit.on_moved().raw(), c"v@:@B")
+    let _ = Kit.add_method(c, Kit.sel(c"mapView:viewForAnnotation:"), FrameKit.on_mark().raw(), c"@@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"mapView:rendererForOverlay:"), FrameKit.on_line().raw(), c"@@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"mapView:didSelectAnnotationView:"), FrameKit.on_pin().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"mapView:didUpdateUserLocation:"), FrameKit.on_person().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"frameTap:"), FrameKit.on_tap().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"frameTwice:"), FrameKit.on_twice().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:"), FrameKit.on_both().raw(), c"B@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"locationManagerDidChangeAuthorization:"), FrameKit.on_allowed().raw(), c"v@:@")
+    // iOS looks for these in its lists of promises, when the framework is there.
+    for name in [c"WKNavigationDelegate", c"WKUIDelegate", c"WKScriptMessageHandler", c"MKMapViewDelegate", c"AVPlayerViewControllerDelegate", c"CLLocationManagerDelegate", c"UIGestureRecognizerDelegate"] { adopt(c, name) }
+    Kit.end_class(c)
+    let film = Kit.new_class(Kit.class(c"UIView"), c"BoneFilm", 0)
+    let _ = Kit.add_method(Kit.class_of(film), Kit.sel(c"layerClass"), FrameKit.on_layer().raw(), c"#@:")
+    Kit.end_class(film)
+}
+
+// From here on everything runs on the main thread.
+
+/// Whether the app's Info.plist asks for it.
+priv fn frame_may(key: str) -> bool needs { Kit } { Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words(key)) != 0 }
+
+/// An object that hears for one view. Everybody else only borrows it, so the state holds it.
+priv fn frame_helper(id: u32) -> u64 needs { Kit } {
+    let o = Kit.make(Kit.class(c"BoneFrame"))
+    Kit.tie(o, Kit.sel(c"frameId"), Kit.number(Kit.class(c"NSNumber"), id).raw, 1)
+    o.raw
+}
+
+/// Puts a view into its box, and lets it grow with it.
+priv fn frame_fill(box: u64, view: Obj) needs { Kit, FrameKit } {
+    let r = Kit.bounds(Obj { raw: box })
+    Kit.set_frame(view, Four { a: 0.0, b: 0.0, c: r.c, d: r.d })
+    // Its width and its height.
+    FrameKit.set_grows(view, 18)
+    Kit.add(Obj { raw: box }, view)
+}
+
+/// `asset:`, `file:` or an address of the internet as iOS writes it, or 0.
+priv fn frame_url(link: str) -> u64 needs { Kit, FrameKit } {
+    if link.starts_with("asset:") {
+        let path = FrameKit.resource(Kit.bundle(Kit.class(c"NSBundle")), words(link[6..link.len()]), 0)
+        return if path == 0 { 0 } else { Kit.file_url(Kit.class(c"NSURL"), Obj { raw: path }).raw }
+    }
+    if link.starts_with("file:") || link.starts_with("/") {
+        let path = if link.starts_with("file:///") {
+            link[7..link.len()].clone()
+        } else if link.starts_with("file:/") {
+            link[5..link.len()].clone()
+        } else if link.starts_with("/") {
+            link.clone()
+        } else {
+            // From the app's own folder, as the pickers of photos and files write it.
+            "${Kit.utf8(FrameKit.home()) ?? ""}/Documents/${link[5..link.len()]}"
+        }
+        return Kit.file_url(Kit.class(c"NSURL"), words(path)).raw
+    }
+    Kit.url(Kit.class(c"NSURL"), words(link))
+}
+
+/// The controller of the page.
+priv fn Host.frame_root<S, Msg>(h: Host<S, Msg>) -> u64 needs { Kit } {
+    let window = Kit.window(Obj { raw: h.root })
+    if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+}
+
+/// A new view, owned by the caller.
+pub fn Host.frame_make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) -> Obj needs { Kit, FrameKit, std.Unsafe } {
+    let box = Kit.make(Kit.class(c"BoneBox"))
+    h.frame.last += 1
+    let id = h.frame.last
+    let at = slot.to_u32()
+    if view == V_VIDEO { h.frame.films.push(FrameFilm { id, slot: at, box: box.raw }) }
+    if view == V_WEB { h.frame.webs.push(FrameWeb { id, slot: at, box: box.raw }) }
+    if view == V_MAP { h.frame.maps.push(FrameMap { id, slot: at, box: box.raw }) }
+    box
+}
+
+/// Its settings changed. `i` is its node.
+pub fn Host.frame_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, view: u32) needs { Kit, FrameKit, std.Unsafe } {
+    if view == V_VIDEO { h.film_dress(o.raw, i.to_u32()) }
+    if view == V_WEB { h.web_dress(o.raw, i.to_u32()) }
+    if view == V_MAP { h.map_dress(o.raw, i.to_u32()) }
+}
+
+/// It goes away.
+pub fn Host.frame_drop<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, view: u32) needs { Kit, FrameKit, std.Unsafe } {
+    for k in 0..h.frame.films.len() {
+        if h.frame.films[k].box != o.raw { continue }
+        film_close(mut h.frame.films[k])
+        let _ = try h.frame.films.swap_remove(k)
+        if h.frame.films.is_empty() { h.film_rest() }
+        break
+    }
+    for k in 0..h.frame.webs.len() {
+        if h.frame.webs[k].box != o.raw { continue }
+        web_close(mut h.frame.webs[k])
+        let _ = try h.frame.webs.swap_remove(k)
+        break
+    }
+    for k in 0..h.frame.maps.len() {
+        if h.frame.maps[k].box != o.raw { continue }
+        map_close(mut h.frame.maps[k])
+        let _ = try h.frame.maps.swap_remove(k)
+        break
+    }
+}
+
+// Films.
+
+priv fn Host.film_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs { Kit, FrameKit, std.Unsafe } {
+    let k: u64 = 0
+    while k < h.frame.films.len() && h.frame.films[k].box != box { k += 1 }
+    if k == h.frame.films.len() { return }
+    let link = h.app.view.tree.attr_str(node, K_LINK).clone()
+    let wants = h.app.view.tree.attr_true(node, K_PLAYING)
+    let loops = h.app.view.tree.attr_true(node, K_LOOPS)
+    let quiet = h.app.view.tree.attr_true(node, K_QUIET)
+    let bare = h.app.view.tree.attr_true(node, K_BARE)
+    let fit = h.app.view.tree.attr_bits(node, K_RESIZE_MODE)
+    let from = h.app.view.tree.attr_num(node, K_LEAST).to_f64()
+    let other = link != h.frame.films[k].link || bare != h.frame.films[k].bare
+    if other {
+        film_close(mut h.frame.films[k])
+        let old = FrameFilm { id: h.frame.films[k].id, slot: h.frame.films[k].slot, box }
+        h.frame.films[k] = FrameFilm { link: move link, wants, loops, quiet, bare, from, fit, ..old }
+        let parent = h.frame_root()
+        let fault = film_open(mut h.frame.films[k], parent)
+        if fault.len() > 0 { view_says(mut h.replies, h.frame.films[k].slot, "failed $fault") }
+        if fault.len() == 0 { h.film_clock() }
+        return
+    }
+    if h.frame.films[k].player == 0 { return }
+    let player = Obj { raw: h.frame.films[k].player }
+    if quiet != h.frame.films[k].quiet { FrameKit.set_quiet(player, quiet) }
+    if loops != h.frame.films[k].loops { FrameKit.set_at_end(player, if loops { 2 } else { 1 }) }
+    if fit != h.frame.films[k].fit { film_fit(h.frame.films[k].shown, bare, fit) }
+    h.frame.films[k].quiet = quiet
+    h.frame.films[k].loops = loops
+    h.frame.films[k].fit = fit
+    if wants != h.frame.films[k].wants {
+        h.frame.films[k].wants = wants
+        h.frame.films[k].asleep = false
+        if !h.frame.films[k].ready { return }
+        if wants {
+            h.film_speaker(quiet)
+            film_play(h.frame.films[k])
+        } else {
+            FrameKit.pause(player)
+        }
+    }
+}
+
+/// What went wrong, or nothing.
+priv fn film_open(mut f: FrameFilm, parent: u64) -> str needs { Kit, FrameKit, std.Unsafe } {
+    if f.link.len() == 0 { return "no address" }
+    if !frame_may("BoneVideo") || Kit.class_if(c"AVPlayerLayer") == 0 || !f.bare && Kit.class_if(c"AVPlayerViewController") == 0 { return "video missing" }
+    let url = frame_url(f.link)
+    if url == 0 { return "no film at ${f.link}" }
+    let item = FrameKit.film(Kit.class(c"AVPlayerItem"), Obj { raw: url })
+    let player = FrameKit.player(Kit.class(c"AVPlayer"), item)
+    f.item = Kit.hold(item).raw
+    f.player = Kit.hold(player).raw
+    f.helper = frame_helper(f.id)
+    let helper = Obj { raw: f.helper }
+    FrameKit.set_quiet(player, f.quiet)
+    // 2: stands still at the end, so that a film that loops does not rest in between. 1: pauses.
+    FrameKit.set_at_end(player, if f.loops { 2 } else { 1 })
+    FrameKit.watch(item, helper, words("status"), 0, 0)
+    FrameKit.watch(player, helper, words("timeControlStatus"), 0, 0)
+    let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+    Kit.listen(from, helper, Kit.sel(c"frameEnd:"), words("AVPlayerItemDidPlayToEndTimeNotification"), item.raw)
+    Kit.listen(from, helper, Kit.sel(c"frameBroke:"), words("AVPlayerItemFailedToPlayToEndTimeNotification"), item.raw)
+    if f.bare {
+        let v = Kit.make(Kit.class(c"BoneFilm"))
+        f.shown = v.raw
+        FrameKit.set_player(Kit.layer(v), player.raw)
+        // Touches belong to whatever is around it.
+        FrameKit.set_hears(v, false)
+        frame_fill(f.box, v)
+    } else {
+        let c = Kit.make(Kit.class(c"AVPlayerViewController"))
+        f.shown = c.raw
+        FrameKit.set_player(c, player.raw)
+        Kit.set_delegate(c, helper)
+        // The app's own sound has the lock screen, if any.
+        FrameKit.set_lock_screen(c, false)
+        if parent != 0 { FrameKit.add_page(Obj { raw: parent }, c) }
+        frame_fill(f.box, Obj { raw: Kit.touched(c) })
+        if parent != 0 { FrameKit.page_added(c, Obj { raw: parent }) }
+    }
+    film_fit(f.shown, f.bare, f.fit)
+    ""
+}
+
+priv fn film_fit(shown: u64, bare: bool, fit: u32) needs { Kit, FrameKit, std.Unsafe } {
+    if shown == 0 { return }
+    let how = constant(if fit == S_COVER { c"AVLayerVideoGravityResizeAspectFill" } else if fit == S_STRETCH { c"AVLayerVideoGravityResize" } else { c"AVLayerVideoGravityResizeAspect" })
+    if how == 0 { return }
+    FrameKit.set_fit(if bare { Kit.layer(Obj { raw: shown }) } else { Obj { raw: shown } }, Obj { raw: how })
+}
+
+priv fn film_close(mut f: FrameFilm) needs { Kit, FrameKit } {
+    if f.player == 0 { return }
+    let player = Obj { raw: f.player }
+    let item = Obj { raw: f.item }
+    let helper = Obj { raw: f.helper }
+    FrameKit.pause(player)
+    FrameKit.unwatch(item, helper, words("status"))
+    FrameKit.unwatch(player, helper, words("timeControlStatus"))
+    FrameKit.deafen(Kit.center(Kit.class(c"NSNotificationCenter")), helper)
+    if f.full != 0 {
+        FrameKit.dismiss(Obj { raw: f.full }, false, 0)
+        FrameKit.set_player(Obj { raw: f.full }, 0)
+        Kit.release(Obj { raw: f.full })
+        f.full = 0
+    }
+    let shown = Obj { raw: f.shown }
+    if f.bare {
+        FrameKit.set_player(Kit.layer(shown), 0)
+        Kit.leave(shown)
+    } else {
+        FrameKit.page_leaves(shown, 0)
+        Kit.leave(Obj { raw: Kit.touched(shown) })
+        FrameKit.remove_page(shown)
+        FrameKit.set_player(shown, 0)
+    }
+    Kit.release(shown)
+    Kit.release(player)
+    Kit.release(item)
+    Kit.release(helper)
+    f.player = 0
+    f.item = 0
+    f.helper = 0
+    f.shown = 0
+}
+
+/// In seconds, or below 0 for a time that means nothing, such as the length of a live stream.
+priv fn frame_seconds(t: FrameTime) -> f64 { if t.flags & 1 == 0 || t.flags & 0x1C != 0 || t.scale <= 0 { -1.0 } else { t.value.to_f64() / t.scale.to_f64() } }
+
+priv fn film_seek(f: FrameFilm, seconds: f64) needs { FrameKit } {
+    let none = FrameTime { value: 0, scale: 1, flags: 1, epoch: 0 }
+    FrameKit.seek(Obj { raw: f.player }, FrameTime { value: (seconds * 600.0).to_i64(), scale: 600, flags: 1, epoch: 0 }, none, none)
+}
+
+/// Plays, from the beginning when it stands at its end.
+priv fn film_play(f: FrameFilm) needs { FrameKit } {
+    let long = frame_seconds(FrameKit.long(Obj { raw: f.item }))
+    if long > 0.0 && frame_seconds(FrameKit.now(Obj { raw: f.player })) >= long - 0.1 { film_seek(f, 0.0) }
+    FrameKit.play(Obj { raw: f.player })
+}
+
+/// A film with sound plays also when the phone is set to silent, as everywhere. One without leaves the music of others alone. While the app's own
+/// sound plays, that one decides.
+priv fn Host.film_speaker<S, Msg>(h: Host<S, Msg>, quiet: bool) needs { Kit } {
+    if mute() || h.sound.playing { return }
+    for f in h.frame.films { if quiet && !f.quiet && f.told == FILM_PLAYS { return } }
+    let _ = Kit.set_category(session(), words(if quiet { "AVAudioSessionCategoryAmbient" } else { "AVAudioSessionCategoryPlayback" }), 0, 0)
+}
+
+/// The clock tells the place twice a second.
+priv fn Host.film_clock<S, Msg>(mut h: Host<S, Msg>) needs { Kit, FrameKit } {
+    if h.frame.clock != 0 { return }
+    if h.frame.ear == 0 {
+        h.frame.ear = frame_helper(0)
+        let ear = Obj { raw: h.frame.ear }
+        let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+        Kit.listen(from, ear, Kit.sel(c"frameSleep:"), words("UIApplicationDidEnterBackgroundNotification"), 0)
+        Kit.listen(from, ear, Kit.sel(c"frameWake:"), words("UIApplicationDidBecomeActiveNotification"), 0)
+    }
+    let timer = Kit.later(Kit.class(c"NSTimer"), 0.5, Obj { raw: h.frame.ear }, Kit.sel(c"frameTick:"), Kit.number(Kit.class(c"NSNumber"), 0), true)
+    h.frame.clock = Kit.hold(timer).raw
+}
+
+priv fn Host.film_rest<S, Msg>(mut h: Host<S, Msg>) needs { Kit, FrameKit } {
+    if h.frame.clock == 0 { return }
+    FrameKit.invalidate(Obj { raw: h.frame.clock })
+    Kit.release(Obj { raw: h.frame.clock })
+    h.frame.clock = 0
+}
+
+/// Looks at a film and tells the app what is new.
+priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs { Kit, FrameKit } {
+    if h.frame.films[k].player == 0 || h.frame.films[k].failed { return }
+    let slot = h.frame.films[k].slot
+    let player = Obj { raw: h.frame.films[k].player }
+    let item = Obj { raw: h.frame.films[k].item }
+    let state = FrameKit.state(item)
+    if state == 2 {
+        h.frame.films[k].failed = true
+        let error = FrameKit.error(item)
+        let why = if error == 0 { "" } else { frame_text(FrameKit.why(Obj { raw: error })) }
+        view_says(mut w, slot, "failed $why")
+        return
+    }
+    if state != 1 { return }
+    if !h.frame.films[k].ready {
+        h.frame.films[k].ready = true
+        view_says(mut w, slot, "ready ${std.f64.max(frame_seconds(FrameKit.long(item)), 0.0)}")
+        if h.frame.films[k].from > 0.0 { film_seek(h.frame.films[k], h.frame.films[k].from) }
+        if h.frame.films[k].wants {
+            h.film_speaker(h.frame.films[k].quiet)
+            FrameKit.play(player)
+        }
+        return
+    }
+    let moves = FrameKit.moves(player)
+    let told = h.frame.films[k].told
+    if moves == 2 && told != FILM_PLAYS {
+        h.frame.films[k].told = FILM_PLAYS
+        h.frame.films[k].asleep = false
+        view_says(mut w, slot, "playing")
+    }
+    if moves == 0 && told == FILM_PLAYS && !h.frame.films[k].asleep {
+        h.frame.films[k].told = FILM_RESTS
+        let long = frame_seconds(FrameKit.long(item))
+        // At its end it did not pause: that news is `ended`.
+        if long <= 0.0 || frame_seconds(FrameKit.now(player)) < long - 0.1 { view_says(mut w, slot, "paused") }
+    }
+}
+
+priv fn Host.film_tick<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, FrameKit } {
+    for k in 0..h.frame.films.len() {
+        h.film_look(mut w, k)
+        if h.frame.films[k].player == 0 { continue }
+        let slot = h.frame.films[k].slot
+        let at = frame_seconds(FrameKit.now(Obj { raw: h.frame.films[k].player }))
+        if h.frame.films[k].ready && at >= 0.0 && (at - h.frame.films[k].at).abs() > 0.05 {
+            h.frame.films[k].at = at
+            view_says(mut w, slot, "at $at")
+        }
+        let full = h.frame.films[k].full
+        if full != 0 && FrameKit.shown_by(Obj { raw: full }) == 0 {
+            // The person closed it. The picture goes back to where it was.
+            FrameKit.set_player(Obj { raw: full }, 0)
+            Kit.release(Obj { raw: full })
+            h.frame.films[k].full = 0
+            let small = Obj { raw: h.frame.films[k].shown }
+            let on = if h.frame.films[k].bare { Kit.layer(small) } else { small }
+            FrameKit.set_player(on, 0)
+            FrameKit.set_player(on, h.frame.films[k].player)
+            view_says(mut w, slot, "full 0")
+        }
+    }
+}
+
+priv fn Host.film_full<S, Msg>(mut h: Host<S, Msg>, k: u64, on: bool) needs { Kit, FrameKit } {
+    let full = h.frame.films[k].full
+    if !on {
+        if full != 0 { FrameKit.dismiss(Obj { raw: full }, true, 0) }
+        return
+    }
+    if full != 0 || Kit.class_if(c"AVPlayerViewController") == 0 { return }
+    let top = frame_top()
+    if top == 0 { return }
+    let c = Kit.make(Kit.class(c"AVPlayerViewController"))
+    FrameKit.set_player(c, h.frame.films[k].player)
+    FrameKit.set_lock_screen(c, false)
+    h.frame.films[k].full = c.raw
+    Kit.present(Obj { raw: top }, c, true, 0)
+    view_says(mut h.replies, h.frame.films[k].slot, "full 1")
+}
+
+// Web pages.
+
+priv fn Host.web_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs { Kit, FrameKit, std.Unsafe } {
+    let k: u64 = 0
+    while k < h.frame.webs.len() && h.frame.webs[k].box != box { k += 1 }
+    if k == h.frame.webs.len() { return }
+    let address = h.app.view.tree.attr_str(node, K_LINK).clone()
+    let html = h.app.view.tree.attr_str(node, K_SOURCE).clone()
+    let base = h.app.view.tree.attr_str(node, K_URI).clone()
+    let other = h.app.view.tree.attr_true(node, K_MODE_MORE)
+    let asked = "$address\u{1f}$base\u{1f}$html"
+    let first = h.frame.webs[k].asked.len() == 0
+    if !first && h.frame.webs[k].web != 0 { frame_other(h.frame.webs[k].helper, other) }
+    if asked == h.frame.webs[k].asked { return }
+    h.frame.webs[k].asked = move asked
+    let slot = h.frame.webs[k].slot
+    if first && !web_open(mut h.frame.webs[k]) {
+        view_says(mut h.replies, slot, "failed web missing")
+        return
+    }
+    if h.frame.webs[k].web == 0 { return }
+    frame_other(h.frame.webs[k].helper, other)
+    let web = Obj { raw: h.frame.webs[k].web }
+    if html.len() > 0 {
+        let from = if base == "asset:" { FrameKit.bundle_url(Kit.bundle(Kit.class(c"NSBundle"))) } else if base.len() > 0 { Kit.url(Kit.class(c"NSURL"), words(base)) } else { 0 }
+        let _ = FrameKit.load_words(web, words(html), from)
+        return
+    }
+    if address.len() == 0 { return }
+    if address.starts_with("asset:") {
+        let url = frame_url(address)
+        let folder = FrameKit.bundle_url(Kit.bundle(Kit.class(c"NSBundle")))
+        if url == 0 || folder == 0 {
+            view_says(mut h.replies, slot, "failed no page at $address")
+        } else {
+            let _ = FrameKit.load_file(web, Obj { raw: url }, Obj { raw: folder })
+        }
+        return
+    }
+    let url = Kit.url(Kit.class(c"NSURL"), words(address))
+    if url == 0 {
+        view_says(mut h.replies, slot, "failed no page at $address")
+    } else if !frame_opens(address, false, other, "") {
+        view_says(mut h.replies, slot, "refused $address")
+    } else {
+        let _ = FrameKit.load(web, Kit.request(Kit.class(c"NSURLRequest"), Obj { raw: url }))
+    }
+}
+
+/// Whether the page may open other kinds of addresses, where `decide` can see it.
+priv fn frame_other(helper: u64, on: bool) needs { Kit } { Kit.tie(Obj { raw: helper }, Kit.sel(c"frameOther"), if on { Kit.number(Kit.class(c"NSNumber"), 1).raw } else { 0 }, 1) }
+
+priv fn web_open(mut f: FrameWeb) -> bool needs { Kit, FrameKit } {
+    let class = Kit.class_if(c"WKWebView")
+    if class == 0 || !frame_may("BoneWeb") { return false }
+    f.helper = frame_helper(f.id)
+    let helper = Obj { raw: f.helper }
+    let setup = Kit.make(Kit.class(c"WKWebViewConfiguration"))
+    FrameKit.set_inline(setup, true)
+    let scripts = FrameKit.scripts(setup)
+    FrameKit.hear_page(scripts, helper, words("bone"))
+    // 0: before any script of the page.
+    let bridge = FrameKit.script(Kit.alloc(Kit.class(c"WKUserScript")), words(frame_bridge("window.webkit.messageHandlers.bone.postMessage(t)")), 0, true)
+    FrameKit.add_script(scripts, bridge)
+    Kit.release(bridge)
+    let web = FrameKit.page(Kit.alloc(Obj { raw: class }), Four { a: 0.0, b: 0.0, c: 0.0, d: 0.0 }, setup)
+    Kit.release(setup)
+    f.web = web.raw
+    FrameKit.set_guide(web, helper.raw)
+    FrameKit.set_speaker(web, helper.raw)
+    for path in ["URL", "title", "canGoBack", "canGoForward"] { FrameKit.watch(web, helper, words(path), 0, 0) }
+    frame_fill(f.box, web)
+    true
+}
+
+priv fn web_close(mut f: FrameWeb) needs { Kit, FrameKit } {
+    if f.web == 0 { return }
+    let web = Obj { raw: f.web }
+    let helper = Obj { raw: f.helper }
+    for path in ["URL", "title", "canGoBack", "canGoForward"] { FrameKit.unwatch(web, helper, words(path)) }
+    FrameKit.stop(web)
+    FrameKit.set_guide(web, 0)
+    FrameKit.set_speaker(web, 0)
+    // The scripts hold the helper.
+    FrameKit.forget_page(FrameKit.scripts(FrameKit.setup_of(web)), words("bone"))
+    Kit.leave(web)
+    Kit.release(web)
+    Kit.release(helper)
+    f.web = 0
+    f.helper = 0
+}
+
+priv fn Host.web_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs { Kit, FrameKit } {
+    let web = Obj { raw: h.frame.webs[k].web }
+    if web.raw == 0 { return }
+    let slot = h.frame.webs[k].slot
+    let address = frame_url_text(web)
+    let state = "$address\u{1f}${if FrameKit.can_back(web) { 1u32 } else { 0u32 }}\u{1f}${if FrameKit.can_forward(web) { 1u32 } else { 0u32 }}"
+    if address.len() > 0 && !address.starts_with("about:") && state != h.frame.webs[k].address {
+        view_says(mut w, slot, "address $state")
+        h.frame.webs[k].address = move state
+    }
+    let title = frame_text(FrameKit.title(web))
+    if title.len() > 0 && title != h.frame.webs[k].title {
+        view_says(mut w, slot, "title $title")
+        h.frame.webs[k].title = move title
+    }
+}
+
+// Maps.
+
+priv fn Host.map_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs { Kit, FrameKit, std.Unsafe } {
+    let k: u64 = 0
+    while k < h.frame.maps.len() && h.frame.maps[k].box != box { k += 1 }
+    if k == h.frame.maps.len() || h.frame.maps[k].failed { return }
+    let slot = h.frame.maps[k].slot
+    if h.frame.maps[k].map == 0 && !map_open(mut h.frame.maps[k]) {
+        h.frame.maps[k].failed = true
+        view_says(mut h.replies, slot, "failed map missing")
+        return
+    }
+    let asked = h.app.view.tree.attr_str(node, K_VALUE).clone()
+    let pins = h.app.view.tree.attr_str(node, K_PINS).clone()
+    let ways = h.app.view.tree.attr_str(node, K_D).clone()
+    let person = h.app.view.tree.attr_true(node, K_SELECTED)
+    let free = h.app.view.tree.attr_true(node, K_SCROLL_ENABLED)
+    let map = Obj { raw: h.frame.maps[k].map }
+    FrameKit.set_scrolls(map, free)
+    FrameKit.set_zooms(map, free)
+    if asked != h.frame.maps[k].asked {
+        h.frame.maps[k].eye = frame_eye(list_numbers(asked))
+        h.frame.maps[k].placed = false
+        h.frame.maps[k].asked = move asked
+        // The view has its size only after this drawing.
+        tell_page("\u{1}frame place ${h.frame.maps[k].id} ")
+    }
+    map_pins(mut h.frame.maps[k], pins)
+    map_lines(mut h.frame.maps[k], ways)
+    if person != h.frame.maps[k].person {
+        h.frame.maps[k].person = person
+        if person {
+            let fault = map_person(mut h.frame.maps[k])
+            if fault.len() > 0 { view_says(mut h.replies, slot, "failed $fault") }
+        } else {
+            h.frame.maps[k].finds = false
+            FrameKit.set_person(map, false)
+        }
+    }
+}
+
+priv fn map_open(mut f: FrameMap) -> bool needs { Kit, FrameKit } {
+    let class = Kit.class_if(c"MKMapView")
+    if class == 0 || !frame_may("BoneMaps") { return false }
+    f.helper = frame_helper(f.id)
+    let helper = Obj { raw: f.helper }
+    let map = Kit.make(Obj { raw: class })
+    f.map = map.raw
+    // North stays up, as on Android.
+    FrameKit.set_turns(map, false)
+    FrameKit.set_tilts(map, false)
+    Kit.set_delegate(map, helper)
+    let once = Kit.gesture(Kit.alloc(Kit.class(c"UITapGestureRecognizer")), helper, Kit.sel(c"frameTap:"))
+    // Two taps mean nearer: the map does that itself, and the single tap waits until it is sure.
+    let twice = Kit.gesture(Kit.alloc(Kit.class(c"UITapGestureRecognizer")), helper, Kit.sel(c"frameTwice:"))
+    FrameKit.set_taps(twice, 2)
+    FrameKit.set_after(once, twice)
+    for g in [once, twice] {
+        FrameKit.set_takes(g, false)
+        Kit.set_delegate(g, helper)
+        Kit.add_gesture(map, g)
+        Kit.release(g)
+    }
+    frame_fill(f.box, map)
+    true
+}
+
+priv fn map_close(mut f: FrameMap) needs { Kit, FrameKit } {
+    if f.map == 0 { return }
+    let map = Obj { raw: f.map }
+    FrameKit.set_person(map, false)
+    FrameKit.set_nobody(map, 0)
+    if f.manager != 0 {
+        FrameKit.set_nobody(Obj { raw: f.manager }, 0)
+        Kit.release(Obj { raw: f.manager })
+    }
+    Kit.leave(map)
+    for m in f.marks { Kit.release(Obj { raw: m }) }
+    for l in f.lines { Kit.release(Obj { raw: l }) }
+    Kit.release(map)
+    Kit.release(Obj { raw: f.helper })
+    f.map = 0
+}
+
+/// Takes away the pins that are gone and adds the new ones. The others stay, with an open title.
+priv fn map_pins(mut f: FrameMap, text: str) needs { Kit, FrameKit } {
+    let next: Vec<str> = if text.len() == 0 { [] } else { frame_parts(text, FRAME_NEXT) }
+    if next == f.pins { return }
+    let map = Obj { raw: f.map }
+    let marks: Vec<u64> = []
+    let stays = Vec.filled<bool>(f.pins.len(), false)
+    for one in next {
+        let old: u64 = 0
+        while old < f.pins.len() && (stays[old] || f.pins[old] != one) { old += 1 }
+        if old < f.pins.len() {
+            stays[old] = true
+            marks.push(f.marks[old])
+            continue
+        }
+        let list = frame_pins(one)
+        if list.is_empty() {
+            marks.push(0)
+            continue
+        }
+        let m = Kit.make(Kit.class(c"MKPointAnnotation"))
+        FrameKit.set_spot(m, Pair { x: list[0].lat, y: list[0].lon })
+        if list[0].title.len() > 0 { Kit.set_title(m, words(list[0].title)) }
+        Kit.tie(m, Kit.sel(c"frameName"), words(list[0].id).raw, 1)
+        Kit.tie(m, Kit.sel(c"frameColor"), Kit.number(Kit.class(c"NSNumber"), list[0].color.argb).raw, 1)
+        FrameKit.add_mark(map, m)
+        marks.push(m.raw)
+    }
+    for i in 0..f.marks.len() {
+        if stays[i] || f.marks[i] == 0 { continue }
+        FrameKit.remove_mark(map, Obj { raw: f.marks[i] })
+        Kit.release(Obj { raw: f.marks[i] })
+    }
+    f.marks = move marks
+    f.pins = move next
+}
+
+priv fn map_lines(mut f: FrameMap, text: str) needs { Kit, FrameKit } {
+    if text == f.ways { return }
+    f.ways = text.clone()
+    let map = Obj { raw: f.map }
+    for l in f.lines {
+        FrameKit.remove_line(map, Obj { raw: l })
+        Kit.release(Obj { raw: l })
+    }
+    f.lines.clear()
+    for l in frame_lines(text) {
+        let points: Vec<Pair> = []
+        for p in l.points { points.push(Pair { x: p.lat, y: p.lon }) }
+        let o = Kit.hold(FrameKit.line(Kit.class(c"MKPolyline"), points, points.len()))
+        Kit.tie(o, Kit.sel(c"frameColor"), Kit.number(Kit.class(c"NSNumber"), l.color.argb).raw, 1)
+        // In tenths of a point.
+        Kit.tie(o, Kit.sel(c"frameWidth"), Kit.number(Kit.class(c"NSNumber"), (std.num.max(l.width, 0.5) * 10.0).round().to_u32()).raw, 1)
+        FrameKit.add_line(map, o)
+        f.lines.push(o.raw)
+    }
+}
+
+/// Shows the person, and asks first when nobody did. What went wrong, or nothing.
+priv fn map_person(mut f: FrameMap) -> str needs { Kit, FrameKit } {
+    let class = Kit.class_if(c"CLLocationManager")
+    // Without these words iOS asks nobody.
+    if class == 0 || !frame_may("NSLocationWhenInUseUsageDescription") { return "place missing" }
+    if f.manager == 0 {
+        let m = Kit.make(Obj { raw: class })
+        f.manager = m.raw
+        Kit.set_delegate(m, Obj { raw: f.helper })
+    }
+    let manager = Obj { raw: f.manager }
+    let may = FrameKit.may_place(manager)
+    if may == 1 || may == 2 { return "place denied" }
+    if may == 0 { FrameKit.ask_place(manager) } else { FrameKit.set_person(Obj { raw: f.map }, true) }
+    ""
+}
+
+/// Goes where the app wants the map. Before the page is laid out there is no width, and so no zoom.
+priv fn map_place(mut f: FrameMap) needs { Kit, FrameKit } {
+    let map = Obj { raw: f.map }
+    let wide = Kit.bounds(map).c
+    if f.placed || wide <= 0.0 { return }
+    f.placed = true
+    let now = map_now(map)
+    if f.seen && f.eye.near(now) {
+        f.told = now
+        return
+    }
+    // The width decides, so the height only has to be small enough.
+    let across = std.num.min(360.0 * wide / (256.0 * std.f64.exp2(f.eye.zoom)), 360.0)
+    f.told = f.eye
+    FrameKit.set_region(map, Four { a: f.eye.lat, b: f.eye.lon, c: across * 0.001, d: across }, f.seen)
+    f.seen = true
+}
+
+priv fn map_now(map: Obj) -> MapEye needs { Kit, FrameKit } {
+    let r = FrameKit.part_shown(map)
+    let wide = Kit.bounds(map).c
+    if r.d <= 0.0 || wide <= 0.0 { return MapEye {} }
+    MapEye { lat: r.a, lon: r.b, zoom: (360.0 * wide / (256.0 * r.d)).log2() }
+}
+
+// What the app asks for, and the words of the functions above.
+
+/// What the app asks for by name.
+pub fn Host.frame_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Kit, FrameKit, std.Unsafe } {
+    if module != "video" && module != "web" && module != "map" { return .Unknown }
+    let (slot, n) = h.app.view.tree.frame_named(args)
+    if slot == NONE { return .No }
+    if module == "video" {
+        for k in 0..h.frame.films.len() {
+            if h.frame.films[k].slot != slot || h.frame.films[k].player == 0 || n.is_empty() { continue }
+            if method == "seek" {
+                film_seek(h.frame.films[k], n[0])
+                h.frame.films[k].at = n[0]
+                view_says(mut h.replies, slot, "at ${n[0]}")
+            } else if method == "full" {
+                h.film_full(k, n[0] > 0.0)
+            } else {
+                return .No
+            }
+            return .Yes
+        }
+    } else if module == "web" {
+        for k in 0..h.frame.webs.len() {
+            if h.frame.webs[k].slot != slot || h.frame.webs[k].web == 0 { continue }
+            let web = Obj { raw: h.frame.webs[k].web }
+            if method == "back" {
+                let _ = FrameKit.back(web)
+            } else if method == "forward" {
+                let _ = FrameKit.forward(web)
+            } else if method == "reload" {
+                            let _ = FrameKit.reload(web)
+            } else if method == "stop" {
+                FrameKit.stop(web)
+            } else if method == "run" {
+                let t = list_words(args)
+                if t.len() != 2 { return .No }
+                h.frame.last += 1
+                h.frame.runs.push(FrameRun { number: h.frame.last, view: h.frame.webs[k].id, name: t[0].clone() })
+                FrameKit.run(web, words(t[1]), plain_block(h.frame.last.to_u64(), FrameKit.on_ran().raw()))
+            } else {
+                return .No
+            }
+            return .Yes
+        }
+    } else {
+        for k in 0..h.frame.maps.len() {
+            if h.frame.maps[k].slot != slot || h.frame.maps[k].map == 0 { continue }
+            if method == "go" && n.len() == 3 {
+                h.frame.maps[k].finds = false
+                h.map_go(k, frame_eye(n))
+            } else if method == "me" {
+                if h.frame.maps[k].found { h.map_to_person(k) } else { h.frame.maps[k].finds = true }
+            } else {
+                return .No
+            }
+            return .Yes
+        }
+    }
+    .No
+}
+
+priv fn Host.map_go<S, Msg>(mut h: Host<S, Msg>, k: u64, eye: MapEye) needs { Kit, FrameKit } {
+    h.frame.maps[k].eye = eye
+    h.frame.maps[k].placed = false
+    map_place(mut h.frame.maps[k])
+}
+
+/// The map of a person on foot: some streets around.
+priv fn Host.map_to_person<S, Msg>(mut h: Host<S, Msg>, k: u64) needs { Kit, FrameKit } {
+    h.frame.maps[k].finds = false
+    let spot = h.frame.maps[k].spot
+    let zoom = std.f64.max(map_now(Obj { raw: h.frame.maps[k].map }).zoom, 15.0)
+    h.map_go(k, MapEye { lat: spot.lat, lon: spot.lon, zoom })
+    // The app did not say where that is, so it is told, as if a finger had moved the map.
+    h.frame.maps[k].told = MapEye {}
+}
+
+/// News from this part's own functions, on the main thread: a word, the number of the view, and perhaps more.
+pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, FrameKit, std.Unsafe } {
+    let (word, after) = frame_word(text)
+    let (number, rest) = frame_word(after)
+    let n = list_numbers(number)
+    if n.is_empty() { return }
+    let id = n[0].to_u32()
+    if word == "tick" {
+        h.film_tick(mut w)
+        return
+    }
+    if word == "sleep" {
+        // iOS pauses films that nobody can see. They go on afterwards, so the app need not hear of it.
+        for k in 0..h.frame.films.len() { if h.frame.films[k].told == FILM_PLAYS { h.frame.films[k].asleep = true } }
+        return
+    }
+    if word == "wake" {
+        for k in 0..h.frame.films.len() {
+            if !h.frame.films[k].asleep { continue }
+            h.frame.films[k].asleep = false
+            FrameKit.play(Obj { raw: h.frame.films[k].player })
+        }
+        return
+    }
+    if word == "ran" {
+        for r in 0..h.frame.runs.len() {
+            if h.frame.runs[r].number != id { continue }
+            for f in h.frame.webs { if f.id == h.frame.runs[r].view { view_says(mut w, f.slot, "answer ${h.frame.runs[r].name}\u{1f}$rest") } }
+            let _ = try h.frame.runs.swap_remove(r)
+            return
+        }
+        return
+    }
+    for k in 0..h.frame.films.len() {
+        if h.frame.films[k].id != id { continue }
+        let slot = h.frame.films[k].slot
+        if word == "look" { h.film_look(mut w, k) }
+        if word == "full" { view_says(mut w, slot, "full $rest") }
+        if word == "broke" && !h.frame.films[k].failed {
+            h.frame.films[k].failed = true
+            view_says(mut w, slot, "failed the film broke off")
+        }
+        if word == "end" {
+            if h.frame.films[k].loops {
+                film_seek(h.frame.films[k], 0.0)
+                FrameKit.play(Obj { raw: h.frame.films[k].player })
+            } else {
+                h.frame.films[k].told = FILM_RESTS
+                view_says(mut w, slot, "ended")
+            }
+        }
+        return
+    }
+    for k in 0..h.frame.webs.len() {
+        if h.frame.webs[k].id != id { continue }
+        let slot = h.frame.webs[k].slot
+        if word == "look" {
+            h.web_look(mut w, k)
+        } else if word == "loading" {
+                    h.frame.webs[k].title = ""
+            view_says(mut w, slot, "loading $rest")
+        } else if word == "done" {
+            h.web_look(mut w, k)
+            view_says(mut w, slot, "done")
+        } else {
+            view_says(mut w, slot, "$word $rest")
+        }
+        return
+    }
+    for k in 0..h.frame.maps.len() {
+        if h.frame.maps[k].id != id { continue }
+        let slot = h.frame.maps[k].slot
+        if word == "place" {
+            map_place(mut h.frame.maps[k])
+        } else if word == "moved" {
+            if !h.frame.maps[k].placed {
+                map_place(mut h.frame.maps[k])
+                return
+            }
+            let now = map_now(Obj { raw: h.frame.maps[k].map })
+            if !h.frame.maps[k].seen || now.near(h.frame.maps[k].told) { return }
+            h.frame.maps[k].told = now
+            view_says(mut w, slot, "moved ${now.lat} ${now.lon} ${now.zoom}")
+        } else if word == "allowed" {
+            if !h.frame.maps[k].person { return }
+            let may = FrameKit.may_place(Obj { raw: h.frame.maps[k].manager })
+            if may == 1 || may == 2 { view_says(mut w, slot, "failed place denied") }
+            if may > 2 { FrameKit.set_person(Obj { raw: h.frame.maps[k].map }, true) }
+        } else if word == "person" {
+            let at = list_numbers(rest)
+            if at.len() < 2 { return }
+            h.frame.maps[k].spot = MapSpot { lat: at[0], lon: at[1] }
+            h.frame.maps[k].found = true
+            view_says(mut w, slot, "person $rest")
+            if h.frame.maps[k].finds { h.map_to_person(k) }
+        } else {
+            view_says(mut w, slot, "$word $rest")
+        }
+        return
+    }
+}

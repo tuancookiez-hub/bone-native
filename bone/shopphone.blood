@@ -1,0 +1,542 @@
+/// Purchases, and notifications from a server: the iPhone's part.
+///
+/// Apple's newer shop (StoreKit 2) is for Swift only, so this is the older one, which iOS still has. What is owned now it does not say itself: that is
+/// read from the receipt, a file that Apple keeps in the app.
+///
+/// One object of the class `BoneShop` hears the shop and the notifications, on whatever thread they come. It only holds what it was given and
+/// sends its address to the page.
+namespace bone
+
+/// What the host remembers for this part.
+pub struct ShopState {
+    /// Whether the shop was opened, and with what.
+    open: bool = false
+    wares: Vec<Ware> = []
+    /// Apple's products, which it wants back to buy one, and the question that is on its way.
+    products: u64 = 0
+    asking: u64 = 0
+    /// Products that Apple gave back while it restored.
+    restored: Vec<str> = []
+    /// The block that hears whether the person allows notifications.
+    allow: u64 = 0
+}
+
+/// Everything that only this part asks of the iPhone, and its own functions that the iPhone calls.
+pub extern service ShopKit {
+    @c_symbol("bone_shop_answer") fn shop_answer() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_shop_broken") fn shop_broken() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_shop_paid") fn shop_paid() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_shop_back") fn shop_back() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_shop_not_back") fn shop_not_back() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_shop_taken") fn shop_taken() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_push_allowed") fn push_allowed() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_push_address") fn push_address() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_push_failed") fn push_failed() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_push_quiet") fn push_quiet() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_push_front") fn push_front() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_push_arrives") fn push_arrives() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_push_tapped") fn push_tapped() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+
+    // The shop.
+    @objc("defaultQueue") fn queue(class: Obj) -> Obj;
+    @objc("canMakePayments") fn may_pay(class: Obj) -> bool;
+    @objc("addTransactionObserver:") fn watch(o: Obj, who: Obj);
+    @objc("setWithArray:") fn set_of(class: Obj, items: Obj) -> Obj;
+    @objc("initWithProductIdentifiers:") fn ask_products(o: Obj, ids: Obj) -> Obj;
+    @objc("start") fn go(o: Obj);
+    @objc("cancel") fn end(o: Obj);
+    @objc("products") fn products(o: Obj) -> u64;
+    @objc("invalidProductIdentifiers") fn unknown(o: Obj) -> u64;
+    @objc("productIdentifier") fn id_of(o: Obj) -> u64;
+    @objc("localizedTitle") fn title_of(o: Obj) -> u64;
+    @objc("localizedDescription") fn about_of(o: Obj) -> u64;
+    @objc("price") fn price_of(o: Obj) -> u64;
+    @objc("priceLocale") fn money_of(o: Obj) -> u64;
+    @objc("currencyCode") fn currency(o: Obj) -> u64;
+    @objc("doubleValue") fn real_of(o: Obj) -> f64;
+    @objc("setNumberStyle:") fn set_number_style(o: Obj, style: u64);
+    @objc("stringFromNumber:") fn write_number(o: Obj, n: Obj) -> u64;
+    @objc("subscriptionPeriod") fn period_of(o: Obj) -> u64;
+    @objc("numberOfUnits") fn units(o: Obj) -> u64;
+    @objc("unit") fn unit(o: Obj) -> u64;
+    @objc("numberOfPeriods") fn periods(o: Obj) -> u64;
+    @objc("introductoryPrice") fn first_price(o: Obj) -> u64;
+    @objc("paymentMode") fn pays(o: Obj) -> u64;
+    @objc("paymentWithProduct:") fn payment(class: Obj, product: Obj) -> Obj;
+    @objc("addPayment:") fn pay(o: Obj, payment: Obj);
+    @objc("payment") fn payment_of(o: Obj) -> u64;
+    @objc("quantity") fn count_of(o: Obj) -> i64;
+    @objc("transactions") fn waiting(o: Obj) -> u64;
+    @objc("transactionState") fn state(o: Obj) -> i64;
+    @objc("transactionIdentifier") fn paid_id(o: Obj) -> u64;
+    @objc("error") fn error_of(o: Obj) -> u64;
+    @objc("code") fn code(o: Obj) -> i64;
+    @objc("finishTransaction:") fn finish(o: Obj, paid: Obj);
+    @objc("restoreCompletedTransactions") fn restore(o: Obj);
+    @objc("appStoreReceiptURL") fn receipt(o: Obj) -> u64;
+    @objc("dataWithContentsOfURL:") fn data_at(class: Obj, url: Obj) -> u64;
+    @objc("length") fn length(o: Obj) -> u64;
+    @objc("bytes") fn bytes(o: Obj) -> u64;
+    @objc("base64EncodedStringWithOptions:") fn base64(o: Obj, how: u64) -> Obj;
+
+    // Notifications from a server.
+    @objc("registerForRemoteNotifications") fn push_on(o: Obj);
+    @objc("unregisterForRemoteNotifications") fn push_off(o: Obj);
+    @objc("setBadgeCount:withCompletionHandler:") fn set_badge(o: Obj, count: i64, block: u64);
+    @objc("trigger") fn trigger(o: Obj) -> u64;
+    @objc("content") fn content(o: Obj) -> Obj;
+    @objc("title") fn title(o: Obj) -> u64;
+    @objc("body") fn body(o: Obj) -> u64;
+    @objc("allKeys") fn keys(o: Obj) -> Obj;
+    @objc("description") fn described(o: Obj) -> u64;
+    @objc("dataWithJSONObject:options:error:") fn json(class: Obj, what: Obj, how: u64, error: u64) -> u64;
+    @objc("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:") fn pass_tap(o: Obj, center: Obj, response: Obj, done: u64);
+    @objc("userNotificationCenter:willPresentNotification:withCompletionHandler:") fn pass_note(o: Obj, center: Obj, note: Obj, done: u64);
+}
+
+/// Sends an object to the host, which lets go of it.
+priv fn shop_hand(what: str, o: u64) needs { Kit } {
+    if o != 0 { let _ = Kit.hold(Obj { raw: o }) }
+    tell_page("\u{1}shop $what $o")
+}
+
+/// Apple describes the products, or says why not.
+@c_fn("bone_shop_answer")
+pub fn shop_answer(this: u64, cmd: u64, request: u64, answer: u64) { provide { std.Unsafe } { provide { Kit } { shop_hand("answer", answer) } } }
+
+@c_fn("bone_shop_broken")
+pub fn shop_broken(this: u64, cmd: u64, request: u64, error: u64) { provide { std.Unsafe } { provide { Kit } { shop_hand("broken", error) } } }
+
+/// Purchases have a new state.
+@c_fn("bone_shop_paid")
+pub fn shop_paid(this: u64, cmd: u64, queue: u64, list: u64) { provide { std.Unsafe } { provide { Kit } { shop_hand("paid", list) } } }
+
+/// All that was bought before has come back, or it has not.
+@c_fn("bone_shop_back")
+pub fn shop_back(this: u64, cmd: u64, queue: u64) { provide { std.Unsafe } { provide { Kit } { shop_hand("back", 0) } } }
+
+@c_fn("bone_shop_not_back")
+pub fn shop_not_back(this: u64, cmd: u64, queue: u64, error: u64) { provide { std.Unsafe } { provide { Kit } { shop_hand("notback", error) } } }
+
+/// Apple gave the money back for something.
+@c_fn("bone_shop_taken")
+pub fn shop_taken(this: u64, cmd: u64, queue: u64, ids: u64) { provide { std.Unsafe } { provide { Kit } { shop_hand("taken", 0) } } }
+
+/// The person has answered whether there may be notifications.
+@c_fn("bone_push_allowed")
+pub fn push_allowed(block: u64, yes: u64, error: u64) { provide { std.Unsafe } { provide { Kit } { shop_hand(if yes & 255 != 0 { "allowed" } else { "denied" }, 0) } } }
+
+/// Apple's service has an address for this phone.
+@c_fn("bone_push_address")
+pub fn push_address(this: u64, cmd: u64, app: u64, data: u64) { provide { std.Unsafe } { provide { Kit, ShopKit } { tell_page("push address ${shop_hex(shop_bytes(data))}") } } }
+
+@c_fn("bone_push_failed")
+pub fn push_failed(this: u64, cmd: u64, app: u64, error: u64) { provide { std.Unsafe } { provide { Kit, ShopKit } { tell_page("push failed ${shop_why(error)}") } } }
+
+/// A message without a word to show, which has nothing but data. Those with words come to `push_arrives`.
+@c_fn("bone_push_quiet")
+pub fn push_quiet(this: u64, cmd: u64, app: u64, info: u64, done: u64) {
+    provide { std.Unsafe } { provide { Kit, ShopKit, Blocks } {
+        let aps = Kit.at_key(Obj { raw: info }, words("aps"))
+        let loud = aps != 0 && Kit.is_a(Obj { raw: aps }, Kit.class(c"NSDictionary")) && Kit.at_key(Obj { raw: aps }, words("alert")) != 0
+        if !loud { tell_page("push message ${shop_message(0, 0, info)}") }
+        // 0: there was something new.
+        Blocks.one(block_code(done), done, 0)
+    } }
+}
+
+/// The app comes to the front. The notes that the app itself plans have put their own listener there meanwhile; this one hears both kinds.
+@c_fn("bone_push_front")
+pub fn push_front(this: u64, cmd: u64, scene: u64) { provide { std.Unsafe } { provide { Kit } { push_listen() } } }
+
+@c_fn("bone_push_arrives")
+pub fn push_arrives(this: u64, cmd: u64, center: u64, note: u64, done: u64) {
+    provide { std.Unsafe } { provide { Kit, ShopKit, Blocks } {
+        let asked = Kit.note_asked(Obj { raw: note })
+        if !push_is_ours(asked) {
+            let page = page_now()
+            if page != 0 { ShopKit.pass_note(Obj { raw: page }, Obj { raw: center }, Obj { raw: note }, done) } else { note_arrives(done) }
+            return
+        }
+        tell_page("push message ${push_words(asked)}")
+        note_arrives(done)
+    } }
+}
+
+@c_fn("bone_push_tapped")
+pub fn push_tapped(this: u64, cmd: u64, center: u64, response: u64, done: u64) {
+    provide { std.Unsafe } { provide { Kit, ShopKit, Blocks } {
+        let asked = Kit.note_asked(Kit.note_shown(Obj { raw: response }))
+        let page = page_now()
+        if !push_is_ours(asked) && page != 0 {
+            ShopKit.pass_tap(Obj { raw: page }, Obj { raw: center }, Obj { raw: response }, done)
+            return
+        }
+        tell_page("push opened ${push_words(asked)}")
+        Blocks.none(block_code(done), done)
+    } }
+}
+
+/// Whether a notification came from a server.
+priv fn push_is_ours(asked: Obj) -> bool needs { Kit, ShopKit } {
+    let from = ShopKit.trigger(asked)
+    let kind = Kit.class_if(c"UNPushNotificationTrigger")
+    from != 0 && kind != 0 && Kit.is_a(Obj { raw: from }, Obj { raw: kind })
+}
+
+priv fn push_words(asked: Obj) -> str needs { Kit, ShopKit } {
+    let content = ShopKit.content(asked)
+    shop_message(ShopKit.title(content), ShopKit.body(content), Kit.info(content))
+}
+
+priv fn shop_text(o: u64) -> str needs { Kit } { if o == 0 { "" } else { Kit.utf8(Obj { raw: o }) ?? "" } }
+
+/// The title, the text, and the data that the server put beside Apple's own `aps`.
+priv fn shop_message(title: u64, text: u64, info: u64) -> str needs { Kit, ShopKit } {
+    let out: Vec<str> = [shop_text(title), shop_text(text)]
+    if info != 0 {
+        let from = Obj { raw: info }
+        let keys = ShopKit.keys(from)
+        for i in 0..Kit.count(keys) {
+            let key = Kit.item(keys, i)
+            let name = shop_text(ShopKit.described(key))
+            let value = Kit.at_key(from, key)
+            if name == "aps" || value == 0 { continue }
+            out.push(name)
+            out.push(shop_value(Obj { raw: value }))
+        }
+    }
+    shop_list(out)
+}
+
+/// A text or a number as it is, a list or a tree as JSON.
+priv fn shop_value(o: Obj) -> str needs { Kit, ShopKit } {
+    if Kit.is_a(o, Kit.class(c"NSDictionary")) || Kit.is_a(o, Kit.class(c"NSArray")) {
+        let data = ShopKit.json(Kit.class(c"NSJSONSerialization"), o, 0, 0)
+        if data == 0 { return "" }
+        let text = Kit.text_of(Kit.alloc(Kit.class(c"NSString")), Obj { raw: data }, 4)
+        let out = shop_text(text)
+        if text != 0 { Kit.release(Obj { raw: text }) }
+        return out
+    }
+    shop_text(ShopKit.described(o))
+}
+
+/// Why something failed, in the phone's words.
+priv fn shop_why(error: u64) -> str needs { Kit, ShopKit } { if error == 0 { "no reason given" } else { shop_text(ShopKit.about_of(Obj { raw: error })) } }
+
+/// The bytes of an `NSData`.
+priv fn shop_bytes(data: u64) -> Vec<u8> needs { ShopKit, std.Unsafe } {
+    let out: Vec<u8> = []
+    if data == 0 { return out }
+    let n = ShopKit.length(Obj { raw: data })
+    let from = ShopKit.bytes(Obj { raw: data })
+    if from == 0 { return out }
+    for i in 0..n { out.push(std.ffi.MutPtr.from_raw<u8>(from + i).read()) }
+    out
+}
+
+priv fn shop_hex(b: Vec<u8>) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(b.len() * 2)
+    for v in b {
+        out.push_byte(digits.byte((v >> 4).to_u64()))
+        out.push_byte(digits.byte((v & 15).to_u64()))
+    }
+    out.into_str_lossy()
+}
+
+/// When the app starts: the class that hears all this, and methods for the app and its scene, which are still open.
+pub fn shop_classes(app: Obj, scene: Obj) needs { Kit, ShopKit } {
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneShop", 0)
+    let _ = Kit.add_method(c, Kit.sel(c"productsRequest:didReceiveResponse:"), ShopKit.shop_answer().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"request:didFailWithError:"), ShopKit.shop_broken().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"paymentQueue:updatedTransactions:"), ShopKit.shop_paid().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"paymentQueueRestoreCompletedTransactionsFinished:"), ShopKit.shop_back().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"paymentQueue:restoreCompletedTransactionsFailedWithError:"), ShopKit.shop_not_back().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"paymentQueue:didRevokeEntitlementsForProductIdentifiers:"), ShopKit.shop_taken().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"userNotificationCenter:willPresentNotification:withCompletionHandler:"), ShopKit.push_arrives().raw(), c"v@:@@@?")
+    let _ = Kit.add_method(c, Kit.sel(c"userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:"), ShopKit.push_tapped().raw(), c"v@:@@@?")
+    Kit.end_class(c)
+    // Without the key iOS would warn that the app hears messages for which it has no right.
+    if !shop_asks("BonePush") { return }
+    let _ = Kit.add_method(app, Kit.sel(c"application:didRegisterForRemoteNotificationsWithDeviceToken:"), ShopKit.push_address().raw(), c"v@:@@")
+    let _ = Kit.add_method(app, Kit.sel(c"application:didFailToRegisterForRemoteNotificationsWithError:"), ShopKit.push_failed().raw(), c"v@:@@")
+    let _ = Kit.add_method(app, Kit.sel(c"application:didReceiveRemoteNotification:fetchCompletionHandler:"), ShopKit.push_quiet().raw(), c"v@:@@@?")
+    let _ = Kit.add_method(scene, Kit.sel(c"sceneWillEnterForeground:"), ShopKit.push_front().raw(), c"v@:@")
+}
+
+/// Whether the app's Info.plist asks for this.
+priv fn shop_asks(key: str) -> bool needs { Kit } { Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words(key)) != 0 }
+
+priv fn push_can() -> bool needs { Kit } { shop_asks("BonePush") && Kit.class_if(c"UNUserNotificationCenter") != 0 }
+
+priv fn shop_center() -> Obj needs { Kit } { Kit.notes(Kit.class(c"UNUserNotificationCenter")) }
+
+/// The one object that hears everything. It hangs on its own class, because iOS holds none of its listeners.
+priv fn shop_ears() -> Obj needs { Kit } {
+    let class = Kit.class(c"BoneShop")
+    let key = Kit.sel(c"boneShop")
+    let known = Kit.tied(class, key)
+    if known != 0 { return Obj { raw: known } }
+    let o = Kit.make(class)
+    Kit.tie(class, key, o.raw, 1)
+    o
+}
+
+priv fn push_listen() needs { Kit } { if push_can() { Kit.set_delegate(shop_center(), shop_ears()) } }
+
+/// What the app asks for by name.
+pub fn Host.shop_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Kit, ShopKit, std.Unsafe } {
+    if module == "push" { return h.push_call(method, args) }
+    if module != "shop" { return .Unknown }
+    if !shop_asks("BoneShop") || Kit.class_if(c"SKPaymentQueue") == 0 {
+        h.reply_news("shop missing")
+        return .No
+    }
+    let t = list_words(args)
+    let queue = ShopKit.queue(Kit.class(c"SKPaymentQueue"))
+    match method {
+        "open" => {
+            h.shop.wares = shop_wares(args)
+            // From here on Apple tells of everything that was paid and not delivered.
+            if !h.shop.open { ShopKit.watch(queue, shop_ears()) }
+            h.shop.open = true
+            h.shop_ask()
+            h.reply_news(h.shop_now())
+        }
+        "buy" => {
+            if t.len() < 2 { return .No }
+            let product = h.shop_product(t[0])
+            if product == 0 {
+                h.reply_news("shop refused ${shop_list([t[0].clone(), "the shop does not know this product, or cmds.shop_open has no answer yet"])}")
+                return .No
+            }
+            if !ShopKit.may_pay(Kit.class(c"SKPaymentQueue")) {
+                h.reply_news("shop refused ${shop_list([t[0].clone(), "this phone does not allow purchases"])}")
+                return .No
+            }
+            ShopKit.pay(queue, ShopKit.payment(Kit.class(c"SKPayment"), Obj { raw: product }))
+        }
+        "done" => {
+            if t.len() != 1 { return .No }
+            let list = ShopKit.waiting(queue)
+            let n = if list == 0 { 0 } else { Kit.count(Obj { raw: list }) }
+            for i in 0..n {
+                let paid = Kit.item(Obj { raw: list }, i)
+                if ShopKit.state(paid) == 1 && shop_text(ShopKit.paid_id(paid)) == t[0] {
+                    ShopKit.finish(queue, paid)
+                    break
+                }
+            }
+            // One that is not there any more was delivered before.
+            h.reply_news("shop delivered ${t[0]}")
+        }
+        "restore" => {
+            h.shop.restored.clear()
+            if !h.shop.open { ShopKit.watch(queue, shop_ears()) }
+            h.shop.open = true
+            ShopKit.restore(queue)
+        }
+        "owned" => h.reply_news(h.shop_now())
+        "manage" => {
+            let to = Kit.url(Kit.class(c"NSURL"), words("https://apps.apple.com/account/subscriptions"))
+            if to == 0 { return .No }
+            Kit.open_url(Kit.phone(Kit.class(c"UIApplication")), Obj { raw: to }, Kit.nothing(Kit.class(c"NSDictionary")), 0)
+        }
+        "receipt" => {
+            let data = shop_receipt()
+            h.reply_news("shop receipt ${if data == 0 { "" } else { shop_text(ShopKit.base64(Obj { raw: data }, 0).raw) }}")
+        }
+        _ => { return .Unknown }
+    }
+    .Yes
+}
+
+priv fn Host.push_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit, ShopKit, std.Unsafe } {
+    if Kit.class_if(c"UNUserNotificationCenter") == 0 || method != "badge" && !push_can() {
+        h.reply_news("push missing")
+        return .No
+    }
+    let phone = Kit.phone(Kit.class(c"UIApplication"))
+    match method {
+        "on" => {
+            push_listen()
+            if h.shop.allow == 0 { h.shop.allow = plain_block(h.root, ShopKit.push_allowed().raw()) }
+            // The number at the icon, a sound, and the text. iOS asks once, and answers at once from then on.
+            Kit.ask_notes(shop_center(), 7, h.shop.allow)
+        }
+        "off" => ShopKit.push_off(phone)
+        "badge" => {
+            let n = list_numbers(args)
+            if n.len() != 1 { return .No }
+            ShopKit.set_badge(shop_center(), n[0].to_i64(), 0)
+        }
+        _ => { return .Unknown }
+    }
+    .Yes
+}
+
+/// Asks Apple for the products.
+priv fn Host.shop_ask<S, Msg>(mut h: Host<S, Msg>) needs { Kit, ShopKit } {
+    if h.shop.asking != 0 {
+        ShopKit.end(Obj { raw: h.shop.asking })
+        Kit.release(Obj { raw: h.shop.asking })
+    }
+    let ids: Vec<Obj> = []
+    for w in h.shop.wares { ids.push(words(w.id)) }
+    let set = ShopKit.set_of(Kit.class(c"NSSet"), Kit.array(Kit.class(c"NSArray"), ids, ids.len()))
+    let request = ShopKit.ask_products(Kit.alloc(Kit.class(c"SKProductsRequest")), set)
+    Kit.set_delegate(request, shop_ears())
+    ShopKit.go(request)
+    h.shop.asking = request.raw
+}
+
+/// Apple's object for a product, or 0.
+priv fn Host.shop_product<S, Msg>(h: Host<S, Msg>, id: str) -> u64 needs { Kit, ShopKit } {
+    if h.shop.products == 0 { return 0 }
+    let list = Obj { raw: h.shop.products }
+    for i in 0..Kit.count(list) {
+        let p = Kit.item(list, i)
+        if shop_text(ShopKit.id_of(p)) == id { return p.raw }
+    }
+    0
+}
+
+priv fn shop_receipt() -> u64 needs { Kit, ShopKit } {
+    let at = ShopKit.receipt(Kit.bundle(Kit.class(c"NSBundle")))
+    if at == 0 { 0 } else { ShopKit.data_at(Kit.class(c"NSData"), Obj { raw: at }) }
+}
+
+/// What is owned now, as news.
+priv fn Host.shop_now<S, Msg>(h: Host<S, Msg>) -> str needs { Kit, ShopKit, std.Unsafe } {
+    let all = slips(shop_bytes(shop_receipt()))
+    let now = (Kit.unix() + 978_307_200.0).to_i64()
+    let out: Vec<str> = []
+    let named: Vec<str> = []
+    for s in slips_owned(all, h.shop.wares, now) {
+        shop_put_purchase(mut out, s.id, s.product, s.count)
+        named.push(s.product.clone())
+    }
+    // What Apple has just given back counts even when the receipt is not new yet. Whether a subscription still runs only the receipt knows.
+    for id in h.shop.restored {
+        let kind = shop_kind_in(h.shop.wares, id)
+        if kind == .Consumable || kind == .Subscription && !all.is_empty() || (named.any { x => x == id }) { continue }
+        shop_put_purchase(mut out, id, id, 1)
+        named.push(id.clone())
+    }
+    "shop owned ${shop_list(out)}"
+}
+
+/// News from this part's own functions, on the main thread. What the app should hear goes into `w` with `say_news`.
+pub fn Host.shop_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, ShopKit, std.Unsafe } {
+    let (what, number) = shop_cut(text)
+    let o = (std.text.parse_i64(number) catch { _ => 0 }).to_u64()
+    match what {
+        "answer" => if o != 0 { h.shop_answered(mut w, Obj { raw: o }) }
+        "broken" => shop_say(mut w, "shop failed ${shop_why(o)}")
+        "paid" => if o != 0 { h.shop_paid_for(mut w, Obj { raw: o }) }
+        "back" => shop_say(mut w, h.shop_now())
+        // 2: the person did not want to give the password.
+        "notback" => shop_say(mut w, if o != 0 && ShopKit.code(Obj { raw: o }) == 2 { "shop cancelled " } else { "shop failed ${shop_why(o)}" })
+        "taken" => shop_say(mut w, h.shop_now())
+        "allowed" => ShopKit.push_on(Kit.phone(Kit.class(c"UIApplication")))
+        "denied" => shop_say(mut w, "push denied")
+        _ => {}
+    }
+    if o != 0 { Kit.release(Obj { raw: o }) }
+}
+
+priv fn shop_say(mut w: Wire, text: str) {
+    w.word(EV_NEWS)
+    w.str(text)
+}
+
+/// Apple's products have come.
+priv fn Host.shop_answered<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, answer: Obj) needs { Kit, ShopKit } {
+    let list = ShopKit.products(answer)
+    if h.shop.products != 0 { Kit.release(Obj { raw: h.shop.products }) }
+    h.shop.products = if list == 0 { 0 } else { Kit.hold(Obj { raw: list }).raw }
+    let out: Vec<str> = []
+    // In the order in which the app sells them.
+    for ware in h.shop.wares {
+        let p = h.shop_product(ware.id)
+        if p != 0 { shop_put_product(mut out, shop_describe(Obj { raw: p }, ware.kind)) }
+    }
+    shop_say(mut w, "shop products ${shop_list(out)}")
+    let wrong = ShopKit.unknown(answer)
+    if wrong != 0 && Kit.count(Obj { raw: wrong }) > 0 {
+        let ids: Vec<str> = []
+        for i in 0..Kit.count(Obj { raw: wrong }) { ids.push(shop_text(Kit.item(Obj { raw: wrong }, i).raw)) }
+        shop_say(mut w, "shop unknown ${shop_list(ids)}")
+    }
+}
+
+priv fn shop_describe(p: Obj, kind: WareKind) -> Product needs { Kit, ShopKit } {
+    let price = ShopKit.price_of(p)
+    let money = ShopKit.money_of(p)
+    let first = ShopKit.first_price(p)
+    let free = first != 0 && ShopKit.pays(Obj { raw: first }) == 2
+    Product {
+        id: shop_text(ShopKit.id_of(p)), kind, title: shop_text(ShopKit.title_of(p)), text: shop_text(ShopKit.about_of(p)), price: shop_price(price, money)
+        amount: if price == 0 { 0.0 } else { ShopKit.real_of(Obj { raw: price }) }
+        currency: if money == 0 { "" } else { shop_text(ShopKit.currency(Obj { raw: money })) }
+        period: shop_period(ShopKit.period_of(p), 1)
+        trial: if free { shop_period(ShopKit.period_of(Obj { raw: first }), ShopKit.periods(Obj { raw: first })) } else { "" }
+        first_price: if first == 0 || free { "" } else { shop_price(ShopKit.price_of(Obj { raw: first }), money) }
+    }
+}
+
+/// A price as people write it in the shop's country.
+priv fn shop_price(price: u64, money: u64) -> str needs { Kit, ShopKit } {
+    if price == 0 || money == 0 { return "" }
+    let f = Kit.make(Kit.class(c"NSNumberFormatter"))
+    ShopKit.set_number_style(f, 2)
+    Kit.set_locale(f, Obj { raw: money })
+    let out = shop_text(ShopKit.write_number(f, Obj { raw: price }))
+    Kit.release(f)
+    out
+}
+
+/// "P1M" and the like, `times` over.
+priv fn shop_period(period: u64, times: u64) -> str needs { ShopKit } {
+    if period == 0 { return "" }
+    let letter = match ShopKit.unit(Obj { raw: period }) {
+        0 => "D"
+        1 => "W"
+        2 => "M"
+        _ => "Y"
+    }
+    "P${ShopKit.units(Obj { raw: period }) * times}$letter"
+}
+
+/// Purchases have a new state.
+priv fn Host.shop_paid_for<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, list: Obj) needs { Kit, ShopKit } {
+    let queue = ShopKit.queue(Kit.class(c"SKPaymentQueue"))
+    for i in 0..Kit.count(list) {
+        let paid = Kit.item(list, i)
+        let payment = ShopKit.payment_of(paid)
+        let product = if payment == 0 { "" } else { shop_text(ShopKit.id_of(Obj { raw: payment })) }
+        match ShopKit.state(paid) {
+            1 => {
+                let one: Vec<str> = []
+                shop_put_purchase(mut one, shop_text(ShopKit.paid_id(paid)), product, if payment == 0 { 1 } else { ShopKit.count_of(Obj { raw: payment }) })
+                shop_say(mut w, "shop bought ${shop_list(one)}")
+            }
+            2 => {
+                let error = ShopKit.error_of(paid)
+                if error != 0 && ShopKit.code(Obj { raw: error }) == 2 { shop_say(mut w, "shop cancelled $product") } else {
+                    shop_say(mut w, "shop refused ${shop_list([product, shop_why(error)])}")
+                }
+                ShopKit.finish(queue, paid)
+            }
+            // Given back: it was delivered long ago.
+            3 => {
+                h.shop.restored.push(product)
+                ShopKit.finish(queue, paid)
+            }
+            4 => shop_say(mut w, "shop pending $product")
+            _ => {}
+        }
+    }
+}

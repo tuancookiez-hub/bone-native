@@ -1,5 +1,6 @@
-/// Waking up on the iPhone and the iPad: a screen that stays on and gets dark, the alarm that an add-on of the app sets, and news
-/// from outside the app. Apple offers its alarms to Swift only, so the alarm itself is in the app's class `BoneAddon`.
+/// Waking up on the iPhone and the iPad: a screen that stays on and gets dark, the alarm, and news from outside the app. Apple offers
+/// its alarms to Swift only, so the alarm itself is the class `BoneAlarm` in tools/ios/alarm.swift. tools/iphone.sh builds it into an app
+/// with `BoneAlarm` in its Info.plist. An add-on of the app that knows the module "alarm" is asked first.
 namespace bone
 
 /// The app is about to leave the screen, or something lies above it.
@@ -84,7 +85,13 @@ pub fn addon_call(module: str, method: str, args: str) -> bool needs { Kit } {
     extra != 0 && Kit.addon(Obj { raw: extra }, words(module), words(method), words(args))
 }
 
-pub fn Host.alarm_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> bool needs { Kit } {
+/// The alarm of Bone Native. False when the app is built without it, and before iOS 26.
+priv fn own_alarm(method: str, args: str) -> bool needs { Kit, LiveKit } {
+    let alarm = Kit.class_if(c"BoneAlarm")
+    alarm != 0 && LiveKit.alarm(Obj { raw: alarm }, words(method), words(args))
+}
+
+pub fn Host.alarm_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> bool needs { Kit, LiveKit } {
     if method == "set" {
         let due = match read_alarm(args) {
             .Some((hour, minute, _)) => next_time(hour, minute)
@@ -96,7 +103,7 @@ pub fn Host.alarm_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> b
         }
         h.expect_alarm(due)
     }
-    if addon_call("alarm", method, args) { return true }
+    if addon_call("alarm", method, args) || own_alarm(method, args) { return true }
     h.expect_alarm(0.0)
     h.reply_news("alarm missing")
     false
@@ -120,14 +127,16 @@ pub fn Host.reply_news<S, Msg>(mut h: Host<S, Msg>, text: str) {
     h.replies.str(text)
 }
 
-/// The app is there and hears news. An add-on has nothing of its own that runs at the start, so it is called first.
-pub fn Host.ready<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+/// The app is there and hears news. An add-on has nothing of its own that runs at the start, so it is called first. The alarm then says how
+/// it stands, because it may have rung while the app was closed.
+pub fn Host.ready<S, Msg>(mut h: Host<S, Msg>) needs { Kit, LiveKit } {
     let saved = Kit.load(Kit.defaults(Kit.class(c"NSUserDefaults")), words("bone.alarm"))
     if saved != 0 {
         let n = list_numbers(Kit.utf8(Obj { raw: saved }) ?? "")
         if n.len() == 1 && h.night.due_alarm == 0.0 { h.night.due_alarm = n[0] }
     }
     let _ = addon_call("app", "ready", "[]")
+    let _ = own_alarm("ready", "[]")
     Kit.post(Kit.center(Kit.class(c"NSNotificationCenter")), words("BoneReady"), 0)
 }
 
