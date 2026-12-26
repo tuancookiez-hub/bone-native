@@ -160,8 +160,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     if what >= AT_SERVICE && what <= AT_BROKEN || what == AT_TIMER && (slot == QUIET || slot == WATCH) {
         let news = h.night_event(what, about, args)
         if news > 1 { return }
-        w.word(EV_SOUND)
-        w.word(news)
+        say_sound(mut w, news == 1)
         h.send(move w, draw, on)
         return
     }
@@ -235,11 +234,11 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_SLIDE {
         // Only the person's own moves count.
         if !d.yes(d.item(args, 2), TRUTH, [0]) { return }
-        h.changed(mut w, slot, d.int(d.item(args, 1), NUMBER, [0]).to_f32() / 10000.0)
+        view_counts(mut w, slot, d.int(d.item(args, 1), NUMBER, [0]).to_f32() / 10000.0)
     } else if what == AT_WHEEL {
-        h.changed(mut w, slot, d.wheel_time(h.parts[slot.to_u64()].obj).to_f32())
+        view_counts(mut w, slot, d.wheel_time(h.parts[slot.to_u64()].obj).to_f32())
     } else if what == AT_FLIP {
-        h.changed(mut w, slot, if d.yes(d.item(args, 0), IS_ON, [0]) { 1.0 } else { 0.0 })
+        view_counts(mut w, slot, if d.yes(d.item(args, 0), IS_ON, [0]) { 1.0 } else { 0.0 })
     } else if what == AT_TIMER {
         w.word(EV_TIMER)
         w.word(slot)
@@ -253,34 +252,17 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_SCROLL {
         let o = d.item(args, 0)
         let k = h.env.scale
-        w.word(EV_NATIVE)
-        w.word(E_SCROLL)
-        w.word(slot)
-        numbers(mut w, [
+        view_moved(mut w, E_SCROLL, slot, [
             (d.int(o, SCROLL_X, [0]).to_f32() / k).to_f64(), (d.int(o, SCROLL_Y, [0]).to_f32() / k).to_f64()
             (d.int(o, WIDTH, [0]).to_f32() / k).to_f64(), (d.int(o, HEIGHT, [0]).to_f32() / k).to_f64()
             (d.int(d.obj(o, CHILD_AT, [0]), HEIGHT, [0]).to_f32() / k).to_f64()
         ])
     } else if what == AT_TYPE {
-        w.word(EV_NATIVE)
-        w.word(E_CHANGE)
-        w.word(slot)
-        w.word(2)
-        w.word(1)
-        w.num(0.0)
-        w.word(2)
-        w.str(d.str(d.item(args, 0)))
+        view_says(mut w, slot, d.str(d.item(args, 0)))
     } else if what == AT_SUBMIT || what == AT_FOCUS {
-        w.word(EV_NATIVE)
-        w.word(if what == AT_SUBMIT { E_SUBMIT_EDITING } else if d.yes(d.item(args, 1), TRUTH, [0]) { E_FOCUS } else { E_BLUR })
-        w.word(slot)
-        w.word(0)
+        view_did(mut w, if what == AT_SUBMIT { E_SUBMIT_EDITING } else if d.yes(d.item(args, 1), TRUTH, [0]) { E_FOCUS } else { E_BLUR }, slot)
     } else if what == AT_PICK || what == AT_PICK_ROW {
-        w.word(EV_REPLY)
-        w.word(slot)
-        w.word(1)
-        w.word(if what == AT_PICK { (about >> 32).to_u32() } else { d.int(d.item(args, 1), NUMBER, [0]).to_u32() })
-        w.str("")
+        say_reply(mut w, slot, true, if what == AT_PICK { (about >> 32).to_u32() } else { d.int(d.item(args, 1), NUMBER, [0]).to_u32() }, "")
     } else if what == AT_BACK {
         w.word(EV_BACK)
     } else if what >= AT_RESULT {
@@ -293,11 +275,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             d.end_job(about)
             return
         }
-        w.word(EV_REPLY)
-        w.word(j.token.to_u32())
-        w.word(if j.status > 0 { 1 } else { 0 })
-        w.word(j.status.to_u32())
-        w.str(d.str(j.result))
+        say_reply(mut w, j.token.to_u32(), j.status > 0, j.status.to_u32(), d.str(j.result))
         d.end_job(about)
     }
     h.send(move w, draw, on)
@@ -314,12 +292,7 @@ priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
     while !w.words.is_empty() && turns < 8 {
         turns += 1
         let now = h.d.still_long(CLOCK, [0])
-        let bytes = std.bytes.Bytes.with_capacity(w.words.len() * 4 + 12)
-        bytes.push_u32_le((now & 0xFFFF_FFFF).to_u32())
-        bytes.push_u32_le((now >> 32).to_u32())
-        bytes.push_u32_le(h.d.zone_word(now))
-        for word in w.words { bytes.push_u32_le(word) }
-        h.app.step(bytes.view_of(), draw, on)
+        h.app.step(w.stamped(now.to_i64(), h.d.zone_word(now)).view_of(), draw, on)
         h.replies.words.clear()
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
@@ -363,91 +336,44 @@ priv fn DroidHost.touch<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e:
     let node = h.nodes[slot.to_u64()]
     for i in first..last {
         let (x, y) = h.finger_at(e, i, node)
-        w.word(EV_NATIVE)
-        w.word(if act == 0 || act == 5 { E_TOUCH_START } else if act == 2 { E_TOUCH_MOVE } else if lift { E_TOUCH_END } else { E_TOUCH_CANCEL })
-        w.word(slot)
-        numbers(mut w, [down.to_f64(), d.int(e, FINGER, [ji(i)]).to_f64(), x, y])
+        view_moved(mut w, if act == 0 || act == 5 { E_TOUCH_START } else if act == 2 { E_TOUCH_MOVE } else if lift { E_TOUCH_END } else { E_TOUCH_CANCEL }, slot, [down.to_f64(), d.int(e, FINGER, [ji(i)]).to_f64(), x, y])
     }
-}
-
-priv fn DroidHost.changed<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, slot: u32, value: f32) {
-    w.word(EV_NATIVE)
-    w.word(E_CHANGE)
-    w.word(slot)
-    w.word(2)
-    w.word(0)
-    w.word(1)
-    w.num(value)
 }
 
 priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: DroidHost<S, Msg>) needs { Audio, Ruler, Vm, std.Unsafe } {
     let w = std.mem.take(mut h.app.out.words)
     if w.is_empty() { return }
-    h.nodes.clear()
-    for i in 0..h.app.view.tree.nodes.len() {
-        let slot = h.app.view.tree.nodes[i].slot.to_u64()
-        while h.nodes.len() <= slot { h.nodes.push(NONE) }
-        h.nodes[slot] = i.to_u32()
-    }
+    h.app.view.tree.by_slot(mut h.nodes)
     while h.parts.len() < h.nodes.len() { h.parts.push(Part {}) }
     let c = Cut {}
     let drawn = false
     let frames = false
-    while c.at < w.len() {
-        let head = c.next(w)
-        let op = head & 255
-        if op == OP_CREATE {
-            let slot = c.next(w).to_u64()
-            h.make(slot, c.next(w))
-            let _ = c.skip_props(w)
-            h.resized = true
-            h.adopt(mut c, w, slot, true)
-        } else if op == OP_PROPS || op == OP_CHILDREN || op == OP_BOTH {
-            let slot = c.next(w).to_u64()
-            h.parts[slot].changed = true
-            let does = if op == OP_CHILDREN { 0 } else { c.skip_props(w) }
-            if op != OP_PROPS { does |= if head & REORDER != 0 { CHANGE_REST } else { CHANGE_INSIDE } }
-            if does & CHANGE_REST != 0 { h.resized = true }
-            h.parts[slot].does |= does
-            if op != OP_PROPS {
-                h.adopt(mut c, w, slot, head & REORDER != 0)
+    while c.change(w) is .Some(change) {
+        match move change {
+            .Make { slot, view, kids } => {
+                h.make(slot, view)
+                h.resized = true
+                h.adopt(slot, kids)
             }
-        } else if op == OP_ROOT {
-            let slot = c.next(w).to_u64()
-            if !drawn { h.dress_all() }
-            drawn = true
-            h.put(h.d.get(D_ROOT), h.parts[slot].obj, 0)
-        } else if op == OP_DROP {
-            h.drop(c.next(w).to_u64())
-        } else if op == OP_COMMAND {
-            let slot = c.next(w).to_u64()
-            let name = c.next(w)
-            let args = c.str(w)
-            h.command(slot, name, args)
-        } else if op == OP_TIMER {
-            let token = c.next(w)
-            h.d.later(AT_TIMER, token.to_u64(), std.f32.from_bits(c.next(w)).to_i64())
-        } else if op == OP_FRAME {
-            frames = true
-        } else if op == OP_CALL {
-            let token = c.next(w)
-            let module = c.str(w)
-            let method = c.str(w)
-            let args = c.str(w)
-            h.call(token, module, method, args)
-        } else if op == OP_NAMES || op == OP_LISTEN {
-            let _ = c.next(w)
-            let _ = c.str(w)
-        } else if op == OP_ANIMATE {
-            c.at += 2
-        } else if op == OP_BACK {
-            h.d.hear_back(c.next(w) == 1)
-        } else if op == OP_CLEAR_TIMER || op == OP_CANCEL {
-            c.at += 1
-        } else if op == OP_MEASURE {
-            h.measure(c.next(w))
-        } else {
-            break
+            .Dress { slot, does, kids } => {
+                h.parts[slot].changed = true
+                h.parts[slot].does |= does
+                if does & CHANGE_REST != 0 { h.resized = true }
+                if kids is .Some(list) { h.adopt(slot, list) }
+            }
+            .Root { slot } => {
+                if !drawn { h.dress_all() }
+                drawn = true
+                h.put(h.d.get(D_ROOT), h.parts[slot].obj, 0)
+            }
+            .Drop { slot } => h.drop(slot)
+            .Command { slot, name, args } => h.command(slot, name, args)
+            .Timer { token, ms } => h.d.later(AT_TIMER, token.to_u64(), ms.to_i64())
+            .Frame => { frames = true }
+            .Call { token, module, method, args } => h.call(token, module, method, args)
+            .Back { on } => h.d.hear_back(on)
+            .Measure { slot } => h.measure(slot)
+            .Pass => {}
         }
     }
     if frames && !h.waiting {
@@ -531,16 +457,10 @@ pub fn DroidHost.put<S, Msg>(h: DroidHost<S, Msg>, o: u64, child: u64, place: i3
     d.run(o, ADD_AT, [child, ji(std.num.min(place, d.int(o, COUNT, [0])))])
 }
 
-priv fn DroidHost.adopt<S, Msg>(mut h: DroidHost<S, Msg>, mut c: Cut, w: Vec<u32>, slot: u64, moved: bool) needs { Vm, std.Unsafe } {
-    let count = c.next(w)
-    // The same children in the same places.
-    if !moved {
-        c.at += count.to_u64()
-        return
-    }
+priv fn DroidHost.adopt<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, kids: Vec<u64>) needs { Vm, std.Unsafe } {
     let list: Vec<u64> = []
-    for _ in 0..count {
-        let child = h.parts[c.next(w).to_u64()].obj
+    for at in kids {
+        let child = h.parts[at].obj
         if child != 0 { list.push(child) }
     }
     let d = h.d
@@ -1014,11 +934,7 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
         ok = did == .Yes
     }
     if token == 0 { return }
-    h.replies.word(EV_REPLY)
-    h.replies.word(token)
-    h.replies.word(if ok { 1 } else { 0 })
-    h.replies.word(if ok { 200 } else { 0 })
-    h.replies.str(answer)
+    reply_later(mut h.replies, token, ok, answer)
 }
 
 /// Gives a text to another part of the phone.

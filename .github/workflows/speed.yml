@@ -28,7 +28,7 @@ jobs:
           phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print([d["udid"] for r, l in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in r for d in l if d["name"].startswith("iPhone")][-1])')
           xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone"
           sleep 60   # a new simulator is busy with itself at first
-      - run: bash bench/pace/phone.sh iphone build/before . | tee speed.txt
+      - run: bash bench/pace/phone.sh iphone build/before . 6 | tee speed.txt
       - run: tail -6 speed.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()

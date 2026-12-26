@@ -371,15 +371,9 @@ priv fn pick_mime(d: Droid, kind: str) -> str needs { Vm, std.Unsafe } {
 /// Opens a page that answers with `request`. False when there is none, or it is not allowed.
 priv fn pick_page(d: Droid, go: u64, request: u32) -> bool needs { Vm, std.Unsafe } { pick_try(d, d.get(D_ACTIVITY), PICK_START, [go, request.to_u64()]) }
 
-/// A text for the app, from inside a call.
-priv fn DroidHost.pick_say<S, Msg>(mut h: DroidHost<S, Msg>, text: str) {
-    h.replies.word(EV_NEWS)
-    h.replies.str(text)
-}
-
 priv fn DroidHost.pick_open<S, Msg>(mut h: DroidHost<S, Msg>, go: u64, request: u32, what: str) -> Did needs { Vm, std.Unsafe } {
     if pick_page(h.d, go, request) { return .Yes }
-    h.pick_say("pick missing $what")
+    h.reply_news("pick missing $what")
     .No
 }
 
@@ -428,31 +422,31 @@ pub fn DroidHost.pick_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
         let bytes = if path.len() == 0 { 0 } else { d.still(PICK_READ_ALL, [pick_place(d, path)]) }
         let text = if bytes == 0 { 0 } else { d.make(PICK_TEXT_OF, [bytes, d.words("UTF-8")]) }
         if text == 0 {
-            h.pick_say("pick failed text")
+            h.reply_news("pick failed text")
             return .No
         }
-        h.pick_say("pick text [${quoted(t[0])},${quoted(d.str(text))}]")
+        h.reply_news("pick text [${quoted(t[0])},${quoted(d.str(text))}]")
         return .Yes
     }
     if method == "keep" && t.len() == 2 {
         let name = pick_tidy(t[0], true)
         if !h.pick_put(name, t[1]) {
-            h.pick_say("pick failed text")
+            h.reply_news("pick failed text")
             return .No
         }
-        h.pick_say("pick kept [${pick_three("$PICK_FOLDER$name", t[0], "${t[1].len()}")}]")
+        h.reply_news("pick kept [${pick_three("$PICK_FOLDER$name", t[0], "${t[1].len()}")}]")
         return .Yes
     }
     if method == "export_text" && t.len() == 2 || method == "export_file" && t.len() == 2 {
         let text = method == "export_text"
         // A text waits in a file of our own until the person has found a place for it.
         if text && !h.pick_put("export.waiting", t[1]) {
-            h.pick_say("pick failed export")
+            h.reply_news("pick failed export")
             return .No
         }
         h.pick.export = if text { "${pick_home(d)}export.waiting" } else { d.pick_path(t[0]) }
         if !text && !d.yes(pick_file_at(d, h.pick.export), PICK_THERE, [0]) {
-            h.pick_say("pick failed export")
+            h.reply_news("pick failed export")
             return .No
         }
         let name = pick_tidy(if text { t[0].clone() } else { t[1].clone() }, false)
@@ -494,7 +488,7 @@ priv fn DroidHost.pick_take<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Un
         }
     }
     if uri == 0 {
-        h.pick_say("pick failed camera")
+        h.reply_news("pick failed camera")
         return
     }
     // Only one can have the camera.
@@ -507,7 +501,7 @@ priv fn DroidHost.pick_take<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Un
     if pick_page(d, go, ASK_TAKE) { return }
     pick_forget_uri(d, uri)
     h.pick.output = ""
-    h.pick_say(if d.may(MAY_CAMERA) { "pick missing camera" } else { "pick denied" })
+    h.reply_news(if d.may(MAY_CAMERA) { "pick missing camera" } else { "pick denied" })
     h.lens_begin()
 }
 
@@ -962,7 +956,7 @@ priv fn DroidHost.lens_dress<S, Msg>(mut h: DroidHost<S, Msg>, node: u32) needs 
     let torch = t.attr_true(node, PICK_TORCH)
     if t.attr_true(node, PICK_CODES) && !h.pick.lens.told {
         h.pick.lens.told = true
-        h.pick_say("pick missing codes")
+        h.reply_news("pick missing codes")
     }
     if front != h.pick.lens.front { h.lens_shut() }
     h.pick.lens.front = front
@@ -1018,7 +1012,7 @@ priv fn DroidHost.lens_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Un
     let map = if name == 0 { 0 } else { lens_fact(d, facts, c"SCALER_STREAM_CONFIGURATION_MAP") }
     let call = if map == 0 { 0 } else { d.teller("bone.Camera", AT_LENS_CAMERA, h.pick.lens.turn) }
     if call == 0 {
-        h.pick_say("pick missing camera")
+        h.reply_news("pick missing camera")
         return
     }
     let (wide, high) = lens_best(d, d.obj(map, LENS_SIZES, [ji(256)]), 4640, (0, 0))
@@ -1027,7 +1021,7 @@ priv fn DroidHost.lens_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Un
     if shown.0 == 0 { shown = lens_best(d, live, 1920, (0, 0)) }
     let reader = if wide == 0 || shown.0 == 0 { 0 } else { d.still(LENS_READER, [ji(wide), ji(high), ji(256), ji(2)]) }
     if reader == 0 {
-        h.pick_say("pick failed camera")
+        h.reply_news("pick failed camera")
         return
     }
     d.run(reader, LENS_READER_HEARS, [d.listener(c"android/media/ImageReader$$OnImageAvailableListener", AT_LENS_SHOT, h.pick.lens.turn), d.get(D_HANDLER)])
@@ -1040,7 +1034,7 @@ priv fn DroidHost.lens_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Un
     h.lens_fit()
     if pick_try(d, manager, LENS_OPEN, [name, call, d.get(D_HANDLER)]) { return }
     h.lens_shut()
-    h.pick_say("pick failed camera")
+    h.reply_news("pick failed camera")
 }
 
 /// The camera is open: the live picture goes to the view, and photos to the reader.
@@ -1055,7 +1049,7 @@ priv fn DroidHost.lens_start<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.U
     let ok = surface != 0 && call != 0 && pick_try(d, l.device, LENS_START, [d.still(LENS_LIST, [d.list(c"java/lang/Object", [surface, d.obj(l.reader, LENS_READER_IN, [0])])]), call, d.get(D_HANDLER)])
     if ok { return }
     h.lens_shut()
-    h.pick_say("pick failed camera")
+    h.reply_news("pick failed camera")
 }
 
 /// What the camera should do. `kind`: 1 the live picture, 2 a photo.
@@ -1103,14 +1097,14 @@ priv fn DroidHost.lens_snap<S, Msg>(mut h: DroidHost<S, Msg>) -> bool needs { Vm
     let d = h.d
     let l = h.pick.lens
     if l.session == 0 {
-        h.pick_say("pick failed camera")
+        h.reply_news("pick failed camera")
         return false
     }
     let order = h.lens_order(2, d.obj(l.reader, LENS_READER_IN, [0]))
     let held = lens_held(d)
     d.lens_wish(order, c"JPEG_ORIENTATION", (l.built + (if l.front { held } else { 360 - held })) % 360)
     if pick_try(d, l.session, LENS_ONCE, [d.obj(order, LENS_ORDERED, [0]), 0, 0]) { return true }
-    h.pick_say("pick failed camera")
+    h.reply_news("pick failed camera")
     false
 }
 
@@ -1125,7 +1119,7 @@ priv fn DroidHost.lens_shot<S, Msg>(mut h: DroidHost<S, Msg>, reader: u64) needs
     let n = if bytes == 0 { 0 } else { d.int(d.obj(out, LENS_CHANNEL, [0]), LENS_POUR, [bytes]) }
     d.run(out, OUT_CLOSE, [0])
     d.run(image, LENS_IMAGE_END, [0])
-    h.pick_say(if n > 0 { "pick snap [${pick_three(link, "photo.jpg", "$n")}]" } else { "pick failed camera" })
+    h.reply_news(if n > 0 { "pick snap [${pick_three(link, "photo.jpg", "$n")}]" } else { "pick failed camera" })
 }
 
 priv fn DroidHost.lens_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
@@ -1136,7 +1130,7 @@ priv fn DroidHost.lens_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about:
         if !d.may(MAY_CAMERA) {
             // An app without `BoneCamera` has no such class, and Android would say no by itself.
             if d.teller("bone.Camera", AT_LENS_CAMERA, 0) == 0 {
-                h.pick_say("pick missing camera")
+                h.reply_news("pick missing camera")
                 return
             }
             if !h.pick.lens.asked { d.run(d.get(D_ACTIVITY), ASK_PERSON, [d.list(c"java/lang/String", [d.words(MAY_CAMERA)]), ASK_LENS.to_u64()]) }
@@ -1168,7 +1162,7 @@ priv fn DroidHost.lens_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about:
             if !now { return }
             h.lens_shut()
             // 3: Android takes it away from an app that is not in front. It comes back with the page, see `pick_look`.
-            if name == "onError" && d.int(d.item(args, 2), NUMBER, [0]) != 3 { h.pick_say("pick failed camera") }
+            if name == "onError" && d.int(d.item(args, 2), NUMBER, [0]) != 3 { h.reply_news("pick failed camera") }
         }
     } else if what == AT_LENS_SESSION {
         let name = d.told(args)
@@ -1177,7 +1171,7 @@ priv fn DroidHost.lens_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about:
             h.lens_run()
         } else if name == "onConfigureFailed" && now {
             h.lens_shut()
-            h.pick_say("pick failed camera")
+            h.reply_news("pick failed camera")
         }
     }
 }

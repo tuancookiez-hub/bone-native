@@ -1,0 +1,83 @@
+/// What a phone tells the app. Every message has one function here, and both phones and the tests use it, so the order of its words
+/// is written down once. `Runtime` reads them.
+namespace bone
+
+/// Adds messages that were written elsewhere.
+pub fn Wire.join(mut w: Wire, other: Wire) { for word in other.words { w.word(word) } }
+
+/// Something happened to a view, and there is no more to say about it.
+pub fn view_did(mut w: Wire, event: u32, slot: u32) {
+    w.word(EV_NATIVE)
+    w.word(event)
+    w.word(slot)
+    w.word(0)
+}
+
+/// The same with numbers: where the finger is, or how far a page was scrolled.
+pub fn view_moved(mut w: Wire, event: u32, slot: u32, list: [f64]) {
+    w.word(EV_NATIVE)
+    w.word(event)
+    w.word(slot)
+    w.word(list.len.to_u32())
+    for i in 0..list.len {
+        w.word(1)
+        w.num(list[i].to_f32())
+    }
+}
+
+/// A view tells the app a text: `View` hears it with `v.probing(id, P_TEXT)` when its node has the flag `F_TELLS`.
+pub fn view_says(mut w: Wire, slot: u32, text: str) {
+    w.word(EV_NATIVE)
+    w.word(E_CHANGE)
+    w.word(slot)
+    w.word(2)
+    w.word(1)
+    w.num(0.0)
+    w.word(2)
+    w.str(text)
+}
+
+/// A view tells the app a number: `v.probing(id, P_NUM)`, with the flag `F_SLIDER`.
+pub fn view_counts(mut w: Wire, slot: u32, value: f32) {
+    w.word(EV_NATIVE)
+    w.word(E_CHANGE)
+    w.word(slot)
+    w.word(2)
+    w.word(0)
+    w.word(1)
+    w.num(value)
+}
+
+/// The answer to a call. `status` is what a server said, or which answer was chosen.
+pub fn say_reply(mut w: Wire, token: u32, ok: bool, status: u32, text: str) {
+    w.word(EV_REPLY)
+    w.word(token)
+    w.word(if ok { 1 } else { 0 })
+    w.word(status)
+    w.str(text)
+}
+
+/// Answers a call that had to wait. Put it into the wire of the news.
+pub fn reply_later(mut w: Wire, token: u32, ok: bool, text: str) { say_reply(mut w, token, ok, if ok { 200 } else { 0 }, text) }
+
+/// A text that the app hears in `View.on_news`.
+pub fn say_news(mut w: Wire, text: str) {
+    w.word(EV_NEWS)
+    w.str(text)
+}
+
+/// The sound began, or it ended by itself.
+pub fn say_sound(mut w: Wire, plays: bool) {
+    w.word(EV_SOUND)
+    w.word(if plays { 1 } else { 0 })
+}
+
+/// The app reads its news as bytes: the time in milliseconds since 1970, the offset from UTC, and the messages.
+pub fn Wire.stamped(w: Wire, now: i64, zone: u32) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(w.words.len() * 4 + 12)
+    out.push_u32_le((now & 0xFFFF_FFFF).to_u32())
+    out.push_u32_le((now >> 32).to_u32())
+    out.push_u32_le(zone)
+    for word in w.words { out.push_u32_le(word) }
+    out
+}

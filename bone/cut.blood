@@ -3,12 +3,12 @@ namespace bone
 
 pub struct Cut { at: u64 = 0 }
 
-pub fn Cut.next(mut c: Cut, w: Vec<u32>) -> u32 {
+priv fn Cut.next(mut c: Cut, w: Vec<u32>) -> u32 {
     c.at += 1
     w[c.at - 1]
 }
 
-pub fn Cut.str(mut c: Cut, w: Vec<u32>) -> str {
+priv fn Cut.str(mut c: Cut, w: Vec<u32>) -> str {
     let len = c.next(w).to_u64()
     let out = std.bytes.Bytes.new()
     for i in 0..len { out.push_byte(((w[c.at + i / 4] >> ((i % 4) * 8).to_u32()) & 255).to_u8()) }
@@ -26,6 +26,95 @@ pub const CHANGE_INSIDE: u32 = 4
 /// Anything else. Only this can change a size, so only then is the page laid out again.
 pub const CHANGE_REST: u32 = 8
 
+/// One change, as a phone has to carry it out. `kids` are the slots of the views inside, in their order.
+pub enum Change {
+    Make { slot: u64, view: u32, kids: Vec<u64> }
+    /// `does` says how much, see above. `kids` only when they are others than before, or in other places.
+    Dress { slot: u64, does: u32, kids: Option<Vec<u64>> }
+    Root { slot: u64 }
+    Drop { slot: u64 }
+    Command { slot: u64, name: u32, args: str }
+    Timer { token: u32, ms: f32 }
+    /// The app wants to hear of the next frame.
+    Frame
+    Call { token: u32, module: str, method: str, args: str }
+    /// Whether the app has a use for the back gesture.
+    Back { on: bool }
+    Measure { slot: u32 }
+    /// Nothing for a phone to do.
+    Pass
+}
+
+priv fn Cut.kids(mut c: Cut, w: Vec<u32>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for _ in 0..c.next(w) { out.push(c.next(w).to_u64()) }
+    out
+}
+
+/// The next change, or none at the end of the list.
+pub fn Cut.change(mut c: Cut, w: Vec<u32>) -> Option<Change> {
+    if c.at >= w.len() { return .None }
+    let head = c.next(w)
+    let op = head & 255
+    if op == OP_CREATE {
+        let slot = c.next(w).to_u64()
+        let view = c.next(w)
+        let _ = c.skip_props(w)
+        return .Some(.Make { slot, view, kids: c.kids(w) })
+    }
+    if op == OP_PROPS || op == OP_CHILDREN || op == OP_BOTH {
+        let slot = c.next(w).to_u64()
+        let does = if op == OP_CHILDREN { 0 } else { c.skip_props(w) }
+        if op == OP_PROPS { return .Some(.Dress { slot, does, kids: .None }) }
+        if head & REORDER != 0 { return .Some(.Dress { slot, does: does | CHANGE_REST, kids: .Some(c.kids(w)) }) }
+        // The same views in the same places.
+        let same = c.next(w).to_u64()
+        c.at += same
+        return .Some(.Dress { slot, does: does | CHANGE_INSIDE, kids: .None })
+    }
+    if op == OP_ROOT { return .Some(.Root { slot: c.next(w).to_u64() }) }
+    if op == OP_DROP { return .Some(.Drop { slot: c.next(w).to_u64() }) }
+    if op == OP_COMMAND {
+        let slot = c.next(w).to_u64()
+        let name = c.next(w)
+        return .Some(.Command { slot, name, args: c.str(w) })
+    }
+    if op == OP_TIMER {
+        let token = c.next(w)
+        return .Some(.Timer { token, ms: std.f32.from_bits(c.next(w)) })
+    }
+    if op == OP_FRAME { return .Some(.Frame) }
+    if op == OP_CALL {
+        let token = c.next(w)
+        let module = c.str(w)
+        let method = c.str(w)
+        return .Some(.Call { token, module, method, args: c.str(w) })
+    }
+    if op == OP_BACK { return .Some(.Back { on: c.next(w) == 1 }) }
+    if op == OP_MEASURE { return .Some(.Measure { slot: c.next(w) }) }
+    if op == OP_NAMES || op == OP_LISTEN {
+        let _ = c.next(w)
+        let _ = c.str(w)
+    } else if op == OP_ANIMATE {
+        c.at += 2
+    } else if op == OP_CLEAR_TIMER || op == OP_CANCEL {
+        c.at += 1
+    } else {
+        return .None
+    }
+    .Some(.Pass)
+}
+
+/// Where the view of each slot stands in the tree.
+pub fn Tree.by_slot(t: Tree, mut out: Vec<u32>) {
+    out.clear()
+    for i in 0..t.nodes.len() {
+        let slot = t.nodes[i].slot.to_u64()
+        while out.len() <= slot { out.push(NONE) }
+        out[slot] = i.to_u32()
+    }
+}
+
 priv fn change_of(key: u32) -> u32 {
     if key == K_TRANSFORM || key == K_OPACITY { return CHANGE_MOVES }
     if key == K_BACKGROUND_COLOR || key == K_BORDER_COLOR || key == K_BOX_SHADOW || key == K_EXPERIMENTAL_BACKGROUND_IMAGE { return CHANGE_PAINT }
@@ -34,7 +123,7 @@ priv fn change_of(key: u32) -> u32 {
 }
 
 /// The values themselves are read from the tree, so here they are only stepped over. Returns what they do to the view.
-pub fn Cut.skip_props(mut c: Cut, w: Vec<u32>) -> u32 {
+priv fn Cut.skip_props(mut c: Cut, w: Vec<u32>) -> u32 {
     let count = c.next(w)
     let does: u32 = 0
     for _ in 0..count {

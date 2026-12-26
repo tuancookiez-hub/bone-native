@@ -67,8 +67,7 @@ pub fn Host.notes_allowed<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, yes: bool) n
     let list = std.mem.take(mut h.notes.waiting)
     if !yes {
         if !list.is_empty() {
-            w.word(EV_NEWS)
-            w.str("notify denied")
+            say_news(mut w, "notify denied")
         }
         return
     }

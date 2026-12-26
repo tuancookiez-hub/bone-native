@@ -90,10 +90,7 @@ pub fn DroidHost.tug<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e
         if !was.pulling { return false }
         if act == 1 && was.full() {
             h.ball_goes(page.to_u64(), true)
-            w.word(EV_NATIVE)
-            w.word(E_REFRESH)
-            w.word(page)
-            w.word(0)
+            view_did(mut w, E_REFRESH, page)
         } else {
             h.ball_goes(page.to_u64(), false)
         }
@@ -108,10 +105,7 @@ pub fn DroidHost.tug<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e
     if !h.pull.follow(x, y, top) { return false }
     if !was.pulling {
         // The button under the finger is not meant any more.
-        w.word(EV_NATIVE)
-        w.word(E_TOUCH_CANCEL)
-        w.word(slot)
-        w.word(0)
+        view_did(mut w, E_TOUCH_CANCEL, slot)
     }
     let ball = if was.pulling { h.parts[page.to_u64()].ball } else { h.ball(page.to_u64()) }
     d.run(d.obj(ball, MOVE_BY, [0]), MOVE_STOP, [0])

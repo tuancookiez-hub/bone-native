@@ -70,7 +70,14 @@ test "a tap counts" {
     t.tap("page/add")
     assert t.text("page/count") == "2"
 }
+
+test "whoever presses everything sees no old screen" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.wander(200)
+}
 ```
+
+A phone gets only what changed. So after every step a test also draws the whole page anew and compares the two: a change that got lost has a name before a person sees it.
 
 ## What works
 

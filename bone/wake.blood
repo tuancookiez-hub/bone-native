@@ -123,8 +123,7 @@ pub fn Host.expect_alarm<S, Msg>(mut h: Host<S, Msg>, due: f64) needs { Kit } {
 }
 
 pub fn Host.reply_news<S, Msg>(mut h: Host<S, Msg>, text: str) {
-    h.replies.word(EV_NEWS)
-    h.replies.str(text)
+    say_news(mut h.replies, text)
 }
 
 /// The app is there and hears news. An add-on has nothing of its own that runs at the start, so it is called first. The alarm then says how
@@ -145,8 +144,7 @@ pub fn Host.outside_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) ne
     if text == "alarm rings" { h.alarm_rang(mut w) }
     if text == "alarm stopped" { h.night.cut = false }
     if text == "alarm rings" || text == "alarm stopped" || text == "alarm off" || text == "alarm denied" || text == "alarm missing" || text == "alarm failed" { h.expect_alarm(0.0) }
-    w.word(EV_NEWS)
-    w.str(text)
+    say_news(mut w, text)
 }
 
 /// On any thread: the text goes to the main one, in the order it came.

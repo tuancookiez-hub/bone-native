@@ -45,7 +45,7 @@ pub fn DroidHost.note_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: 
             h.notes_go(mut w)
         }
     }
-    for word in w.words { h.replies.word(word) }
+    h.replies.join(w)
     ok
 }
 

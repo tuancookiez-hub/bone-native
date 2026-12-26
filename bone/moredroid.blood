@@ -12,6 +12,9 @@ pub const AT_PERSON_FIRST: u32 = 200
 pub const AT_SHOP_FIRST: u32 = 300
 pub const AT_LIVE_FIRST: u32 = 400
 
+/// A text for the app, from inside a call.
+pub fn DroidHost.reply_news<S, Msg>(mut h: DroidHost<S, Msg>, text: str) { say_news(mut h.replies, text) }
+
 pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
     let did: Did = .Unknown
     if HAS_PICK && did == .Unknown { did = h.pick_call(token, module, method, args) }
