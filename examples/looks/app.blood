@@ -1,86 +1,63 @@
-/// Letters with looks, numbers that roll, titles that arrive and small sounds: the end of a game that can be won again and again.
+/// A sample page for text: the four usual kinds, a number that rolls, a title that arrives, and small sounds.
+/// Black, one white at three strengths and one accent. The only effect is a quiet gradient on the large number.
 namespace app
 
-priv const NIGHT: bone.Color = bone.rgb(0x120A1C)
-priv const WINE: bone.Color = bone.rgb(0x3A0B22)
-priv const GOLD: bone.Color = bone.rgb(0xFFE9A8)
-priv const FIRE: bone.Color = bone.rgb(0xFF6A3D)
-priv const ROSE: bone.Color = bone.rgb(0xFF2E63)
-priv const SKY: bone.Color = bone.rgb(0x7BE0FF)
-priv const PALE: bone.Color = bone.rgb(0xD9CFE3)
+priv const INK: bone.Color = bone.rgb(0xEDEDED)
+priv const SOFT: bone.Color = bone.rgb(0xA0A0A0)
+priv const FAINT: bone.Color = bone.rgb(0x7A7A7A)
+priv const LINE: bone.Color = bone.rgb(0x1F1F1F)
+priv const BLUE: bone.Color = bone.rgb(0x6CB2FF)
 
-pub struct State { score: i64 = 12480, round: u64 = 0, said: str = "Tap one" }
+pub struct State { minutes: i64 = 1284, week: u64 = 0 }
 
 @derive(Copy, Eq)
-pub enum Msg { Win, Lose, Play(bone.Blip) }
+pub enum Msg { Next }
+
+const TITLES: [str; 3] = ["A quiet week", "A steady week", "Your best week"]
+const MORE: [i64; 3] = [96, 218, 347]
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
     match move msg {
-        .Win => {
-            s.score += 1375
-            s.round += 1
-            cmds.blip(.Success, 1.0, 0.3)
-            cmds.haptic(.Success)
-        }
-        .Lose => {
-            s.score -= 2090
-            cmds.blip(.Error, 1.0, 0.4)
-        }
-        .Play(b) => {
-            s.said = blip_name(b)
-            cmds.blip(b, 1.0, 0.3)
+        .Next => {
+            s.week += 1
+            s.minutes += MORE[s.week % 3]
+            cmds.blip(.Tap, 1.0, 0.6)
         }
     }
 }
 
-priv fn blip_name(b: bone.Blip) -> str {
-    match b {
-        .Tap => "Tap"
-        .Pop => "Pop"
-        .Success => "Success"
-        .Error => "Error"
-        .Whoosh => "Whoosh"
+priv fn line(mut v: bone.View<Msg>, key: str, name: str, value: str) {
+    v.row(key, bone.Style { align: .Center, justify: .Between, padding_y: 15.0 }) { mut v =>
+        v.text("name", name, bone.Style { color: INK, ..bone.BODY })
+        v.text("value", value, bone.Style { color: SOFT, tabular: true, ..bone.BODY })
     }
+    v.space("$key-line", bone.Style { height: 1.0, background: LINE })
 }
-
-const TITLES: [str; 3] = ["You win!", "Once more!", "Perfect!"]
 
 pub fn draw(s: State, mut v: bone.View<Msg>) {
     v.status_bar(.Light)
-    // film: v.every("win", 4300.0, .Win)
-    let page = bone.Style { flex: 1.0, background: NIGHT, gradient_to: WINE, padding_x: 24.0, padding_top: v.env.top + 28.0, padding_bottom: v.env.bottom + 20.0, gap: 14.0, align: .Center }
-    v.col("page", page) { mut v =>
-        v.text("kind", "NEW RECORD", bone.Style { color: SKY, letter_spacing: 4.0, weight: .Semibold, glow: 10.0, glow_color: SKY, ..bone.CAPTION })
-        v.arriving("title", TITLES[s.round % 3], bone.Style {
-            font_size: 54.0, line_height: 64.0, weight: .Black, text_align: .Center, color: GOLD, color_to: FIRE
-            outline: 3.0, outline_color: bone.rgb(0x5A0F1E), glow: 18.0, glow_color: ROSE
-        })
-        v.rolling("score", s.score, bone.Style { font_size: 76.0, line_height: 88.0, weight: .Heavy, font: .Rounded, color: bone.WHITE, color_to: SKY, glow: 16.0, glow_color: SKY.fade(0.7) }, ",")
-        v.rich("line", bone.Style { color: PALE, text_align: .Center, ..bone.BODY }) { v =>
-            v.raw("a", "A gradient can sit in ")
-            v.span("b", "one word", bone.Style { color: GOLD, color_to: ROSE, color_angle: 90.0, weight: .Bold })
-            v.raw("c", ", an outline around ")
-            v.span("d", "another", bone.Style { color: bone.WHITE, outline: 1.5, outline_color: ROSE, weight: .Heavy })
-            v.raw("e", ", and light behind ")
-            v.span("f", "a third", bone.Style { color: SKY, glow: 8.0, glow_color: SKY, weight: .Bold })
-            v.raw("g", ".")
+    // film: v.every("next", 4300.0, .Next)
+    v.col("page", bone.Style { flex: 1.0, background: bone.BLACK, padding_x: 24.0, padding_top: v.env.top + 40.0, padding_bottom: v.env.bottom + 20.0 }) { mut v =>
+        v.arriving("title", TITLES[s.week % 3], bone.Style { color: INK, ..bone.TITLE })
+        v.text("about", "Time spent reading, across all your books.", bone.Style { color: SOFT, margin_top: 8.0, ..bone.BODY })
+
+        v.rolling("minutes", s.minutes, bone.Style {
+            font_size: 88.0, line_height: 96.0, weight: .Medium, letter_spacing: -3.0, color: bone.WHITE, color_to: bone.rgb(0x9A9A9A), margin_top: 48.0
+        }, ",")
+        v.rich("unit", bone.Style { color: SOFT, ..bone.BODY }) { v =>
+            v.raw("a", "minutes, ")
+            v.span("b", "${MORE[s.week % 3]} more", bone.Style { color: BLUE, weight: .Medium })
+            v.raw("c", " than last week")
         }
+
+        v.text("head", "Details", bone.Style { color: INK, margin_top: 48.0, margin_bottom: 6.0, ..bone.HEADING })
+        line(mut v, "days", "Days in a row", "${12 + s.week * 7}")
+        line(mut v, "long", "Longest sitting", "1 h 42 min")
+        line(mut v, "done", "Books finished", "${3 + s.week}")
+        v.text("note", "Counted on this phone. Nothing is sent anywhere.", bone.Style { color: FAINT, margin_top: 14.0, ..bone.CAPTION })
+
         v.space("air", bone.Style { flex: 1.0 })
-        v.col("kinds", bone.Style { align_self: .Stretch, gap: 4.0, background: bone.WHITE.fade(0.07), radius: 20.0, padding: 18.0 }) { mut v =>
-            v.text("title", "Title", bone.Style { color: bone.WHITE, ..bone.TITLE })
-            v.text("heading", "Heading", bone.Style { color: bone.WHITE, ..bone.HEADING })
-            v.text("body", "Body, for what people read", bone.Style { color: PALE, ..bone.BODY })
-            v.text("caption", "Caption, for the small print", bone.Style { color: PALE, ..bone.CAPTION })
-        }
-        v.row("sounds", bone.Style { align_self: .Stretch, gap: 8.0 }) { mut v =>
-            for b in [bone.Blip.Tap, bone.Blip.Pop, bone.Blip.Whoosh] {
-                v.button(blip_name(b), blip_name(b), .Play(b), bone.Style { flex: 1.0, padding_y: 12.0, radius: 14.0, background: bone.WHITE.fade(0.12), color: bone.WHITE, font_size: 15.0, weight: .Semibold, press_scale: 0.95 })
-            }
-        }
-        v.row("ends", bone.Style { align_self: .Stretch, gap: 8.0 }) { mut v =>
-            v.button("lose", "Lose", .Lose, bone.Style { flex: 1.0, padding_y: 16.0, radius: 16.0, background: bone.WHITE.fade(0.12), color: bone.WHITE, font_size: 17.0, weight: .Bold, press_scale: 0.96 })
-            v.button("win", "Win again", .Win, bone.Style { flex: 2.0, padding_y: 16.0, radius: 16.0, background: ROSE, gradient_to: FIRE, gradient_angle: 90.0, color: bone.WHITE, font_size: 17.0, weight: .Bold, press_scale: 0.96 })
-        }
+        v.button("next", "Next week", .Next, bone.Style { padding_y: 15.0, radius: 14.0, background: INK, color: bone.BLACK, font_size: 17.0, weight: .Medium, press_scale: 0.98 })
     }
 }
 

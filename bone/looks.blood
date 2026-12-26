@@ -3,10 +3,10 @@
 namespace bone
 
 /// The usual kinds of text. Change what you like: `Style { color: RED, ..bone.TITLE }`.
-pub const TITLE: Style = Style { font_size: 34.0, weight: .Bold, line_height: 41.0, letter_spacing: -0.4 }
-pub const HEADING: Style = Style { font_size: 22.0, weight: .Semibold, line_height: 28.0, letter_spacing: -0.2 }
-pub const BODY: Style = Style { font_size: 17.0, line_height: 24.0 }
-pub const CAPTION: Style = Style { font_size: 13.0, line_height: 18.0, letter_spacing: 0.1 }
+pub const TITLE: Style = Style { font_size: 34.0, weight: .Medium, line_height: 42.0, letter_spacing: -0.8 }
+pub const HEADING: Style = Style { font_size: 22.0, weight: .Medium, line_height: 30.0, letter_spacing: -0.4 }
+pub const BODY: Style = Style { font_size: 17.0, line_height: 26.0 }
+pub const CAPTION: Style = Style { font_size: 13.0, line_height: 20.0 }
 
 /// Whether the letters themselves are drawn in another way than in one plain color.
 pub fn Style.has_look(s: Style) -> bool { s.color_to.argb != 0 || s.is_deep() }
@@ -37,6 +37,8 @@ pub fn Tree.looks(t: Tree, i: u64) -> (bool, bool, f32) {
 
 // ---------------------------------------------------------------- a number that rolls
 
+/// Letters come up softly, without a bounce.
+priv const ARRIVE: Motion = Motion { stiffness: 210.0, damping: 29.0 }
 priv const ROLL: Motion = Motion { stiffness: 140.0, damping: 22.0 }
 
 /// A whole number whose digits roll to their new places when it changes. `group` goes between thousands, such as "," or " ".
@@ -90,7 +92,7 @@ pub fn View.arriving<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
     for word in words {
         for _ in 0..word.len() {
             // Each begins when the one before is on its way. The text is part of the key, so another title arrives too.
-            let x = v.spring_from("${at.len()}~$text", 0.0, if before > 0.25 { 1.0 } else { 0.0 }, BOUNCY)
+            let x = v.spring_from("${at.len()}~$text", 0.0, if before > 0.25 { 1.0 } else { 0.0 }, ARRIVE)
             before = x
             at.push(x)
             if x != 1.0 { there = false }
@@ -112,7 +114,7 @@ pub fn View.arriving<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
             if k < n { front.push(signs[k]) }
             if k > n { back.push(signs[k]) }
         }
-        let _ = v.begin("l$n", V_TEXT, Style { opacity: std.num.max(0.0f32, std.num.min(1.0f32, x * 1.4)), move_y: (1.0 - x) * size * 0.5, ..unseen })
+        let _ = v.begin("l$n", V_TEXT, Style { opacity: std.num.max(0.0f32, std.num.min(1.0f32, x * 1.4)), move_y: (1.0 - x) * size * 0.22, ..unseen })
         v.raw("front", front)
         v.span("sign", signs[n], letters)
         v.raw("back", back)
