@@ -1,0 +1,14 @@
+namespace app
+
+test "whoever presses everything sees no old screen" {
+    for seed in 1u64..5 {
+        let t = bone.Test.open<State, Msg>(State {}, draw, on)
+        t.wander(150, seed)
+    }
+}
+
+test "a link opens the tab of the phone" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.news("link bones://spine")
+    assert t.app.state.tab == 4
+}

@@ -434,22 +434,17 @@ pub fn Host.shop_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs
     let o = (std.text.parse_i64(number) catch { _ => 0 }).to_u64()
     match what {
         "answer" => if o != 0 { h.shop_answered(mut w, Obj { raw: o }) }
-        "broken" => shop_say(mut w, "shop failed ${shop_why(o)}")
+        "broken" => say_news(mut w, "shop failed ${shop_why(o)}")
         "paid" => if o != 0 { h.shop_paid_for(mut w, Obj { raw: o }) }
-        "back" => shop_say(mut w, h.shop_now())
+        "back" => say_news(mut w, h.shop_now())
         // 2: the person did not want to give the password.
-        "notback" => shop_say(mut w, if o != 0 && ShopKit.code(Obj { raw: o }) == 2 { "shop cancelled " } else { "shop failed ${shop_why(o)}" })
-        "taken" => shop_say(mut w, h.shop_now())
+        "notback" => say_news(mut w, if o != 0 && ShopKit.code(Obj { raw: o }) == 2 { "shop cancelled " } else { "shop failed ${shop_why(o)}" })
+        "taken" => say_news(mut w, h.shop_now())
         "allowed" => ShopKit.push_on(Kit.phone(Kit.class(c"UIApplication")))
-        "denied" => shop_say(mut w, "push denied")
+        "denied" => say_news(mut w, "push denied")
         _ => {}
     }
     if o != 0 { Kit.release(Obj { raw: o }) }
-}
-
-priv fn shop_say(mut w: Wire, text: str) {
-    w.word(EV_NEWS)
-    w.str(text)
 }
 
 /// Apple's products have come.
@@ -463,12 +458,12 @@ priv fn Host.shop_answered<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, answer: Obj
         let p = h.shop_product(ware.id)
         if p != 0 { shop_put_product(mut out, shop_describe(Obj { raw: p }, ware.kind)) }
     }
-    shop_say(mut w, "shop products ${shop_list(out)}")
+    say_news(mut w, "shop products ${shop_list(out)}")
     let wrong = ShopKit.unknown(answer)
     if wrong != 0 && Kit.count(Obj { raw: wrong }) > 0 {
         let ids: Vec<str> = []
         for i in 0..Kit.count(Obj { raw: wrong }) { ids.push(shop_text(Kit.item(Obj { raw: wrong }, i).raw)) }
-        shop_say(mut w, "shop unknown ${shop_list(ids)}")
+        say_news(mut w, "shop unknown ${shop_list(ids)}")
     }
 }
 
@@ -521,12 +516,12 @@ priv fn Host.shop_paid_for<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, list: Obj) 
             1 => {
                 let one: Vec<str> = []
                 shop_put_purchase(mut one, shop_text(ShopKit.paid_id(paid)), product, if payment == 0 { 1 } else { ShopKit.count_of(Obj { raw: payment }) })
-                shop_say(mut w, "shop bought ${shop_list(one)}")
+                say_news(mut w, "shop bought ${shop_list(one)}")
             }
             2 => {
                 let error = ShopKit.error_of(paid)
-                if error != 0 && ShopKit.code(Obj { raw: error }) == 2 { shop_say(mut w, "shop cancelled $product") } else {
-                    shop_say(mut w, "shop refused ${shop_list([product, shop_why(error)])}")
+                if error != 0 && ShopKit.code(Obj { raw: error }) == 2 { say_news(mut w, "shop cancelled $product") } else {
+                    say_news(mut w, "shop refused ${shop_list([product, shop_why(error)])}")
                 }
                 ShopKit.finish(queue, paid)
             }
@@ -535,7 +530,7 @@ priv fn Host.shop_paid_for<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, list: Obj) 
                 h.shop.restored.push(product)
                 ShopKit.finish(queue, paid)
             }
-            4 => shop_say(mut w, "shop pending $product")
+            4 => say_news(mut w, "shop pending $product")
             _ => {}
         }
     }

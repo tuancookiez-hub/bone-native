@@ -45,19 +45,13 @@ pub fn View.scale_letters<Msg>(mut v: View<Msg>) {
 /// A press without a finger, from a screen reader or a keyboard: down and up again at once.
 pub fn press_news(mut w: Wire, slot: u32) {
     for down in [1.0f64, 0.0] {
-        w.word(EV_NATIVE)
-        w.word(if down > 0.0 { E_TOUCH_START } else { E_TOUCH_END })
-        w.word(slot)
-        numbers(mut w, [down, 255.0, 0.0, 0.0])
+        view_moved(mut w, if down > 0.0 { E_TOUCH_START } else { E_TOUCH_END }, slot, [down, 255.0, 0.0, 0.0])
     }
 }
 
 /// The same for a long press.
 pub fn hold_news(mut w: Wire, slot: u32) {
-    w.word(EV_NATIVE)
-    w.word(E_ACCESSIBILITY_ACTION)
-    w.word(slot)
-    w.word(0)
+    view_did(mut w, E_ACCESSIBILITY_ACTION, slot)
 }
 
 /// How the phone's offset from UTC travels with the news.

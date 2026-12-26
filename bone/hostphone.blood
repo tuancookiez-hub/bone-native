@@ -12,10 +12,7 @@ pub fn zone_word() -> u32 needs { Kit } { offset_word(Kit.zone_seconds(Kit.zone(
 /// News that belongs to this file. False when the app need not hear of it.
 pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u64) -> bool needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
     if what == AT_REFRESH {
-        w.word(EV_NATIVE)
-        w.word(E_REFRESH)
-        w.word(slot_of(Obj { raw: a }))
-        w.word(0)
+        view_did(mut w, E_REFRESH, slot_of(Obj { raw: a }))
     } else if what == AT_PRESS {
         h.hand = slot_of(Obj { raw: a })
         press_news(mut w, h.hand)

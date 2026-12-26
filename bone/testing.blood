@@ -48,7 +48,7 @@ priv fn Ops.str(mut o: Ops, w: Vec<u32>) -> str {
 }
 
 priv fn Mirror.value(m: Mirror, mut o: Ops, w: Vec<u32>, kind: u32) -> str {
-    if kind == T_NUM { return "${std.f32.from_bits(o.next(w))}" }
+    if kind == T_NUM { return "${std.f32.from_bits(o.next(w)) + 0.0}" }
     if kind == T_PCT { return "${std.f32.from_bits(o.next(w))}%" }
     if kind == T_TRUE { return "true" }
     if kind == T_FALSE { return "false" }
@@ -60,7 +60,11 @@ priv fn Mirror.value(m: Mirror, mut o: Ops, w: Vec<u32>, kind: u32) -> str {
     if kind == T_BRUSH_CURRENT { return "currentColor" }
     let count = if kind == T_TRANSFORM { 4 } else if kind == T_NAME_LIST { o.next(w) } else { 3 }
     let out = ""
-    for _ in 0..count { out.push("${o.next(w)} ") }
+    for _ in 0..count {
+        let bits = o.next(w)
+        // Minus nothing is nothing.
+        out.push("${if kind == T_TRANSFORM && bits == 0x8000_0000 { 0 } else { bits }} ")
+    }
     out
 }
 
@@ -216,6 +220,86 @@ pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, 
     let same = t.same_key()
     if same.len() > 0 { let _ = dbg(same.clone()) }
     assert same == ""
+    let old = t.out_of_date()
+    if old.len() > 0 { let _ = dbg(old.clone()) }
+    assert old == ""
+}
+
+/// Uses the app like somebody who presses whatever is there: `steps` presses, and now and then a wait, the other theme or a phone held
+/// sideways. The same `seed` always goes the same way. It fails when the app stops, when two views have one key, or when the screen shows
+/// something old.
+pub fn Test.wander<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, steps: u64, seed: u64 = 1) {
+    let dice = seed * 2_654_435_761 % 2_147_483_647 + 1
+    for _ in 0..steps {
+        dice = dice * 48_271 % 2_147_483_647
+        let kind = dice % 16
+        if kind == 0 || kind == 1 {
+            let env = t.app.env
+            if kind == 0 { env.dark = !env.dark } else { std.mem.swap(mut env.width, mut env.height) }
+            let w = Wire {}
+            w.word(EV_ENV)
+            env.write(mut w)
+            t.feed(w)
+            continue
+        }
+        if kind < 5 { t.wait(400.0) }
+        let there: Vec<u32> = []
+        let i: u64 = 0
+        while i < t.app.view.tree.nodes.len() {
+            // Nobody can press what is on a tab that does not show.
+            if t.app.view.tree.nodes[i].flags & F_ASLEEP != 0 {
+                i = t.app.view.tree.nodes[i].end.to_u64()
+                continue
+            }
+            if t.app.view.tree.nodes[i].flags & F_PRESS != 0 { there.push(t.app.view.tree.nodes[i].slot) }
+            i += 1
+        }
+        if there.is_empty() { continue }
+        let slot = there[dice / 16 % there.len()]
+        t.touch(E_TOUCH_START, slot, 0)
+        if t.app.view.tree.find_slot(slot) != NONE { t.touch(E_TOUCH_END, slot, 0) }
+    }
+}
+
+/// A phone gets only what changed, so a change that is forgotten would leave something old on the screen. This draws the whole page anew
+/// and says where the two differ, or "". Every test of every app asks for it after each step.
+pub fn Test.out_of_date<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>) -> str {
+    if t.app.view.tree.nodes.is_empty() { return "" }
+    let tree = Tree { nodes: t.app.view.tree.nodes.clone(), attrs: t.app.view.tree.attrs.clone(), text: t.app.view.tree.text.clone() }
+    let slots = Slots {}
+    let scratch = Scratch {}
+    let w = Wire {}
+    let _ = reconcile(Tree { text: std.bytes.Bytes.new() }, mut tree, mut slots, mut scratch, mut w, t.app.env.platform)
+    let fresh = Mirror { names: t.screen.names.clone() }
+    fresh.run(w.words)
+    t.screen.unlike(t.screen.root, fresh, fresh.root)
+}
+
+/// Where the view `a` and all inside it differ from the view `b` of another screen.
+priv fn Mirror.unlike(m: Mirror, a: u64, other: Mirror, b: u64) -> str {
+    let view = m.shots[a].view.clone()
+    if view != other.shots[b].view { return "a $view should be a ${other.shots[b].view}" }
+    for p in other.shots[b].props {
+        // What is typed belongs to the phone.
+        if p.0 == "text" && p.1 != "" && view.contains("TextInput") { continue }
+        let shown = m.shots[a].prop(p.0)
+        if shown != p.1 { return "$view: ${p.0} is '$shown' and should be '${p.1}'" }
+    }
+    for p in m.shots[a].props {
+        if other.shots[b].prop(p.0) != p.1 && !(p.0 == "text" && view.contains("TextInput")) { return "$view: ${p.0} is '${p.1}' and should be '${other.shots[b].prop(p.0)}'" }
+    }
+    let (n, all) = (m.shots[a].kids.len(), other.shots[b].kids.len())
+    if n != all { return "$view: $n views inside, and there should be $all" }
+    for i in 0..n {
+        let found = m.unlike(m.shots[a].kids[i], other, other.shots[b].kids[i])
+        if found.len() > 0 { return found }
+    }
+    ""
+}
+
+priv fn Shot.prop(s: Shot, name: str) -> str {
+    for p in s.props { if p.0 == name { return p.1.clone() } }
+    ""
 }
 
 pub fn Test.step<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
@@ -316,13 +400,7 @@ pub fn Test.flip<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, 
     let slot = t.slot(path)
     assert slot != NONE
     let w = Wire {}
-    w.word(EV_NATIVE)
-    w.word(E_CHANGE)
-    w.word(slot)
-    w.word(2)
-    w.word(0)
-    w.word(1)
-    w.num(if on { 1.0 } else { 0.0 })
+    view_counts(mut w, slot, if on { 1.0 } else { 0.0 })
     t.feed(w)
 }
 
@@ -330,13 +408,7 @@ pub fn Test.slide<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S,
     let slot = t.slot(path)
     assert slot != NONE
     let w = Wire {}
-    w.word(EV_NATIVE)
-    w.word(E_CHANGE)
-    w.word(slot)
-    w.word(2)
-    w.word(0)
-    w.word(1)
-    w.num(to)
+    view_counts(mut w, slot, to)
     t.feed(w)
 }
 
@@ -348,10 +420,7 @@ priv fn Test.event<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S
 
 priv fn Test.signal<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, slot: u32, name: u32) {
     let w = Wire {}
-    w.word(EV_NATIVE)
-    w.word(name)
-    w.word(slot)
-    w.word(0)
+    view_did(mut w, name, slot)
     t.feed(w)
 }
 
@@ -388,16 +457,14 @@ pub fn Test.back<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, 
 /// The phone started or stopped the sound by itself.
 pub fn Test.sound_news<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, playing: bool) {
     let w = Wire {}
-    w.word(EV_SOUND)
-    w.word(if playing { 1 } else { 0 })
+    say_sound(mut w, playing)
     t.feed(w)
 }
 
 /// A text from outside the app, such as "alarm rings".
 pub fn Test.news<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, text: str) {
     let w = Wire {}
-    w.word(EV_NEWS)
-    w.str(text)
+    say_news(mut w, text)
     t.feed(w)
 }
 
@@ -504,11 +571,7 @@ pub fn Test.reply<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S,
     assert token != 0
     t.screen.calls.retain { c => c.token != token }
     let w = Wire {}
-    w.word(EV_REPLY)
-    w.word(token)
-    w.word(if status < 400 { 1 } else { 0 })
-    w.word(status)
-    w.str(body)
+    say_reply(mut w, token, status < 400, status, body)
     t.feed(w)
 }
 

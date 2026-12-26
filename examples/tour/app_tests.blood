@@ -1,0 +1,16 @@
+namespace app
+
+test "whoever presses everything sees no old screen" {
+    for seed in 1u64..5 {
+        let t = bone.Test.open<State, Msg>(State {}, draw, on)
+        t.wander(150, seed)
+        assert t.app.state.presses > 0
+    }
+}
+
+test "news of the phone are shown" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.news("alarm set")
+    t.news("alarm off")
+    assert t.app.state.news == "alarm set, alarm off"
+}

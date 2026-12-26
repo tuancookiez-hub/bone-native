@@ -121,11 +121,7 @@ pub fn DroidHost.night_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args:
     if method == "knob" { return h.sound.knob(n) }
     if method == "play" {
         let ok = h.night_play(0.0)
-        if ok {
-        } else {
-            h.replies.word(EV_SOUND)
-            h.replies.word(0)
-        }
+        if !ok { say_sound(mut h.replies, false) }
         return ok
     }
     if method == "pause" {
@@ -464,9 +460,6 @@ pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
 pub fn DroidHost.top_of_pages<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire) {
     for slot in 0..h.parts.len() {
         if h.parts[slot].view != V_SCROLL && h.parts[slot].view != V_HSCROLL_ANDROID { continue }
-        w.word(EV_NATIVE)
-        w.word(E_SCROLL)
-        w.word(slot.to_u32())
-        numbers(mut w, [0.0, 0.0])
+        view_moved(mut w, E_SCROLL, slot.to_u32(), [0.0, 0.0])
     }
 }

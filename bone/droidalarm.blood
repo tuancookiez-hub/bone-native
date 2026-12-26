@@ -50,11 +50,6 @@ pub fn Droid.whole(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.obj(d.get(D_ACT
 
 pub fn Droid.system(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), SERVICE, [d.words(name)]) }
 
-pub fn say_news(mut w: Wire, text: str) {
-    w.word(EV_NEWS)
-    w.str(text)
-}
-
 /// `Cmds.alarm_set` and `Cmds.alarm_off`.
 pub fn DroidHost.alarm_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> bool needs { Vm, std.Unsafe } {
     let d = h.d
@@ -85,7 +80,7 @@ pub fn DroidHost.alarm_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args:
             h.alarm_make(mut w)
         }
     }
-    for word in w.words { h.replies.word(word) }
+    h.replies.join(w)
     true
 }
 
@@ -136,8 +131,7 @@ pub fn DroidHost.alarm_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs
     let told = h.d.still_int(ALARM_TAKE, [h.d.whole()])
     if told == 1 && !h.wake.rings {
         if h.night_stop() == 0 {
-            w.word(EV_SOUND)
-            w.word(0)
+            say_sound(mut w, false)
         }
         say_news(mut w, "alarm rings")
     }

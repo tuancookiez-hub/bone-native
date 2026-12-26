@@ -176,19 +176,11 @@ priv fn draw_steps(s: Steps, mut v: View<StepsMsg>) {
 /// What the last changes do to all views together, as the phones read it.
 priv fn changes_in(w: Vec<u32>) -> u32 {
     let c = Cut {}
-    let does: u32 = 0
-    while c.at < w.len() {
-        let head = c.next(w)
-        let op = head & 255
-        if op != OP_PROPS && op != OP_CHILDREN && op != OP_BOTH { return does }
-        let _ = c.next(w)
-        if op != OP_CHILDREN { does |= c.skip_props(w) }
-        if op != OP_PROPS {
-            does |= if head & REORDER != 0 { CHANGE_REST } else { CHANGE_INSIDE }
-            c.at += c.next(w).to_u64()
-        }
+    let out: u32 = 0
+    while c.change(w) is .Some(change) {
+        if change is .Dress { slot: _, does, kids: _ } { out |= does }
     }
-    does
+    out
 }
 
 test "a phone hears how much a change does" {
@@ -206,4 +198,74 @@ test "a phone hears how much a change does" {
     // New words may need more room.
     assert found[2] & CHANGE_REST != 0
     assert found[3] & CHANGE_REST != 0
+}
+
+test "both phones read every change to the end of the list" {
+    let w = Wire {}
+    // A new view 3 with a number and a text as attributes, and two views inside.
+    w.word(OP_CREATE)
+    w.word(3)
+    w.word(V_VIEW)
+    w.word(2)
+    w.prop_num(K_OPACITY, 0.5)
+    w.word(K_VALUE | (T_STR << 16))
+    w.str("seven b")
+    w.word(2)
+    w.word(4)
+    w.word(5)
+    // Colours and the same views in the same places, then only the order.
+    w.word(OP_BOTH)
+    w.word(3)
+    w.word(1)
+    w.prop_color(K_BACKGROUND_COLOR, BLACK)
+    w.word(2)
+    w.word(4)
+    w.word(5)
+    w.word(OP_CHILDREN | REORDER)
+    w.word(3)
+    w.word(2)
+    w.word(5)
+    w.word(4)
+    w.word(OP_CALL)
+    w.word(9)
+    w.str("storage")
+    w.str("get")
+    w.str("[]")
+    // Two that are nothing for a phone to do.
+    w.word(OP_ANIMATE)
+    w.word(280)
+    w.word(0)
+    w.word(OP_CANCEL)
+    w.word(9)
+    w.word(OP_TIMER)
+    w.word(7)
+    w.num(250.0)
+    w.word(OP_BACK)
+    w.word(1)
+    w.word(OP_MEASURE)
+    w.word(4)
+    w.word(OP_DROP)
+    w.word(5)
+    let c = Cut {}
+    let seen: Vec<str> = []
+    while c.change(w.words) is .Some(change) {
+        match move change {
+            .Make { slot, view, kids } => seen.push("make $slot ${view == V_VIEW} ${kids[0]} ${kids[1]}")
+            .Dress { slot, does, kids } => {
+                let order = if kids is .Some(list) { "${list[0]} ${list[1]}" } else { "same" }
+                seen.push("dress $slot $does $order")
+            }
+            .Call { token, module, method, args } => seen.push("call $token $module $method $args")
+            .Timer { token, ms } => seen.push("timer $token ${ms.to_i64()}")
+            .Back { on } => seen.push("back $on")
+            .Measure { slot } => seen.push("measure $slot")
+            .Drop { slot } => seen.push("drop $slot")
+            .Pass => seen.push("pass")
+            _ => assert false
+        }
+    }
+    assert seen == [
+        "make 3 true 4 5", "dress 3 ${CHANGE_PAINT | CHANGE_INSIDE} same", "dress 3 $CHANGE_REST 5 4", "call 9 storage get []"
+        "pass", "pass", "timer 7 250", "back true", "measure 4", "drop 5"
+    ]
 }

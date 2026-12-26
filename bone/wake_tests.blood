@@ -63,8 +63,7 @@ test "news reaches the app, one text at a time" {
     assert t.app.state.news.len() == 3
     let w = Wire {}
     for text in ["alarm stopped", "stop"] {
-        w.word(EV_NEWS)
-        w.str(text)
+        say_news(mut w, text)
     }
     t.feed(w)
     assert t.app.state.news.len() == 5 && t.app.state.news[3] == "alarm stopped" && t.text("last") == "stop"

@@ -138,7 +138,7 @@ pub fn DroidHost.person_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, modul
     if module != "place" && module != "unlock" && module != "secret" { return .Unknown }
     let w = Wire {}
     let did = if module == "place" { h.person_place(mut w, method, args) } else if module == "unlock" { h.person_unlock(mut w, method, args) } else { h.person_secret(mut w, token, method, args) }
-    for word in w.words { h.replies.word(word) }
+    h.replies.join(w)
     did
 }
 

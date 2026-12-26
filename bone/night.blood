@@ -68,8 +68,7 @@ pub fn Host.sound_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> b
         let ok = h.sound_on(0.0)
         if !ok {
             // Such as during a call. The app thinks it plays, so it must hear.
-            h.replies.word(EV_SOUND)
-            h.replies.word(0)
+            say_sound(mut h.replies, false)
         }
         return ok
     }
@@ -233,8 +232,7 @@ priv fn Host.end_night<S, Msg>(mut h: Host<S, Msg>) -> bool needs { Kit, std.Uns
 
 priv fn Host.tell_sound<S, Msg>(h: Host<S, Msg>, mut w: Wire, was: bool) -> bool {
     if was == h.sound.playing { return false }
-    w.word(EV_SOUND)
-    w.word(if was { 0 } else { 1 })
+    say_sound(mut w, !was)
     true
 }
 

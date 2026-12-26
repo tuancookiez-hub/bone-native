@@ -209,7 +209,7 @@ priv fn Host.place_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> 
     if PersonKit.allowed(near) == 0 { PersonKit.ask_place(near) } else {
         let w = Wire {}
         h.place_allowed(mut w)
-        for word in w.words { h.replies.word(word) }
+        h.replies.join(w)
     }
     .Yes
 }
@@ -333,7 +333,7 @@ priv fn Host.unlock_wish<S, Msg>(mut h: Host<S, Msg>, move wish: PersonWish) nee
     if h.person.wishes.len() > 1 { return }
     let w = Wire {}
     h.unlock_next(mut w)
-    for word in w.words { h.replies.word(word) }
+    h.replies.join(w)
 }
 
 /// Puts the first question on the screen. What cannot be asked is answered at once.

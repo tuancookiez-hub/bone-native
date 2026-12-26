@@ -193,7 +193,7 @@ pub fn DroidHost.map_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u3
         if person {
             let w = Wire {}
             h.map_seek(mut w, k, true)
-            for word in w.words { h.replies.word(word) }
+            h.replies.join(w)
         } else {
             map_lose(d, mut h.frame.maps[k])
             h.frame.maps[k].found = false

@@ -10,34 +10,3 @@ pub enum Did { Unknown, Yes, No, Later }
 pub fn is_more(view: u32) -> bool { view == V_DATE || is_frame(view) }
 pub fn is_frame(view: u32) -> bool { view == V_VIDEO || view == V_MAP || view == V_WEB }
 
-/// Answers a call that had to wait. Put it into the wire of the news.
-pub fn reply_later(mut w: Wire, token: u32, ok: bool, text: str) {
-    w.word(EV_REPLY)
-    w.word(token)
-    w.word(if ok { 1 } else { 0 })
-    w.word(if ok { 200 } else { 0 })
-    w.str(text)
-}
-
-/// A view tells the app a text: `View` hears it with `v.probing(id, P_TEXT)` when its node has the flag `F_TELLS`.
-pub fn view_says(mut w: Wire, slot: u32, text: str) {
-    w.word(EV_NATIVE)
-    w.word(E_CHANGE)
-    w.word(slot)
-    w.word(2)
-    w.word(1)
-    w.num(0.0)
-    w.word(2)
-    w.str(text)
-}
-
-/// A view tells the app a number: `v.probing(id, P_NUM)`, with the flag `F_SLIDER`.
-pub fn view_counts(mut w: Wire, slot: u32, value: f32) {
-    w.word(EV_NATIVE)
-    w.word(E_CHANGE)
-    w.word(slot)
-    w.word(2)
-    w.word(0)
-    w.word(1)
-    w.num(value)
-}

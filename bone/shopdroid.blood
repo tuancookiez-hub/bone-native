@@ -158,7 +158,7 @@ pub fn DroidHost.shop_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if module != "shop" { return .Unknown }
     let d = h.d
     if !d.knows(c"com/android/billingclient/api/BillingClient") {
-        h.shop_reply("shop missing")
+        h.reply_news("shop missing")
         return .No
     }
     let t = list_words(args)
@@ -173,7 +173,7 @@ pub fn DroidHost.shop_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
             if t.len() < 2 { return .No }
             let why = h.shop_buy(t[0], t[1], if t.len() > 2 { t[2].clone() } else { "" })
             if why.len() > 0 {
-                h.shop_reply("shop refused ${shop_list([t[0].clone(), why])}")
+                h.reply_news("shop refused ${shop_list([t[0].clone(), why])}")
                 return .No
             }
         }
@@ -188,7 +188,7 @@ pub fn DroidHost.shop_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
                     let ask = d.obj(d.obj(d.still(SHOP_USE_BUILDER, [0]), SHOP_USE_TOKEN, [id]), SHOP_USE_DONE, [0])
                     d.run(h.shop.client, SHOP_BILL_USE, [ask, d.listener(c"com/android/billingclient/api/ConsumeResponseListener", SHOP_DONE, id)])
                 } else if k.kept {
-                    h.shop_reply("shop delivered ${t[0]}")
+                    h.reply_news("shop delivered ${t[0]}")
                 } else {
                     let ask = d.obj(d.obj(d.still(SHOP_KEEP_BUILDER, [0]), SHOP_KEEP_TOKEN, [id]), SHOP_KEEP_DONE, [0])
                     d.run(h.shop.client, SHOP_BILL_KEEP, [ask, d.listener(c"com/android/billingclient/api/AcknowledgePurchaseResponseListener", SHOP_DONE, id)])
@@ -196,7 +196,7 @@ pub fn DroidHost.shop_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
                 break
             }
             if !found {
-                h.shop_reply("shop failed no such purchase: ${t[0]}")
+                h.reply_news("shop failed no such purchase: ${t[0]}")
                 return .No
             }
         }
@@ -209,13 +209,11 @@ pub fn DroidHost.shop_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
             let _ = d.obj(to, INTENT_DATA, [d.still(URI, [d.words("https://play.google.com/store/account/subscriptions?package=${d.package()}")])])
             d.run(d.get(D_ACTIVITY), GO, [to])
         }
-        "receipt" => h.shop_reply("shop receipt ")
+        "receipt" => h.reply_news("shop receipt ")
         _ => { return .Unknown }
     }
     .Yes
 }
-
-priv fn DroidHost.shop_reply<S, Msg>(mut h: DroidHost<S, Msg>, text: str) { say_news(mut h.replies, text) }
 
 /// Finds Google's shop on this phone. It connects again by itself later on.
 priv fn DroidHost.shop_connect<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
@@ -230,7 +228,7 @@ priv fn DroidHost.shop_connect<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std
         h.shop.client = d.hold(d.obj(builder, SHOP_BILL_DONE, [0]))
     }
     if h.shop.client == 0 {
-        h.shop_reply("shop failed Google's library did not start")
+        h.reply_news("shop failed Google's library did not start")
         return
     }
     h.shop.stage = 1
@@ -555,7 +553,7 @@ priv fn DroidHost.push_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str) -> Di
     // Android counts by itself.
     if method == "badge" { return .Yes }
     if !d.knows(c"bone/Push") || !d.knows(c"com/google/firebase/messaging/FirebaseMessaging") {
-        h.shop_reply("push missing")
+        h.reply_news("push missing")
         return .No
     }
     match method {
@@ -566,7 +564,7 @@ priv fn DroidHost.push_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str) -> Di
             } else {
                 let w = Wire {}
                 h.push_go(mut w)
-                for word in w.words { h.replies.word(word) }
+                h.replies.join(w)
             }
         }
         "off" => { let _ = d.obj(d.still(SHOP_PUSH_THERE, [0]), SHOP_PUSH_LEAVE, [0]) }
