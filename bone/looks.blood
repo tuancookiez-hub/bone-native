@@ -67,8 +67,8 @@ pub fn View.rolling<Msg>(mut v: View<Msg>, key: str, value: i64, s: Style, group
         let part = x - low
         let _ = v.begin("d$place", V_VIEW, Style {})
         // It gives the digit its room, and is what one sees when nothing rolls.
-        v.text("now", "${low.to_u64()}", Style { move_y: -part * tall * 0.6, opacity: 1.0 - part, ..letters })
-        if part > 0.0 { v.text("next", "${low.to_u64() + 1}", Style { position: .Absolute, top: 0.0, left: 0.0, move_y: (1.0 - part) * tall * 0.6, opacity: part, ..letters }) }
+        v.text("now", "${low.to_u64()}", Style { move_y: -part * tall * 0.3, opacity: 1.0 - part, ..letters })
+        if part > 0.0 { v.text("next", "${low.to_u64() + 1}", Style { position: .Absolute, top: 0.0, left: 0.0, move_y: (1.0 - part) * tall * 0.3, opacity: part, ..letters }) }
         v.close()
         if place > 0 && place % 3 == 0 && group.len() > 0 { v.text("g$place", group, letters) }
     }
