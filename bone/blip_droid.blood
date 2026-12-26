@@ -1,0 +1,55 @@
+/// Small sounds on Android: each is a short track of its own, played as a sound of the phone's buttons.
+namespace bone
+
+priv const BLIP_NEW_USE: Java = Java { at: 2030, on: c"android/media/AudioAttributes$$Builder", name: c"<init>", sig: c"()V" }
+priv const BLIP_USE_FOR: Java = Java { at: 2031, on: c"android/media/AudioAttributes$$Builder", name: c"setUsage", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
+priv const BLIP_USE_KIND: Java = Java { at: 2032, on: c"android/media/AudioAttributes$$Builder", name: c"setContentType", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
+priv const BLIP_USE_DONE: Java = Java { at: 2033, on: c"android/media/AudioAttributes$$Builder", name: c"build", sig: c"()Landroid/media/AudioAttributes;" }
+priv const NEW_FORM: Java = Java { at: 2034, on: c"android/media/AudioFormat$$Builder", name: c"<init>", sig: c"()V" }
+priv const FORM_KIND: Java = Java { at: 2035, on: c"android/media/AudioFormat$$Builder", name: c"setEncoding", sig: c"(I)Landroid/media/AudioFormat$$Builder;" }
+priv const FORM_RATE: Java = Java { at: 2036, on: c"android/media/AudioFormat$$Builder", name: c"setSampleRate", sig: c"(I)Landroid/media/AudioFormat$$Builder;" }
+priv const FORM_SIDES: Java = Java { at: 2037, on: c"android/media/AudioFormat$$Builder", name: c"setChannelMask", sig: c"(I)Landroid/media/AudioFormat$$Builder;" }
+priv const FORM_DONE: Java = Java { at: 2038, on: c"android/media/AudioFormat$$Builder", name: c"build", sig: c"()Landroid/media/AudioFormat;" }
+priv const NEW_TRACK: Java = Java { at: 2039, on: c"android/media/AudioTrack", name: c"<init>", sig: c"(Landroid/media/AudioAttributes;Landroid/media/AudioFormat;III)V" }
+priv const TRACK_WRITE: Java = Java { at: 2040, on: c"android/media/AudioTrack", name: c"write", sig: c"([FIII)I" }
+priv const TRACK_PLAY: Java = Java { at: 2041, on: c"android/media/AudioTrack", name: c"play", sig: c"()V" }
+priv const TRACK_STOP: Java = Java { at: 2042, on: c"android/media/AudioTrack", name: c"stop", sig: c"()V" }
+priv const TRACK_BACK: Java = Java { at: 2043, on: c"android/media/AudioTrack", name: c"reloadStaticData", sig: c"()I" }
+priv const TRACK_END: Java = Java { at: 2044, on: c"android/media/AudioTrack", name: c"release", sig: c"()V" }
+priv const RINGER: Java = Java { at: 2045, on: c"android/media/AudioManager", name: c"getRingerMode", sig: c"()I" }
+
+/// How many are kept to be played again.
+priv const MANY: u64 = 8
+
+pub fn DroidHost.blip_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> Did needs { Vm, std.Unsafe } {
+    let n = list_numbers(args)
+    if n.len() != 3 { return .No }
+    let d = h.d
+    // 2 is a phone that rings. Silent and vibrating ones stay quiet.
+    if d.int(d.system("audio"), RINGER, [0]) != 2 { return .Yes }
+    for one in h.blips {
+        if one.0 == args {
+            d.run(one.1, TRACK_STOP, [0])
+            let _ = d.int(one.1, TRACK_BACK, [0])
+            d.run(one.1, TRACK_PLAY, [0])
+            return .Yes
+        }
+    }
+    let all = blip_samples(n[0].to_u64(), n[1], n[2])
+    // 13: a sound of the phone's own buttons and pages. 4: neither music nor speech.
+    let use_as = d.obj(d.obj(d.obj(d.make(BLIP_NEW_USE, [0]), BLIP_USE_FOR, [ji(13)]), BLIP_USE_KIND, [ji(4)]), BLIP_USE_DONE, [0])
+    // Numbers with a point, one side.
+    let form = d.obj(d.obj(d.obj(d.obj(d.make(NEW_FORM, [0]), FORM_KIND, [ji(4)]), FORM_RATE, [ji(RATE.to_i32())]), FORM_SIDES, [ji(4)]), FORM_DONE, [0])
+    let track = d.make(NEW_TRACK, [use_as, form, ji(all.len().to_i32() * 4), 0, 0])
+    if track == 0 { return .No }
+    let _ = d.int(track, TRACK_WRITE, [d.floats(all), 0, ji(all.len().to_i32()), 0])
+    d.run(track, TRACK_PLAY, [0])
+    if h.blips.len() >= MANY {
+        let old = h.blips[0].1
+        d.run(old, TRACK_END, [0])
+        d.let_go(old)
+        h.blips.retain { b => b.1 != old }
+    }
+    h.blips.push((args.clone(), d.hold(track)))
+    .Yes
+}

@@ -1,0 +1,9 @@
+namespace app
+
+test "winning makes the number grow, and nothing old stays on the screen" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.tap("page/ends/win")
+    t.settle()
+    assert t.app.state.score == 13855
+    for seed in 1u64..4 { t.wander(60, seed) }
+}

@@ -1,0 +1,88 @@
+/// Small sounds for taps and news, calculated when they are first needed. They are silent when the phone is, and leave alone what plays:
+/// the app's own `Sound` and the music of others. How each phone plays them is in `blip_phone.blood` and `blip_droid.blood`.
+namespace bone
+
+@derive(Copy, Eq)
+pub enum Blip { Tap, Pop, Success, Error, Whoosh }
+
+/// Plays a small sound. `pitch` 2 is an octave higher, 0.5 one lower. `soft` goes from 0, clear, to 1, quiet and dull.
+pub fn Cmds.blip<Msg>(mut c: Cmds<Msg>, kind: Blip, pitch: f32 = 1.0, soft: f32 = 0.5) {
+    let n: u64 = match kind {
+        .Tap => 0
+        .Pop => 1
+        .Success => 2
+        .Error => 3
+        .Whoosh => 4
+    }
+    let p = std.num.max(0.25f32, std.num.min(4.0f32, pitch))
+    let s = std.num.max(0.0f32, std.num.min(1.0f32, soft))
+    c.call("blip", "play", "[$n,$p,$s]")
+}
+
+/// The samples of a small sound, from -1 to 1, `RATE` in a second.
+pub fn blip_samples(kind: u64, pitch: f64, soft: f64) -> Vec<f32> {
+    let long: f64 = match kind {
+        0 => 0.05
+        1 => 0.12
+        2 => 0.42
+        3 => 0.34
+        _ => 0.42
+    }
+    let count = (long * RATE).to_u64()
+    let out: Vec<f32> = []
+    let loud = 0.6 - 0.4 * soft
+    let bright = 1.0 - soft
+    let start = 0.001 + 0.006 * soft
+    let turn: f64 = 0.0
+    let dice: u64 = 77
+    let (low, slow): (f64, f64) = (0.0, 0.0)
+    for i in 0..count {
+        let t = i.to_f64() / RATE
+        // What one hears, and how it fades.
+        let y: f64 = 0.0
+        if kind == 4 {
+            // Air: noise through a filter that opens and closes.
+            dice = dice * 48_271 % 2_147_483_647
+            let noise = dice.to_f64() / 1_073_741_823.5 - 1.0
+            let hump = (t / long * std.f64.PI).sin()
+            let open = std.num.min(0.6, (0.02 + (0.10 + 0.12 * bright) * hump) * pitch)
+            low += (noise - low) * open
+            slow += (low - slow) * open * 0.25
+            y = (low - slow) * hump * hump * 1.8
+        } else {
+            let (hz, fall): (f64, f64) = match kind {
+                0 => (1150.0, 90.0)
+                1 => (330.0 + 520.0 * (1.0 - (-t * 38.0).exp()), 26.0)
+                2 => (if t < 0.10 { 659.26 } else { 987.77 }, 9.0)
+                _ => (if t < 0.13 { 311.13 } else { 233.08 }, 11.0)
+            }
+            // The second note begins as loud as the first.
+            let since = if kind == 2 && t >= 0.10 { t - 0.10 } else if kind == 3 && t >= 0.13 { t - 0.13 } else { t }
+            turn += hz * pitch / RATE * std.f64.TAU
+            let more = if kind == 3 { 0.5 } else { 0.25 }
+            y = (turn.sin() + more * bright * (turn * 2.0).sin() + more * 0.5 * bright * (turn * 3.0).sin()) * (-since * fall).exp()
+        }
+        // No click at the beginning and the end.
+        let edge = std.num.min(1.0, std.num.min(t / start, (long - t) / 0.008))
+        out.push(std.num.max(-1.0, std.num.min(1.0, y * edge * loud)).to_f32())
+    }
+    out
+}
+
+/// The same as a WAV file of 16 bits, four bytes in each word, the first one lowest.
+pub fn blip_file(kind: u64, pitch: f64, soft: f64) -> Vec<u32> {
+    let all = blip_samples(kind, pitch, soft)
+    if all.len() % 2 == 1 { all.push(0.0) }
+    let size = all.len().to_u32() * 2
+    let rate = RATE.to_u32()
+    // "RIFF", "WAVE", "fmt ", "data"
+    let out: Vec<u32> = [0x4646_4952, size + 36, 0x4556_4157, 0x2074_6D66, 16, 1 | 1 << 16, rate, rate * 2, 2 | 16 << 16, 0x6174_6164, size]
+    let i: u64 = 0
+    while i < all.len() {
+        let low = (all[i] * 32000.0).round().to_i32().to_u32() & 0xFFFF
+        let high = (all[i + 1] * 32000.0).round().to_i32().to_u32() & 0xFFFF
+        out.push(low | high << 16)
+        i += 2
+    }
+    out
+}

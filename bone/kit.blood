@@ -170,6 +170,22 @@ pub extern service Kit {
     @objc("commit") fn commit(class: Obj);
     @objc("setDisableActions:") fn set_still(class: Obj, on: bool);
 
+    // Letters with looks, and small sounds.
+    fn canvas() -> u64 = "UIGraphicsGetCurrentContext";
+    @objc("renderInContext:") fn render(layer: Obj, canvas: u64);
+    @objc("colorWithPatternImage:") fn pattern(class: Obj, picture: Obj) -> Obj;
+    @objc("setShadowBlurRadius:") fn set_light(o: Obj, r: f64);
+    @objc("setFirstLineHeadIndent:") fn set_indent(o: Obj, x: f64);
+    @objc("setHeadIndent:") fn set_head(o: Obj, x: f64);
+    @objc("setTailIndent:") fn set_tail(o: Obj, x: f64);
+    @objc("dataWithBytes:length:") fn data(class: Obj, @ptr words: [u32], n: u64) -> Obj;
+    fn temporary() -> Obj = "NSTemporaryDirectory";
+    @objc("stringByAppendingPathComponent:") fn path_with(o: Obj, name: Obj) -> Obj;
+    @objc("writeToFile:atomically:") fn keep_data(o: Obj, path: Obj, whole: bool) -> bool;
+    fn new_sound(url: Obj, mut sound: u32) -> i32 = "AudioServicesCreateSystemSoundID";
+    fn play_file(sound: u32) = "AudioServicesPlaySystemSound";
+    fn end_sound(sound: u32) -> i32 = "AudioServicesDisposeSystemSoundID";
+
     // Texts.
     @objc("setText:") fn set_text(o: Obj, s: Obj);
     @objc("setTextColor:") fn set_color(o: Obj, c: Obj);

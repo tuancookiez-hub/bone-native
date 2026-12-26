@@ -1,0 +1,75 @@
+namespace bone
+
+pub struct Score { points: i64 = 7, title: str = "You win" }
+@derive(Copy, Eq)
+pub enum ScoreMsg { Win }
+
+priv fn on_score(mut s: Score, move _: ScoreMsg, mut c: Cmds<ScoreMsg>) {
+    s.points += 1235
+    c.blip(.Success, 1.2, 0.6)
+}
+
+priv fn draw_score(s: Score, mut v: View<ScoreMsg>) {
+    let gold = Style { color: WHITE, color_to: BLACK, outline: 2.0, outline_color: BLACK, glow: 10.0, glow_color: WHITE, ..TITLE }
+    v.col("page", Style { flex: 1.0 }) { mut v =>
+        v.arriving("title", s.title, gold)
+        v.rolling("score", s.points, gold, ",")
+        v.button("more", "Again", .Win, gold)
+    }
+}
+
+test "a number rolls and comes to rest, a title arrives" {
+    let t = Test.open<Score, ScoreMsg>(Score {}, draw_score, on_score)
+    t.settle()
+    assert t.app.view.tree.has_text("You win")
+    assert t.app.view.tree.has_text("7")
+    t.tap("page/more")
+    t.settle()
+    let all = t.app.view.tree.all_texts()
+    assert all.contains("1|,|2|4|2")
+    assert !t.app.view.moving
+}
+
+test "with less motion all is there at once" {
+    let t = Test.open_in<Score, ScoreMsg>(Score {}, Env { reduce_motion: true }, draw_score, on_score)
+    assert !t.app.view.moving
+    assert t.app.view.tree.all_texts().starts_with("You win|7")
+}
+
+test "a title falls into what may arrive by itself" {
+    assert text_pieces("Hi you") == [["H", "i "], ["y", "o", "u"]]
+    assert text_pieces("e\u{301}a") == [["e\u{301}", "a"]]
+    assert text_pieces("\u{645}\u{631}\u{62D} \u{628}\u{627}").len() == 2
+    assert text_pieces("\u{645}\u{631}\u{62D} \u{628}\u{627}")[0].len() == 1
+    assert text_pieces("").len() == 0
+}
+
+test "small sounds are short, never too loud, and begin and end in silence" {
+    for kind in 0u64..5 {
+        for pitch in [0.25f64, 1.0, 4.0] {
+            for soft in [0.0f64, 1.0] {
+                let all = blip_samples(kind, pitch, soft)
+                let most: f32 = 0.0
+                for x in all { most = std.num.max(most, x.abs()) }
+                assert most > 0.03 && most <= 1.0
+                assert all[0].abs() < 0.01 && all[all.len() - 1].abs() < 0.02
+                assert all.len() < 24000
+            }
+        }
+    }
+    let file = blip_file(0, 1.0, 0.5)
+    assert file.len() == 11 + 2400 / 2
+}
+
+priv fn Tree.all_texts(t: Tree) -> str {
+    let out: Vec<str> = []
+    for i in 0..t.nodes.len() { if t.nodes[i].view == V_RAW_TEXT { out.push(t.attr_str(i.to_u32(), K_TEXT)) } }
+    let all = ""
+    for i in 0..out.len() {
+        if i > 0 { all.push("|") }
+        all.push(out[i])
+    }
+    all
+}
+
+priv fn Tree.has_text(t: Tree, what: str) -> bool { "|${t.all_texts()}|".contains("|$what|") }

@@ -1,0 +1,159 @@
+/// Better looking text: gradients, outlines and glow in a style, good sizes for the four usual kinds of text, numbers that roll and
+/// titles that arrive letter by letter. The phones draw it all with their own letters: `looks_phone.blood` and `looks_droid.blood`.
+namespace bone
+
+/// The usual kinds of text. Change what you like: `Style { color: RED, ..bone.TITLE }`.
+pub const TITLE: Style = Style { font_size: 34.0, weight: .Bold, line_height: 41.0, letter_spacing: -0.4 }
+pub const HEADING: Style = Style { font_size: 22.0, weight: .Semibold, line_height: 28.0, letter_spacing: -0.2 }
+pub const BODY: Style = Style { font_size: 17.0, line_height: 24.0 }
+pub const CAPTION: Style = Style { font_size: 13.0, line_height: 18.0, letter_spacing: 0.1 }
+
+/// Whether the letters themselves are drawn in another way than in one plain color.
+pub fn Style.has_look(s: Style) -> bool { s.color_to.argb != 0 || s.is_deep() }
+
+/// Whether something of it lies behind the letters.
+pub fn Style.is_deep(s: Style) -> bool { s.outline > 0.0 && s.outline_color.argb != 0 || s.glow > 0.0 && s.glow_color.argb != 0 }
+
+/// How far it reaches beyond the letters.
+pub fn Style.reach(s: Style) -> f32 {
+    let line = if s.outline > 0.0 { s.outline } else { 0.0 }
+    let light = if s.glow > 0.0 { s.glow * 1.5 } else { 0.0 }
+    (line + light + 2.0).ceil()
+}
+
+/// Whether the text at node `i` or a piece of it has such a look, whether something lies behind the letters, and how far it reaches.
+pub fn Tree.looks(t: Tree, i: u64) -> (bool, bool, f32) {
+    let s = t.nodes[i].style
+    let (any, deep, far) = (s.has_look(), s.is_deep(), s.reach())
+    for n in i + 1..t.nodes[i].end.to_u64() {
+        if t.nodes[n].view != V_SPAN { continue }
+        let one = t.nodes[n].style
+        any = any || one.has_look()
+        deep = deep || one.is_deep()
+        far = std.num.max(far, one.reach())
+    }
+    (any, deep, far)
+}
+
+// ---------------------------------------------------------------- a number that rolls
+
+priv const ROLL: Motion = Motion { stiffness: 140.0, damping: 22.0 }
+
+/// A whole number whose digits roll to their new places when it changes. `group` goes between thousands, such as "," or " ".
+/// Each digit is a text of its own, so a gradient begins anew on each. A screen reader hears the number at once.
+pub fn View.rolling<Msg>(mut v: View<Msg>, key: str, value: i64, s: Style, group: str = "") {
+    let letters = Style { tabular: true, ..s.type_part() }
+    let tall = if s.line_height != UNSET { s.line_height } else if s.font_size != UNSET { s.font_size * 1.2 } else { 17.0 }
+    let (dir, align): (Dir, Align) = (.Row, .Start)
+    let _ = v.begin(key, V_VIEW, Style { dir, ..s.box_part(align, s.justify) })
+    defer v.close()
+    if v.skips() { return }
+    v.label("$value")
+    if value < 0 { v.text("less", "-", letters) }
+    let digits: Vec<u64> = []
+    let rest = value.abs().to_u64()
+    loop {
+        digits.push(rest % 10)
+        rest /= 10
+        if rest == 0 { break }
+    }
+    // The key of a digit is its place from the right, so it stays the same digit when the number gets longer.
+    for n in 0..digits.len() {
+        let place = digits.len() - 1 - n
+        let x = std.num.max(0.0f32, std.num.min(9.0f32, v.spring("at$place", digits[place].to_f32(), ROLL)))
+        let low = x.floor()
+        let part = x - low
+        let _ = v.begin("d$place", V_VIEW, Style {})
+        // It gives the digit its room, and is what one sees when nothing rolls.
+        v.text("now", "${low.to_u64()}", Style { move_y: -part * tall * 0.6, opacity: 1.0 - part, ..letters })
+        if part > 0.0 { v.text("next", "${low.to_u64() + 1}", Style { position: .Absolute, top: 0.0, left: 0.0, move_y: (1.0 - part) * tall * 0.6, opacity: part, ..letters }) }
+        v.close()
+        if place > 0 && place % 3 == 0 && group.len() > 0 { v.text("g$place", group, letters) }
+    }
+}
+
+// ---------------------------------------------------------------- a title that arrives
+
+/// A short text whose letters arrive one after the other. At the end it is one plain text again, with the pairs of letters as its font
+/// wants them. Scripts whose letters are joined arrive word by word. A screen reader hears it at once, and with "reduce motion" it is just there.
+pub fn View.arriving<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
+    let letters = s.type_part()
+    let size = if s.font_size == UNSET { 14.0 } else { s.font_size }
+    let justify: Justify = match s.text_align {
+        .Center => .Center
+        .Right => .End
+        _ => .Start
+    }
+    let _ = v.begin(key, V_VIEW, s.box_part(s.align, s.justify))
+    defer v.close()
+    if v.skips() { return }
+    v.label(text)
+    let words = text_pieces(text)
+    let before: f32 = 1.0
+    let there = true
+    let at: Vec<f32> = []
+    for word in words {
+        for _ in 0..word.len() {
+            // Each begins when the one before is on its way. The text is part of the key, so another title arrives too.
+            let x = v.spring_from("${at.len()}~$text", 0.0, if before > 0.25 { 1.0 } else { 0.0 }, BOUNCY)
+            before = x
+            at.push(x)
+            if x != 1.0 { there = false }
+        }
+    }
+    // The real text is always here, so nothing around it moves.
+    v.text("all", text, Style { opacity: if there { 1.0 } else { 0.0 }, ..letters })
+    if there { return }
+    let dir: Dir = .Row
+    let _ = v.begin("letters", V_VIEW, Style { position: .Absolute, top: 0.0, left: 0.0, right: 0.0, dir, wrap: true, justify })
+    let n: u64 = 0
+    for w in 0..words.len() {
+        let _ = v.begin("w$w", V_VIEW, Style { dir })
+        for k in 0..words[w].len() {
+            let x = at[n]
+            n += 1
+            let seen = std.num.max(0.0f32, std.num.min(1.0f32, x * 1.4))
+            v.text("$k", words[w][k], Style { opacity: seen, move_y: (1.0 - x) * size * 0.5, scale: 0.7 + 0.3 * x, ..letters })
+        }
+        v.close()
+    }
+    v.close()
+}
+
+/// The words of a text with the space behind each, and in them what may arrive by itself.
+pub fn text_pieces(text: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let word: Vec<str> = []
+    let joined = false
+    for c: u32 in text.chars() { if is_joined(c) { joined = true } }
+    let last: u32 = 0
+    for c: u32 in text.chars() {
+        if last == 0x20 && c != 0x20 {
+            out.push(std.mem.take(mut word))
+        }
+        // An accent, a skin color or the next part of a joined picture belongs to the sign before it.
+        let part = c >= 0x300 && c < 0x370 || c == 0x200D || last == 0x200D || c >= 0xFE00 && c < 0xFE10 || c >= 0x1F3FB && c <= 0x1F3FF || is_flag(c) && is_flag(last)
+        let sign = one_sign(c)
+        if (part || joined || c == 0x20) && !word.is_empty() {
+            let end = word.len() - 1
+            word[end].push(sign)
+        } else {
+            word.push(sign)
+        }
+        // A flag is two signs, and the third begins the next one.
+        last = if is_flag(c) && is_flag(last) { 0 } else { c }
+    }
+    if !word.is_empty() { out.push(move word) }
+    out
+}
+
+priv fn is_flag(c: u32) -> bool { c >= 0x1F1E6 && c <= 0x1F1FF }
+
+/// Letters that change their shape beside each other, from Hebrew over Arabic and the scripts of India to Khmer.
+priv fn is_joined(c: u32) -> bool { c >= 0x590 && c < 0x10A0 || c >= 0x1100 && c < 0x1200 || c >= 0x1780 && c < 0x1AB0 || c >= 0xFB1D && c < 0xFE00 || c >= 0xFE70 && c < 0xFF00 }
+
+priv fn one_sign(c: u32) -> str {
+    let b = std.bytes.Bytes.with_capacity(4)
+    push_sign(mut b, c)
+    b.into_str_lossy()
+}
