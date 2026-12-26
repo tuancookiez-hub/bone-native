@@ -49,7 +49,9 @@ for round in $(seq "$rounds"); do
         adb uninstall $id > /dev/null 2>&1 || true
         adb logcat -c || true
         adb install "$out/$name.apk" > "$out/start.txt" 2>&1 || lost "$name"
-        adb shell am start -W -n $id/bone.Main >> "$out/start.txt" 2>&1 || lost "$name"
+        # Its first page has another name in older versions.
+        page=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $id | tr -d '' | tail -1)
+        adb shell am start -W -n "'$page'" >> "$out/start.txt" 2>&1 || lost "$name"
         pid=; for _ in 1 2 3 4 5; do pid=$(adb shell pidof $id | tr -d '\r' || true); [ -n "$pid" ] && break; sleep 1; done
         [ -n "$pid" ] || lost "$name"
       fi
