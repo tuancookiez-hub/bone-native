@@ -38,6 +38,11 @@ extern service Calls {
     @c_symbol("bone_words") fn on_words() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_news") fn on_news() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_rest") fn on_rest() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_hold") fn on_hold() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
+    @c_symbol("bone_answered") fn on_answered() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_allowed") fn on_allowed() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_tapped") fn on_tapped() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_arrives") fn on_arrives() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
 }
 
@@ -66,12 +71,13 @@ pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
         let root = bone.new_root()
         let shared = bone.Kit.memory(1, bone.SHARED_BYTES)
         bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
-        let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw(), Calls.on_expire().raw())
+        let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw(), Calls.on_expire().raw(), Calls.on_answered().raw())
         bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
         // First, because the app begins while its window opens, and its add-on may have news at once.
         bone.listen_keys(root)
         bone.listen_life(root)
         bone.listen_wake(root)
+        bone.listen_notes(root)
         bone.open_window(scene, root)
     }
 }
@@ -160,6 +166,35 @@ pub fn hear_press(this: u64, cmd: u64) -> u64 {
         1
     }
 }
+
+/// The long press that a screen reader offers by name.
+@c_fn("bone_hold")
+pub fn hear_hold(this: u64, cmd: u64, action: u64) -> u64 {
+    provide { bone.Kit, std.Unsafe } {
+        let page = bone.page_above(this)
+        if page == 0 { return 0 }
+        tell(page, bone.AT_HOLD, this, 0)
+        1
+    }
+}
+
+/// Whether the app may show notifications, on any thread and then on the main one.
+@c_fn("bone_answered")
+pub fn hear_answered(block: u64, yes: u64, error: u64) { provide { bone.Kit, std.Unsafe } { bone.heard_answer(block, yes & 255 != 0) } }
+
+@c_fn("bone_allowed")
+pub fn hear_allowed(this: u64, cmd: u64, a: u64) {
+    provide { bone.Kit, std.Unsafe } { if !reach(this, bone.AT_ALLOWED, a, 0) { bone.again_later(this, c"boneAllowed:", a) } }
+}
+
+/// A notification was tapped, or one arrives while the app is in front.
+@c_fn("bone_tapped")
+pub fn hear_tapped(this: u64, cmd: u64, center: u64, response: u64, done: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, bone.Blocks } { bone.note_tapped(this, response, done) } }
+}
+
+@c_fn("bone_arrives")
+pub fn hear_arrives(this: u64, cmd: u64, center: u64, note: u64, done: u64) { provide { std.Unsafe } { provide { bone.Blocks } { bone.note_arrives(done) } } }
 
 /// The screen reader's gesture for going back.
 @c_fn("bone_escape")
@@ -263,7 +298,12 @@ pub fn run(argc: i32, argv: u64) -> i32 {
             bone.Method { name: c"boneNews:", call: Calls.on_news().raw(), types: c"v@:@" }
             bone.Method { name: c"boneRest:", call: Calls.on_rest().raw(), types: c"v@:@" }
             bone.Method { name: c"boneNight:", call: Calls.on_night().raw(), types: c"v@:@" }
+            bone.Method { name: c"boneAllowed:", call: Calls.on_allowed().raw(), types: c"v@:@" }
+            bone.Method { name: c"userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:", call: Calls.on_tapped().raw(), types: c"v@:@@@?" }
+            bone.Method { name: c"userNotificationCenter:willPresentNotification:withCompletionHandler:", call: Calls.on_arrives().raw(), types: c"v@:@@@?" }
             bone.Method { name: c"accessibilityPerformEscape", call: Calls.on_escape().raw(), types: c"B@:" }
-        ], bone.Method { name: c"accessibilityActivate", call: Calls.on_press().raw(), types: c"B@:" })
+        ], [
+            bone.Method { name: c"accessibilityActivate", call: Calls.on_press().raw(), types: c"B@:" }, bone.Method { name: c"boneHold:", call: Calls.on_hold().raw(), types: c"B@:@" }
+        ])
     }
 }

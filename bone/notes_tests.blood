@@ -1,0 +1,46 @@
+/// Notifications, as the app asks for them.
+namespace bone
+
+@derive(Eq)
+enum NoteMsg { Soon, Daily, Back, News(str) }
+
+struct Told { last: str = "" }
+
+priv fn draw_told(s: Told, mut v: View<NoteMsg>) {
+    v.button("soon", "Soon", .Soon, Style {})
+    v.button("daily", "Daily", .Daily, Style {})
+    v.button("back", "Back", .Back, Style {})
+    v.on_news { move t => .News(move t) }
+}
+
+priv fn on_told(mut s: Told, move msg: NoteMsg, mut cmds: Cmds<NoteMsg>) {
+    match move msg {
+        .Soon => cmds.notify("tea", "Tea, \"hot\"", "It is ready [3, 4].", 90.5)
+        .Daily => cmds.notify_daily("pill", "Pill", "Now", 21, 5)
+        .Back => cmds.notify_cancel("tea")
+        .News(t) => { s.last = move t }
+    }
+}
+
+test "a notification keeps its texts and its time" {
+    let t = Test.open<Told, NoteMsg>(Told {}, draw_told, on_told)
+    t.tap("soon")
+    let .Some(n) = read_note(t.called("notify", "set")) else { assert false }
+    assert n.id == "tea" && n.title == "Tea, \"hot\"" && n.text == "It is ready [3, 4]."
+    assert n.seconds == 90.5 && n.minute == -1
+    t.tap("back")
+    assert list_words(t.called("notify", "off")) == ["tea"]
+    t.news("opened tea")
+    assert t.app.state.last == "opened tea"
+}
+
+test "a daily one has a minute of the day" {
+    let t = Test.open<Told, NoteMsg>(Told {}, draw_told, on_told)
+    t.tap("daily")
+    let .Some(n) = read_note(t.called("notify", "set")) else { assert false }
+    assert n.id == "pill" && n.minute == 21 * 60 + 5
+}
+
+test "what makes no sense is no notification" {
+    for bad in ["", "[]", "[1,-1]", "[1,-1,\"\",\"a\",\"b\"]", "[-1,-1,\"a\",\"b\",\"c\"]", "[0,1440,\"a\",\"b\",\"c\"]"] { assert read_note(bad) is .None }
+}

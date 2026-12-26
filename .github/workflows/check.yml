@@ -1,0 +1,53 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash tools/get-blood.sh
+      - name: The framework and every example, without a phone
+        run: |
+          for app in examples/*/; do
+            echo "::group::$app"
+            python3 tools/names.py "$app"
+            blood pkg lock
+            blood check --all-errors
+            blood test
+            echo "::endgroup::"
+          done
+      - name: The lists of outside names are up to date
+        run: |
+          python3 tools/names.py
+          git diff --exit-code -- bone/package.blood
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash tools/get-blood.sh
+      - run: |
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          for app in hello alarm tour; do bash tools/android.sh examples/$app; done
+
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash tools/get-blood.sh
+      - run: |
+          for app in hello tour; do bash tools/iphone.sh sim examples/$app; done
+          bash tools/iphone.sh phone examples/tour

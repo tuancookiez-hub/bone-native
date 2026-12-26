@@ -19,6 +19,11 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
     } else if what == AT_PRESS {
         h.hand = slot_of(Obj { raw: a })
         press_news(mut w, h.hand)
+    } else if what == AT_HOLD {
+        h.hand = slot_of(Obj { raw: a })
+        hold_news(mut w, h.hand)
+    } else if what == AT_ALLOWED {
+        h.notes_allowed(mut w, Kit.number_of(Obj { raw: a }) != 0)
     } else if what == AT_EDGE {
         // Only when the finger went far enough, or fast enough.
         let g = Obj { raw: a }
@@ -71,14 +76,9 @@ pub fn Host.job_ended<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
     if h.jobs == 0 && !h.night.cut { h.end_stay() }
 }
 
-/// A block, as in `answer_block`. iOS calls it when it will not wait any longer. One is enough for the whole life of the app.
+/// iOS calls this when it will not wait any longer. One is enough for the whole life of the app.
 priv fn Host.expire_block<S, Msg>(mut h: Host<S, Msg>) -> u64 needs { Kit, std.Unsafe } {
-    if h.expire_at == 0 {
-        let b = Kit.memory(7, 8)
-        let word = [Kit.symbol(-2, c"_NSConcreteGlobalBlock"), 1u64 << 28, h.expire, b + 40, h.root, 0, 40]
-        for i in 0u64..7u64 { std.ffi.MutPtr.from_raw<u64>(b + i * 8).write(word[i]) }
-        h.expire_at = b
-    }
+    if h.expire_at == 0 { h.expire_at = plain_block(h.root, h.expire) }
     h.expire_at
 }
 
@@ -116,7 +116,7 @@ pub fn Host.turn_wheels<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
 }
 
 /// What a screen reader says about a view, and whether it stops there.
-pub fn Host.voice<S, Msg>(h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs { Kit, std.Unsafe } {
+pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs { Kit, std.Unsafe } {
     let t = h.app.view.tree
     let node = i.to_u32()
     let name = t.attr_str(node, K_ACCESSIBILITY_LABEL)
@@ -137,7 +137,22 @@ pub fn Host.voice<S, Msg>(h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs { Ki
     let stops = press || (role != 0 || t.attr_true(node, K_ACCESSIBLE)) && !t.holds_touch(i)
     Kit.set_readable(o, stops)
     if !stops { return }
+    if t.attr_true(node, K_SELECTED) { traits |= 8 }
     Kit.set_traits(o, traits)
+    // As the phone's own switch says it.
+    if t.attr(node, K_CHECKED) != NONE { Kit.set_said(o, words(if t.attr_true(node, K_CHECKED) { "1" } else { "0" }).raw) }
+    let slot = t.nodes[i].slot.to_u64()
+    let hold = view == V_VIEW && t.nodes[i].long_press != NONE
+    if hold || h.pieces[slot].holds {
+        h.pieces[slot].holds = hold
+        let list: Vec<Obj> = []
+        if hold {
+            let label = t.attr_str(node, K_HOLD_LABEL)
+            list.push(Kit.act(Kit.alloc(Kit.class(c"UIAccessibilityCustomAction")), words(if label.len() > 0 { label } else { "Long press" }), o, Kit.sel(c"boneHold:")))
+        }
+        Kit.set_acts(o, Kit.array(Kit.class(c"NSArray"), list, list.len()))
+        for one in list { Kit.release(one) }
+    }
     if name.len() == 0 { Kit.set_label(o, words(t.words_in(i))) }
 }
 

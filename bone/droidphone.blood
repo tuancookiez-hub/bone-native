@@ -22,6 +22,19 @@ pub const MOVE_ALPHA: Java = Java { at: 517, on: c"android/view/ViewPropertyAnim
 pub const MOVE_TIME: Java = Java { at: 518, on: c"android/view/ViewPropertyAnimator", name: c"setDuration", sig: c"(J)Landroid/view/ViewPropertyAnimator;" }
 pub const MOVE_STOP: Java = Java { at: 519, on: c"android/view/ViewPropertyAnimator", name: c"cancel", sig: c"()V" }
 
+pub const ON_HOLD: Java = Java { at: 740, on: c"android/view/View", name: c"setOnLongClickListener", sig: c"(Landroid/view/View$$OnLongClickListener;)V" }
+pub const CAN_HOLD: Java = Java { at: 741, on: c"android/view/View", name: c"setLongClickable", sig: c"(Z)V" }
+pub const SET_NOTE: Java = Java { at: 742, on: c"android/view/View", name: c"setTag", sig: c"(Ljava/lang/Object;)V" }
+pub const GET_NOTE: Java = Java { at: 743, on: c"android/view/View", name: c"getTag", sig: c"()Ljava/lang/Object;" }
+pub const SET_SELECTED: Java = Java { at: 744, on: c"android/view/View", name: c"setSelected", sig: c"(Z)V" }
+pub const INFO_CAN_CHECK: Java = Java { at: 745, on: c"android/view/accessibility/AccessibilityNodeInfo", name: c"setCheckable", sig: c"(Z)V" }
+pub const INFO_CHECKED: Java = Java { at: 746, on: c"android/view/accessibility/AccessibilityNodeInfo", name: c"setChecked", sig: c"(Z)V" }
+pub const NEW_ACT: Java = Java { at: 747, on: c"android/view/accessibility/AccessibilityNodeInfo$$AccessibilityAction", name: c"<init>", sig: c"(ILjava/lang/CharSequence;)V" }
+pub const INFO_ACT: Java = Java { at: 748, on: c"android/view/accessibility/AccessibilityNodeInfo", name: c"addAction", sig: c"(Landroid/view/accessibility/AccessibilityNodeInfo$$AccessibilityAction;)V" }
+pub const ANNOUNCE: Java = Java { at: 749, on: c"android/view/View", name: c"announceForAccessibility", sig: c"(Ljava/lang/CharSequence;)V" }
+pub const SET_BOTTOM: Java = Java { at: 750, on: c"android/view/View", name: c"setBottom", sig: c"(I)V" }
+pub const TELL_READER: Java = Java { at: 751, on: c"android/view/View", name: c"sendAccessibilityEvent", sig: c"(I)V" }
+
 /// The phone's offset from UTC. `now` is the time in milliseconds, because summer time moves it.
 pub fn Droid.zone_word(d: Droid, now: u64) -> u32 needs { Vm, std.Unsafe } { offset_word((d.int(d.still(ZONE, [0]), ZONE_OFFSET, [now]) / 1000).to_i64()) }
 
@@ -168,10 +181,26 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
     if name.len() > 0 { d.run(o, SET_LABEL, [d.words(name)]) } else if stops { d.run(o, SET_LABEL, [d.words(t.words_in(i))]) }
     if own { return }
     d.run(o, SET_STOP, [jb(stops)])
-    if role == h.parts[slot].role { return }
-    h.parts[slot].role = role
+    if t.attr(node, K_SELECTED) != NONE { d.run(o, SET_SELECTED, [jb(t.attr_true(node, K_SELECTED))]) }
+    let hold = t.nodes[i].long_press != NONE
+    let label = if hold { t.attr_str(node, K_HOLD_LABEL) } else { "" }
+    if hold || h.parts[slot].holds {
+        if hold != h.parts[slot].holds {
+            d.run(o, ON_HOLD, [if hold { d.listener(c"android/view/View$$OnLongClickListener", AT_HOLD, slot) } else { 0 }])
+            d.run(o, CAN_HOLD, [jb(hold)])
+        }
+        h.parts[slot].holds = hold
+        d.run(o, SET_NOTE, [if label.len() > 0 { d.words(label) } else { 0 }])
+    }
+    let state: u32 = if t.attr(node, K_CHECKED) == NONE { 0 } else if t.attr_true(node, K_CHECKED) { 2 } else { 1 }
+    let kind = role | state << 16 | (if label.len() > 0 { 1u32 << 20 } else { 0u32 })
+    let was = h.parts[slot].role
+    if kind == was { return }
+    h.parts[slot].role = kind
     d.run(o, SET_HEADING, [jb(role == S_HEADER)])
-    d.run(o, SET_DELEGATE, [d.role_helper(role)])
+    d.run(o, SET_DELEGATE, [d.role_helper(kind)])
+    // It was off and is on now: a screen reader looks again.
+    if state != 0 && was >> 16 & 15 != 0 { d.run(o, TELL_READER, [ji(2048)]) }
 }
 
 priv fn role_place(role: u32) -> u64 {
@@ -185,11 +214,12 @@ priv fn role_place(role: u32) -> u64 {
     }
 }
 
-/// The object that tells a screen reader what a view is. There is one for each role.
-priv fn Droid.role_helper(d: Droid, role: u32) -> u64 needs { Vm, std.Unsafe } {
-    let place = role_place(role)
-    if place == 5 || d.get(D_ROLE_CLASS) == 0 { return 0 }
-    if d.get(D_ROLES + place) == 0 { d.set(D_ROLES + place, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, role.to_u64()))) }
+/// The object that tells a screen reader what a view is. There is one for each role, and for each of on and off. `kind` is the role,
+/// then whether it is on, then whether its long press has a name.
+priv fn Droid.role_helper(d: Droid, kind: u32) -> u64 needs { Vm, std.Unsafe } {
+    let place = role_place(kind & 0xFFFF) * 3 + (kind >> 16 & 15).to_u64()
+    if place == 15 && kind >> 20 == 0 || d.get(D_ROLE_CLASS) == 0 { return 0 }
+    if d.get(D_ROLES + place) == 0 { d.set(D_ROLES + place, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, (kind & 0xF_FFFF).to_u64()))) }
     d.get(D_ROLES + place)
 }
 
@@ -198,7 +228,8 @@ pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsaf
     let e = ear_of(env, this)
     let d = Droid { env, at: e.at }
     d.run_above(this, DESCRIBE, [view, info])
-    let role = e.what.to_u32()
+    let role = e.what.to_u32() & 0xFFFF
+    let state = e.what.to_u32() >> 16
     let class = match role_place(role) {
         0 => "android.widget.Button"
         2 => "android.widget.ImageView"
@@ -207,6 +238,13 @@ pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsaf
         _ => ""
     }
     if class.len() > 0 { d.run(info, INFO_CLASS, [d.words(class)]) }
+    if state != 0 {
+        d.run(info, INFO_CAN_CHECK, [1])
+        d.run(info, INFO_CHECKED, [jb(state == 2)])
+    }
+    // The name of the long press.
+    let note = d.obj(view, GET_NOTE, [0])
+    if note != 0 { d.run(info, INFO_ACT, [d.make(NEW_ACT, [ji(32), note])]) }
     // Android has no class for a link in a page. This is how its own library names one.
     if role == S_LINK { d.run(d.obj(info, INFO_EXTRAS, [0]), PUT_WORDS, [d.words("AccessibilityNodeInfo.roleDescription"), d.words("link")]) }
 }

@@ -20,6 +20,8 @@ priv struct Part {
     /// The picture it waits for, and what it was last told.
     serial: u64 = 0
     told: u64 = 0
+    /// Whether a screen reader can press it long.
+    holds: bool = false
 }
 
 pub struct DroidHost<S, Msg> {
@@ -38,6 +40,7 @@ pub struct DroidHost<S, Msg> {
     night: DroidNight = DroidNight {}
     broken: u64 = 0
     wake: DroidWake = DroidWake {}
+    notes: DroidNotes = DroidNotes {}
     serial: u64 = 0
     pull: Tug = Tug {}
     /// All views are new, though the app is not.
@@ -167,6 +170,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         env.write(mut w)
         h.started = true
         h.alarm_open(mut w)
+        h.notes_look(mut w)
         if h.fresh {
             h.top_of_pages(mut w)
             h.send(move w, draw, on)
@@ -183,6 +187,8 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         d.set(D_PULL, if h.tug(mut w, slot, d.item(args, 1)) { 1 } else { 0 })
     } else if what == AT_PRESS {
         press_news(mut w, slot)
+    } else if what == AT_HOLD {
+        hold_news(mut w, slot)
     } else if what == AT_KEY {
         if !d.is_back(args) || !d.key_up(args) { return }
         w.word(EV_BACK)
@@ -190,6 +196,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.night_wake()
         w.word(EV_REDRAW)
         h.alarm_answer(mut w)
+        h.notes_look(mut w)
     } else if what == AT_ALARM {
         h.alarm_look(mut w)
     } else if what == AT_SLIDE {
@@ -501,6 +508,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         }
     }
     h.layout.run(h.app.view.tree, h.env.width, h.env.height)
+    if h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = h.parts[slot].obj
@@ -523,7 +531,11 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
             d.run(o, MEASURE, [0x4000_0000 | std.num.max(wide, 0).to_u64(), 0x4000_0000 | std.num.max(high, 0).to_u64()])
         }
         // The page inside a scroll view keeps its full height, with the space below the last row.
-        if i > 0 && h.app.view.tree.nodes[i - 1].view == V_SCROLL { d.run(o, SET_MIN_H, [ji(px(f.h, k))]) }
+        if i > 0 && h.app.view.tree.nodes[i - 1].view == V_SCROLL {
+            d.run(o, SET_MIN_H, [ji(px(f.h, k))])
+            // Also at once: Android scrolls no further than the page is high.
+            d.run(o, SET_BOTTOM, [ji(px(f.y + f.h, k))])
+        }
     }
     h.speak_top()
 }
@@ -828,6 +840,12 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
         ok = h.night_call(method, args)
     } else if module == "alarm" {
         ok = h.alarm_call(method, args)
+    } else if module == "notify" {
+        ok = h.note_call(method, args)
+    } else if module == "reader" {
+        let texts = list_words(args)
+        ok = texts.len() == 1
+        if ok { d.run(d.get(D_ROOT), ANNOUNCE, [d.words(texts[0])]) }
     } else if module == "screen" {
         ok = h.screen_call(method, args)
     } else if module == "statusbar" {

@@ -25,8 +25,8 @@ priv const ALARM_PLAN: Java = Java { at: 701, on: c"bone/Alarm", name: c"plan", 
 priv const ALARM_STOP: Java = Java { at: 702, on: c"bone/Alarm", name: c"stop", sig: c"(Landroid/content/Context;)V" }
 priv const ALARM_TAKE: Java = Java { at: 703, on: c"bone/Alarm", name: c"take", sig: c"(Landroid/content/Context;)I" }
 priv const ALLOWED: Java = Java { at: 704, on: c"android/content/Context", name: c"checkSelfPermission", sig: c"(Ljava/lang/String;)I" }
-priv const ASK_PERSON: Java = Java { at: 705, on: c"android/app/Activity", name: c"requestPermissions", sig: c"([Ljava/lang/String;I)V" }
-priv const NOTICES_ON: Java = Java { at: 706, on: c"android/app/NotificationManager", name: c"areNotificationsEnabled", sig: c"()Z" }
+pub const ASK_PERSON: Java = Java { at: 705, on: c"android/app/Activity", name: c"requestPermissions", sig: c"([Ljava/lang/String;I)V" }
+pub const NOTICES_ON: Java = Java { at: 706, on: c"android/app/NotificationManager", name: c"areNotificationsEnabled", sig: c"()Z" }
 priv const CHANNEL: Java = Java { at: 707, on: c"android/app/NotificationManager", name: c"getNotificationChannel", sig: c"(Ljava/lang/String;)Landroid/app/NotificationChannel;" }
 priv const CHANNEL_LEVEL: Java = Java { at: 708, on: c"android/app/NotificationChannel", name: c"getImportance", sig: c"()I" }
 priv const EXACT_ON: Java = Java { at: 709, on: c"android/app/AlarmManager", name: c"canScheduleExactAlarms", sig: c"()Z" }
@@ -39,18 +39,18 @@ priv const FLAGS_OFF: Java = Java { at: 715, on: c"android/view/Window", name: c
 priv const LOOKS: Java = Java { at: 716, on: c"android/view/Window", name: c"getAttributes", sig: c"()Landroid/view/WindowManager$$LayoutParams;" }
 priv const SET_LOOKS: Java = Java { at: 717, on: c"android/view/Window", name: c"setAttributes", sig: c"(Landroid/view/WindowManager$$LayoutParams;)V" }
 
-priv const MAY_NOTIFY: str = "android.permission.POST_NOTIFICATIONS"
-/// Only apps with an alarm have this one, and nobody is asked for it.
+pub const MAY_NOTIFY: str = "android.permission.POST_NOTIFICATIONS"
+/// Only apps with an alarm or notifications have this one, and nobody is asked for it.
 priv const MAY_START: str = "android.permission.RECEIVE_BOOT_COMPLETED"
 
-priv fn Droid.may(d: Droid, what: str) -> bool needs { Vm, std.Unsafe } { d.int(d.get(D_ACTIVITY), ALLOWED, [d.words(what)]) == 0 }
+pub fn Droid.may(d: Droid, what: str) -> bool needs { Vm, std.Unsafe } { d.int(d.get(D_ACTIVITY), ALLOWED, [d.words(what)]) == 0 }
 
 /// The app as Android knows it, which outlives the page.
-priv fn Droid.whole(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.obj(d.get(D_ACTIVITY), APP_CONTEXT, [0]) }
+pub fn Droid.whole(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.obj(d.get(D_ACTIVITY), APP_CONTEXT, [0]) }
 
-priv fn Droid.system(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), SERVICE, [d.words(name)]) }
+pub fn Droid.system(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), SERVICE, [d.words(name)]) }
 
-priv fn say_news(mut w: Wire, text: str) {
+pub fn say_news(mut w: Wire, text: str) {
     w.word(EV_NEWS)
     w.str(text)
 }
@@ -59,7 +59,7 @@ priv fn say_news(mut w: Wire, text: str) {
 pub fn DroidHost.alarm_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> bool needs { Vm, std.Unsafe } {
     let d = h.d
     let w = Wire {}
-    if !d.may(MAY_START) {
+    if !d.knows(c"bone/Alarm") {
         let _ = d.still_int(LOG, [d.words("bone"), d.words("no alarm: the app's Info.plist needs BoneAlarm")])
         say_news(mut w, "alarm missing")
     } else if method == "off" {
@@ -113,7 +113,7 @@ priv fn DroidHost.alarm_make<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) need
 /// The app can listen from now on. Android forgets alarms when an app was ended by force, so it is told again.
 pub fn DroidHost.alarm_open<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Audio, Vm, std.Unsafe } {
     let d = h.d
-    if h.wake.open || !d.may(MAY_START) { return }
+    if h.wake.open || !d.may(MAY_START) || !d.knows(c"bone/Alarm") { return }
     h.wake.open = true
     let filter = d.make(NEW_FILTER, [0])
     d.run(filter, FILTER_ADD, [d.words("bone.alarm")])

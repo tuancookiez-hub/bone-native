@@ -6,6 +6,7 @@ pub enum Cmd<Msg> {
     Focus { id: Id }
     Blur
     ScrollTo { id: Id, x: f32, y: f32, animated: bool }
+    ToRow { id: Id, row: u64 }
     Animate { ms: f32, bouncy: bool }
     Call { module: str, method: str, args: str }
     Ask { title: str, message: str, choices: Vec<Choice<Msg>> }
@@ -38,6 +39,18 @@ pub fn Cmds.blur<Msg>(mut c: Cmds<Msg>) { c.list.push(.Blur) }
 
 pub fn Cmds.scroll_to<Msg>(mut c: Cmds<Msg>, path: str, y: f32) {
     c.list.push(.ScrollTo { id: Id.of(path), x: 0.0, y, animated: true })
+}
+
+/// Shows this row of a `View.feed` at the top, or as far up as the list goes.
+pub fn Cmds.scroll_to_row<Msg>(mut c: Cmds<Msg>, path: str, row: u64) { c.list.push(.ToRow { id: Id.of(path), row }) }
+
+/// Shows the last row of a `View.feed`, also one that this message has just added.
+pub fn Cmds.scroll_to_end<Msg>(mut c: Cmds<Msg>, path: str) { c.list.push(.ToRow { id: Id.of(path), row: NO_ROW - 1 }) }
+
+/// Lets a screen reader say something that only the eyes would notice, such as "Saved". Without one, nothing happens.
+pub fn Cmds.announce<Msg>(mut c: Cmds<Msg>, text: str) {
+    let args = quoted(text)
+    c.call("reader", "say", "[$args]")
 }
 
 pub fn Cmds.animate<Msg>(mut c: Cmds<Msg>) { c.list.push(.Animate { ms: 280.0, bouncy: false }) }
@@ -85,8 +98,20 @@ pub fn Cmds.sound_info<Msg>(mut c: Cmds<Msg>, title: str, line: str) {
     c.call("sound", "info", "[$t,$l]")
 }
 
+/// More for the lock screen's player: a picture, and how much of the sleep timer is left. The first of `pictures` fills the square, up to
+/// three others stand in front of it. They are files of the app's assets. 0 `seconds` means that there is no timer. iPhone only so far.
+pub fn Cmds.sound_card<Msg>(mut c: Cmds<Msg>, pictures: Vec<str>, seconds: f32, left: f32) {
+    let list = ""
+    for p in pictures { list.push(",${quoted(p)}") }
+    c.call("sound", "card", "[$seconds,$left$list]")
+}
+
 /// Plays together with the music or podcast of another app instead of ending it.
 pub fn Cmds.sound_beside<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("sound", "beside", "[$on]") }
+
+/// Whether the iPhone shows its own player on the lock screen, as it does by itself. Without it an app has the place for a Live Activity.
+/// The music of other apps still stops at the start, but what starts later plays along, and the buttons of headphones do not reach the app.
+pub fn Cmds.sound_player<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("sound", "player", "[$on]") }
 
 /// Keeps the screen on while this app is on it, such as for a clock beside the bed.
 pub fn Cmds.keep_awake<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("screen", "awake", "[$on]") }
@@ -105,6 +130,28 @@ pub fn Cmds.alarm_set<Msg>(mut c: Cmds<Msg>, hour: i64, minute: i64, title: str)
 }
 
 pub fn Cmds.alarm_off<Msg>(mut c: Cmds<Msg>) { c.call("alarm", "off", "[]") }
+
+/// Shows a notification after so many seconds, also when the app is closed by then; 0 is at once. A new one with the same `id` takes the
+/// place of the old. The first one asks the person for permission. `View.on_news` hears "opened ID" when it is tapped, "notify denied"
+/// when it may not show, and "notify missing" when the app's Info.plist does not say `BoneNotify`.
+pub fn Cmds.notify<Msg>(mut c: Cmds<Msg>, id: str, title: str, text: str, seconds: f32) {
+    let t = quoted_three(id, title, text)
+    c.call("notify", "set", "[${std.num.max(seconds, 0.0)},-1,$t]")
+}
+
+/// The same every day at this time, until `notify_cancel`.
+pub fn Cmds.notify_daily<Msg>(mut c: Cmds<Msg>, id: str, title: str, text: str, hour: i64, minute: i64) {
+    let t = quoted_three(id, title, text)
+    c.call("notify", "set", "[0,${hour * 60 + minute},$t]")
+}
+
+/// Takes a notification back, whether it waits or already shows.
+pub fn Cmds.notify_cancel<Msg>(mut c: Cmds<Msg>, id: str) {
+    let t = quoted(id)
+    c.call("notify", "off", "[$t]")
+}
+
+priv fn quoted_three(a: str, b: str, c: str) -> str { "${quoted(a)},${quoted(b)},${quoted(c)}" }
 
 pub fn Cmds.open_url<Msg>(mut c: Cmds<Msg>, url: str) {
     let args = quoted(url)

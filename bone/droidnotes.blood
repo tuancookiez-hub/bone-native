@@ -1,0 +1,77 @@
+/// Notifications that the app itself plans, on Android. They come when the app is gone, so they are kept and shown by the class `Notes`
+/// in tools/classes.blood. An app has them only when its Info.plist says `BoneNotify`.
+namespace bone
+
+pub struct DroidNotes {
+    /// The notes that wait for the person's answer.
+    waiting: Vec<Note> = []
+    /// Whether the app has the class: 0 is not known yet, 1 yes, 2 no.
+    has: u32 = 0
+}
+
+priv const NOTE_SET: Java = Java { at: 760, on: c"bone/Notes", name: c"set", sig: c"(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JI)V" }
+priv const NOTE_ONE: Java = Java { at: 761, on: c"bone/Notes", name: c"one", sig: c"(Landroid/content/Context;Ljava/lang/String;)V" }
+priv const NOTE_SHOW: Java = Java { at: 762, on: c"bone/Notes", name: c"show", sig: c"(Landroid/content/Context;Ljava/lang/String;)V" }
+priv const NOTE_OFF: Java = Java { at: 763, on: c"bone/Notes", name: c"cancel", sig: c"(Landroid/content/Context;Ljava/lang/String;)V" }
+priv const NOTE_TAKE: Java = Java { at: 764, on: c"bone/Notes", name: c"take", sig: c"(Landroid/content/Context;)Ljava/lang/String;" }
+
+priv fn DroidHost.has_notes<S, Msg>(mut h: DroidHost<S, Msg>) -> bool needs { Vm, std.Unsafe } {
+    if h.notes.has == 0 { h.notes.has = if h.d.knows(c"bone/Notes") { 1 } else { 2 } }
+    h.notes.has == 1
+}
+
+pub fn DroidHost.note_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let w = Wire {}
+    let ok = true
+    if !h.has_notes() {
+        let _ = d.still_int(LOG, [d.words("bone"), d.words("no notifications: the app's Info.plist needs BoneNotify")])
+        say_news(mut w, "notify missing")
+        ok = false
+    } else if method == "off" {
+        let t = list_words(args)
+        if t.len() != 1 { return false }
+        h.notes.waiting = without(std.mem.take(mut h.notes.waiting), t[0])
+        d.still_run(NOTE_OFF, [d.whole(), d.words(t[0])])
+    } else {
+        if method != "set" { return false }
+        let .Some(note) = read_note(args) else { return false }
+        // The page is covered by the question, and comes back with the answer. The time runs meanwhile.
+        let asked = !h.notes.waiting.is_empty()
+        h.notes.waiting.push(note)
+        if d.get(D_SDK) >= 33 && !d.may(MAY_NOTIFY) {
+            if !asked { d.run(d.get(D_ACTIVITY), ASK_PERSON, [d.list(c"java/lang/String", [d.words(MAY_NOTIFY)]), ji(1)]) }
+        } else {
+            h.notes_go(mut w)
+        }
+    }
+    for word in w.words { h.replies.word(word) }
+    ok
+}
+
+/// The person has answered, or was never asked.
+priv fn DroidHost.notes_go<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    let list = std.mem.take(mut h.notes.waiting)
+    if list.is_empty() { return }
+    let d = h.d
+    if !d.yes(d.system("notification"), NOTICES_ON, [0]) {
+        say_news(mut w, "notify denied")
+        return
+    }
+    let now = d.still_long(CLOCK, [0])
+    for n in list {
+        let at = now + (n.seconds * 1000.0).round().to_u64()
+        let id = d.words(n.id)
+        d.still_run(NOTE_SET, [d.whole(), id, d.words(n.title), d.words(n.text), at, ji(n.minute.to_i32())])
+        // Now means now: Android's alarms take their time.
+        d.still_run(if n.minute < 0 && n.seconds < 0.1 { NOTE_SHOW } else { NOTE_ONE }, [d.whole(), id])
+    }
+}
+
+/// The page is back in front: perhaps with an answer, perhaps because a notification was tapped.
+pub fn DroidHost.notes_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    if !h.has_notes() { return }
+    h.notes_go(mut w)
+    let id = h.d.str(h.d.still(NOTE_TAKE, [h.d.whole()]))
+    if id.len() > 0 { say_news(mut w, "opened $id") }
+}

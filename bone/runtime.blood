@@ -276,6 +276,14 @@ priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Run
         if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
         return
     }
+    for i in 0..r.view.scrolls.len() {
+        if r.view.scrolls[i].rest == token {
+            r.view.scrolls[i].rest = 0
+            r.view.scrolls[i].calm = true
+            r.dirty = true
+            return
+        }
+    }
     for i in 0..r.timers.len() {
         if r.timers[i].token == token {
             let msg = r.timers[i].msg.clone()
@@ -329,6 +337,8 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
         r.insets(e)
     } else if e.name == E_HEADER_HEIGHT_CHANGE {
         r.bar_height(e)
+    } else if e.name == E_ACCESSIBILITY_ACTION {
+        r.held(e, on)
     } else if e.name == E_REFRESH {
         r.pulls.push(e.slot)
         r.signal(e, on)
@@ -393,6 +403,14 @@ priv fn Runtime.touch_end<S: std.Storable, Msg: std.Clone + std.Storable>(mut r:
     if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 
+/// A long press without a finger, from a screen reader.
+priv fn Runtime.held<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, e: Native, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+    let at = r.view.tree.find_slot(e.slot)
+    if at == NONE { return }
+    let m = r.view.tree.nodes[at.to_u64()].long_press
+    if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+}
+
 priv fn Runtime.end_press<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     r.clear_timer(r.press.show)
     r.clear_timer(r.press.long)
@@ -422,6 +440,10 @@ priv fn Runtime.scrolled<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
             if r.view.scrolls[i].page && over != r.view.scrolls[i].over { r.dirty = true }
             r.view.scrolls[i].over = over
             if r.view.scrolls[i].stale() { r.dirty = true }
+            if r.view.scrolls[i].slip != 0.0 {
+                r.clear_timer(r.view.scrolls[i].rest)
+                r.view.scrolls[i].rest = r.set_timer(REST)
+            }
             return
         }
     }
@@ -506,6 +528,9 @@ priv fn Runtime.aim<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runti
         if r.pending[i] is .ScrollTo { id, y, .. } {
             let page = r.page_of(id)
             if page < r.view.scrolls.len() && r.landing(id, y) < 0.0 { r.view.scrolls[page].over = true }
+        }
+        if r.pending[i] is .ToRow { id, row } {
+            for at in 0..r.view.scrolls.len() { if r.view.scrolls[at].id == id && r.view.scrolls[at].feed { r.view.scrolls[at].aim = row } }
         }
     }
 }
@@ -859,6 +884,12 @@ priv fn Runtime.after_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut
             .Ask { title, message, choices } => r.begin_ask(title, message, move choices)
             _ => ()
         }
+    }
+    for i in 0..r.view.scrolls.len() {
+        if !r.view.scrolls[i].push { continue }
+        r.view.scrolls[i].push = false
+        let y = r.view.scrolls[i].y
+        r.command(r.view.scrolls[i].id, C_SCROLL_TO, "[0,$y,false]")
     }
 }
 

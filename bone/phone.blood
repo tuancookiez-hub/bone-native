@@ -12,6 +12,7 @@ pub const AT_EXPIRE: u32 = 55
 pub const AT_ESCAPE: u32 = 56
 pub const AT_PULL: u32 = 57
 pub const AT_KEY: u32 = 58
+pub const AT_HOLD: u32 = 59
 
 /// The bar at the top keeps its height, so its letters grow only this far.
 priv const BAR_MOST: f32 = 1.3
@@ -49,6 +50,14 @@ pub fn press_news(mut w: Wire, slot: u32) {
         w.word(slot)
         numbers(mut w, [down, 255.0, 0.0, 0.0])
     }
+}
+
+/// The same for a long press.
+pub fn hold_news(mut w: Wire, slot: u32) {
+    w.word(EV_NATIVE)
+    w.word(E_ACCESSIBILITY_ACTION)
+    w.word(slot)
+    w.word(0)
 }
 
 /// How the phone's offset from UTC travels with the news.
