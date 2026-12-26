@@ -199,19 +199,23 @@ pub fn DroidHost.rich_words<S, Msg>(h: DroidHost<S, Msg>, i: u64, s: Style) -> u
     let d = h.d
     let t = h.app.view.tree
     let all = d.words(t.words_in(i))
-    if s.line_height == UNSET && s.line is .None && !t.is_mixed(i) { return all }
+    let brush = if HAS_LOOKS && t.looks(i).0 { h.parts[t.nodes[i].slot.to_u64()].brush } else { 0 }
+    if s.line_height == UNSET && s.line is .None && brush == 0 && !t.is_mixed(i) { return all }
     let rich = d.make(NEW_RICH, [all])
     let end: u64 = 0
     for r in t.runs(i) {
         let v = r.style
         end = r.from + r.len
-        if v.color != s.color { d.span(rich, d.make(SPAN_COLOR, [v.color.argb.to_u64()]), r.from, end) }
+        // The brush draws these letters, and their lines.
+        let drawn = brush != 0 && v.has_look()
+        if drawn { d.span(rich, d.make(SPAN_COLOR, [0]), r.from, end) } else if v.color != s.color { d.span(rich, d.make(SPAN_COLOR, [v.color.argb.to_u64()]), r.from, end) }
         if v.background.argb != 0 { d.span(rich, d.make(SPAN_BACK, [v.background.argb.to_u64()]), r.from, end) }
         if v.font_size != s.font_size { d.span(rich, d.make(SPAN_SIZE, [ji(px(or(v.font_size, 14.0), h.env.scale))]), r.from, end) }
         if v.weight != s.weight || v.font != s.font || v.italic != s.italic { d.span(rich, d.make(SPAN_FACE, [h.font(v)]), r.from, end) }
-        if v.line is .Under { d.span(rich, d.make(SPAN_UNDER, [0]), r.from, end) }
-        if v.line is .Through { d.span(rich, d.make(SPAN_THROUGH, [0]), r.from, end) }
+        if v.line is .Under && !drawn { d.span(rich, d.make(SPAN_UNDER, [0]), r.from, end) }
+        if v.line is .Through && !drawn { d.span(rich, d.make(SPAN_THROUGH, [0]), r.from, end) }
     }
+    if brush != 0 && end > 0 { d.span(rich, brush, 0, end) }
     if s.line_height != UNSET && end > 0 { d.span(rich, d.line_span(px(s.line_height, h.env.scale)), 0, end) }
     rich
 }

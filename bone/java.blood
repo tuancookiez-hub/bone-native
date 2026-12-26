@@ -126,6 +126,14 @@ pub fn Droid.int(d: Droid, o: u64, m: Java, args: [u64]) -> i32 needs { Vm, std.
     if d.calm() { (r & 0xFFFF_FFFF).to_u32().to_i32() } else { 0 }
 }
 
+/// A method that gives one sign of a text.
+pub fn Droid.sign(d: Droid, o: u64, m: Java, args: [u64]) -> i32 needs { Vm, std.Unsafe } {
+    let id = d.id(m, false)
+    if o == 0 || id == 0 { return 0 }
+    let r = Vm.call_word(d.f(45), d.env, o, id, args)
+    if d.calm() { (r & 0xFFFF).to_u32().to_i32() } else { 0 }
+}
+
 pub fn Droid.yes(d: Droid, o: u64, m: Java, args: [u64]) -> bool needs { Vm, std.Unsafe } {
     let id = d.id(m, false)
     if o == 0 || id == 0 { return false }

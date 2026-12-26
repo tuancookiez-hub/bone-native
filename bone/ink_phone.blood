@@ -155,13 +155,25 @@ priv fn sides(a: TextAlign) -> i64 {
 /// Words with looks of their own. Returns false when the label's plain text is enough. A label that once had looks keeps them for
 /// plain words too, so from then on it always gets them this way.
 pub fn Host.dress_runs<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, s: Style, slant: bool) -> bool needs { Kit } {
-    let own = slant || s.line_height != UNSET || s.letter_spacing != UNSET || !(s.line is .None) || h.app.view.tree.is_mixed(i)
+    let own = slant || s.line_height != UNSET || s.letter_spacing != UNSET || !(s.line is .None) || h.app.view.tree.is_mixed(i) || HAS_LOOKS && s.has_look()
     if !own && h.pieces[slot].told == 0 { return false }
     h.pieces[slot].told = 1
+    h.set_words(o, i, WORDS_ALL, h.pieces[slot].frame, 0.0)
+    true
+}
+
+/// Puts the words of node `i` into a label. `f` is the size of the text, for its gradients, and `inset` the room around it.
+pub fn Host.set_words<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, what: u32, f: Frame, inset: f64) needs { Kit } {
+    let s = h.app.view.tree.nodes[i].style
     let runs = h.app.view.tree.runs(i)
     let page = Kit.make(Kit.class(c"NSMutableParagraphStyle"))
     Kit.set_side(page, sides(s.text_align))
     Kit.set_break(page, 4)
+    if HAS_LOOKS && inset > 0.0 {
+        Kit.set_indent(page, inset)
+        Kit.set_head(page, inset)
+        Kit.set_tail(page, -inset)
+    }
     // The iPhone puts all spare height above the letters. Half of it belongs below.
     let lift: f64 = 0.0
     if s.line_height != UNSET {
@@ -177,12 +189,16 @@ pub fn Host.dress_runs<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, s
         let (font, lean) = h.font(r.style)
         let looks = Kit.nothing(Kit.class(c"NSMutableDictionary"))
         Kit.save(looks, font, words("NSFont"))
-        Kit.save(looks, paint(r.style.color), words("NSColor"))
+        if HAS_LOOKS && what == WORDS_BEHIND {
+            behind_looks(looks, r.style)
+        } else {
+            Kit.save(looks, if what == WORDS_EMPTY { paint(CLEAR) } else if HAS_LOOKS { letter_paint(r.style, f.w, f.h) } else { paint(r.style.color) }, words("NSColor"))
+        }
         Kit.save(looks, page, words("NSParagraphStyle"))
-        if r.style.background.argb != 0 { Kit.save(looks, paint(r.style.background), words("NSBackgroundColor")) }
+        if r.style.background.argb != 0 && what != WORDS_BEHIND { Kit.save(looks, paint(r.style.background), words("NSBackgroundColor")) }
         if r.style.letter_spacing != UNSET { Kit.save(looks, Kit.real(numbers, r.style.letter_spacing.to_f64()), words("NSKern")) }
-        if r.style.line is .Under { Kit.save(looks, Kit.number(numbers, 1), words("NSUnderline")) }
-        if r.style.line is .Through { Kit.save(looks, Kit.number(numbers, 1), words("NSStrikethrough")) }
+        if r.style.line is .Under && what == WORDS_ALL { Kit.save(looks, Kit.number(numbers, 1), words("NSUnderline")) }
+        if r.style.line is .Through && what == WORDS_ALL { Kit.save(looks, Kit.number(numbers, 1), words("NSStrikethrough")) }
         if lift != 0.0 { Kit.save(looks, Kit.real(numbers, lift), words("NSBaselineOffset")) }
         if lean { Kit.save(looks, Kit.real(numbers, 0.2), words("NSObliqueness")) }
         let part = Kit.styled(Kit.alloc(Kit.class(c"NSAttributedString")), words(r.text), looks)
@@ -192,5 +208,4 @@ pub fn Host.dress_runs<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, s
     Kit.set_rich(o, all)
     Kit.release(all)
     Kit.release(page)
-    true
 }

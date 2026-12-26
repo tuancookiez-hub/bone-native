@@ -180,6 +180,14 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
             d.fit_line(e.what, args)
             return 0
         }
+        if bone.HAS_LOOKS && e.kind == bone.AT_PAINT {
+            let box = d.get(bone.D_APP)
+            if std.hot.try_box_take<App>(box) is .Some(it) {
+                it.host.paint_line(e.what, args)
+                std.hot.box_put<App>(box, move it)
+            }
+            return 0
+        }
         if live_heard(d, e.kind, args) {
             if name == "run" { e.done() }
             return 0

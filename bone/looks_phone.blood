@@ -1,0 +1,114 @@
+/// Gradients, outlines and glow of letters on the iPhone, and the small sounds. A gradient is a color made of a picture. Where something
+/// lies behind the letters, the label itself is empty and holds two others: one with what is behind, a little larger so that no light is
+/// cut off, and one with the letters. The label keeps the size, and its words for a screen reader.
+namespace bone
+
+/// What a set of words is for.
+pub const WORDS_ALL: u32 = 0
+pub const WORDS_EMPTY: u32 = 1
+pub const WORDS_BEHIND: u32 = 2
+
+/// The color of a piece of text, over the size of the whole text.
+pub fn letter_paint(s: Style, w: f32, h: f32) -> Obj needs { Kit } {
+    if s.color_to.argb == 0 || w < 1.0 || h < 1.0 { return paint(s.color) }
+    let g = Kit.make(Kit.class(c"CAGradientLayer"))
+    Kit.set_frame(g, Four { a: 0.0, b: 0.0, c: w.to_f64(), d: h.to_f64() })
+    let turn = s.color_angle.to_f64() * std.f64.PI / 180.0
+    let colors: [Obj; 2] = [Kit.core(paint(s.color)), Kit.core(paint(s.color_to))]
+    Kit.set_colors(g, Kit.array(Kit.class(c"NSArray"), colors, 2))
+    Kit.set_from(g, Pair { x: 0.5 - turn.sin() / 2.0, y: 0.5 + turn.cos() / 2.0 })
+    Kit.set_to(g, Pair { x: 0.5 + turn.sin() / 2.0, y: 0.5 - turn.cos() / 2.0 })
+    Kit.begin_picture(Pair { x: w.to_f64(), y: h.to_f64() }, false, 0.0)
+    Kit.render(g, Kit.canvas())
+    let picture = Kit.picture()
+    Kit.end_picture()
+    Kit.release(g)
+    if picture == 0 { paint(s.color) } else { Kit.pattern(Kit.class(c"UIColor"), Obj { raw: picture }) }
+}
+
+/// The looks of a piece that lies behind the letters, or of one that is not seen.
+pub fn behind_looks(looks: Obj, s: Style) needs { Kit } {
+    let line = s.outline > 0.0 && s.outline_color.argb != 0
+    Kit.save(looks, paint(if !s.is_deep() { CLEAR } else if line { s.outline_color } else { s.color }), words("NSColor"))
+    if line {
+        // Twice as wide, because half of it lies below the letters, and in hundredths of their size. Less than 0 fills them too.
+        let wide = -200.0 * s.outline.to_f64() / known(s.font_size, 14.0)
+        Kit.save(looks, Kit.real(Kit.class(c"NSNumber"), wide), words("NSStrokeWidth"))
+        Kit.save(looks, paint(s.outline_color), words("NSStrokeColor"))
+    }
+    if s.glow > 0.0 && s.glow_color.argb != 0 {
+        let light = Kit.make(Kit.class(c"NSShadow"))
+        Kit.set_shadow_offset(light, Pair { x: 0.0, y: 0.0 })
+        Kit.set_light(light, s.glow.to_f64())
+        Kit.set_shadow_color(light, paint(s.glow_color))
+        Kit.save(looks, light, words("NSShadow"))
+        Kit.release(light)
+    }
+}
+
+/// After the layout, when the size of the text is known.
+pub fn Host.paint_looks<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, f: Frame) needs { Kit } {
+    let p = h.pieces[slot]
+    if p.view != V_TEXT || !p.stale && f == p.frame { return }
+    let (any, deep, far) = h.app.view.tree.looks(i)
+    if !any && p.behind == 0 { return }
+    if !deep {
+        if p.behind != 0 {
+            Kit.leave(Obj { raw: p.behind })
+            Kit.leave(Obj { raw: p.letters })
+            h.pieces[slot].behind = 0
+            h.pieces[slot].letters = 0
+        }
+        if any { h.set_words(o, i, WORDS_ALL, f, 0.0) }
+        return
+    }
+    if p.behind == 0 {
+        h.pieces[slot].behind = a_label(o)
+        h.pieces[slot].letters = a_label(o)
+    }
+    let (behind, letters) = (Obj { raw: h.pieces[slot].behind }, Obj { raw: h.pieces[slot].letters })
+    let lines = h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i64()
+    Kit.set_lines(behind, lines)
+    Kit.set_lines(letters, lines)
+    let (w, t, r) = (f.w.to_f64(), f.h.to_f64(), far.to_f64())
+    Kit.set_frame(behind, Four { a: -r, b: -r, c: w + 2.0 * r, d: t + 2.0 * r })
+    Kit.set_frame(letters, Four { a: 0.0, b: 0.0, c: w, d: t })
+    h.set_words(o, i, WORDS_EMPTY, f, 0.0)
+    h.set_words(behind, i, WORDS_BEHIND, f, r)
+    h.set_words(letters, i, WORDS_ALL, f, 0.0)
+}
+
+priv fn a_label(o: Obj) -> u64 needs { Kit } {
+    let new = Kit.make(Kit.class(c"UILabel"))
+    Kit.set_readable(new, false)
+    Kit.add(o, new)
+    // The label above holds it now.
+    Kit.release(new)
+    new.raw
+}
+
+/// `Cmds.blip`. iOS plays a short file as a sound of the phone, which is silent when the phone is and touches no other sound.
+pub fn Host.blip_call<S, Msg>(mut h: Host<S, Msg>, args: str) -> Did needs { Kit } {
+    let n = list_numbers(args)
+    if n.len() != 3 { return .No }
+    for one in h.blips {
+        if one.0 == args {
+            Kit.play_file(one.1)
+            return .Yes
+        }
+    }
+    let file = blip_file(n[0].to_u64(), n[1], n[2])
+    let data = Kit.data(Kit.class(c"NSData"), file, file.len() * 4)
+    let path = Kit.path_with(Kit.temporary(), words("bone-blip-${n[0]}-${n[1]}-${n[2]}.wav"))
+    if !Kit.keep_data(data, path, true) { return .No }
+    let sound: u32 = 0
+    if Kit.new_sound(Obj { raw: Kit.file_url(Kit.class(c"NSURL"), path).raw }, mut sound) != 0 { return .No }
+    Kit.play_file(sound)
+    if h.blips.len() >= 8 {
+        let old = h.blips[0].1
+        let _ = Kit.end_sound(old)
+        h.blips.retain { b => b.1 != old }
+    }
+    h.blips.push((args.clone(), sound))
+    .Yes
+}

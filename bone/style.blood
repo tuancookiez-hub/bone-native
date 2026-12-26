@@ -116,6 +116,14 @@ pub struct Style {
     pub gradient_angle: f32 = 180.0
     pub border_color: Color = Color { argb: 0 }
     pub color: Color = Color { argb: 0 }
+    /// Letters that go from `color` to this one, over the whole text. The angle is that of `gradient_angle`: 180 is down, 90 to the right.
+    pub color_to: Color = Color { argb: 0 }
+    pub color_angle: f32 = 180.0
+    /// A line around the letters, and light behind them.
+    pub outline: f32 = 0.0
+    pub outline_color: Color = Color { argb: 0 }
+    pub glow: f32 = 0.0
+    pub glow_color: Color = Color { argb: 0 }
     pub font_size: f32 = UNSET
     pub line_height: f32 = UNSET
     pub letter_spacing: f32 = UNSET

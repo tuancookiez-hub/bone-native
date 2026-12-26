@@ -229,6 +229,12 @@ priv fn diff_paint(mut w: Wire, mut n: u32, a: Style, b: Style, p: Platform) {
 
 priv fn diff_type(mut w: Wire, mut n: u32, a: Style, b: Style, p: Platform) {
     put_color(mut w, mut n, K_COLOR, a.color, b.color)
+    put_color(mut w, mut n, K_COLOR_TO, a.color_to, b.color_to)
+    put(mut w, mut n, K_COLOR_ANGLE, a.color_angle, b.color_angle)
+    put(mut w, mut n, K_OUTLINE, a.outline, b.outline)
+    put_color(mut w, mut n, K_OUTLINE_COLOR, a.outline_color, b.outline_color)
+    put(mut w, mut n, K_GLOW, a.glow, b.glow)
+    put_color(mut w, mut n, K_GLOW_COLOR, a.glow_color, b.glow_color)
     put(mut w, mut n, K_FONT_SIZE, a.font_size, b.font_size)
     put(mut w, mut n, K_LINE_HEIGHT, a.line_height, b.line_height)
     put(mut w, mut n, K_LETTER_SPACING, a.letter_spacing, b.letter_spacing)

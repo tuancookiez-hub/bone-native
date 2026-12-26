@@ -150,6 +150,13 @@ pub struct Run { pub text: str, pub style: Style, pub from: u64, pub len: u64 }
 priv fn Style.over(s: Style, under: Style) -> Style {
     Style {
         color: if s.color.argb == 0 { under.color } else { s.color }
+        // A color of its own is a whole one: the gradient of the text around does not go on in it.
+        color_to: if s.color_to.argb != 0 { s.color_to } else if s.color.argb != 0 { CLEAR } else { under.color_to }
+        color_angle: if s.color_to.argb != 0 { s.color_angle } else { under.color_angle }
+        outline: if s.outline > 0.0 { s.outline } else { under.outline }
+        outline_color: if s.outline > 0.0 { s.outline_color } else { under.outline_color }
+        glow: if s.glow > 0.0 { s.glow } else { under.glow }
+        glow_color: if s.glow > 0.0 { s.glow_color } else { under.glow_color }
         background: s.background
         font_size: if s.font_size == UNSET { under.font_size } else { s.font_size }
         line_height: under.line_height

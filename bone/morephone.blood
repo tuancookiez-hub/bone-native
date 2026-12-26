@@ -24,6 +24,7 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_FRAME && did == .Unknown { did = h.frame_call(token, module, method, args) }
     if HAS_PERSON && did == .Unknown { did = h.person_call(token, module, method, args) }
     if HAS_SHOP && did == .Unknown { did = h.shop_call(token, module, method, args) }
+    if HAS_BLIP && module == "blip" { did = h.blip_call(args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     did
 }

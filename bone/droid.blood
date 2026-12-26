@@ -30,9 +30,13 @@ priv struct Part {
     clicks: bool = false
     hidden: bool = false
     above: f32 = 0.0
+    /// Who paints the letters of a text with looks.
+    brush: u64 = 0
 }
 
 pub struct DroidHost<S, Msg> {
+    /// Small sounds that were played, and their tracks.
+    blips: Vec<(str, u64)> = []
     app: Runtime<S, Msg>
     d: Droid
     parts: Vec<Part> = []
@@ -489,6 +493,7 @@ priv fn DroidHost.drop<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) needs { Vm, 
     h.d.run(h.d.obj(p.obj, PARENT, [0]), REMOVE, [p.obj])
     h.d.let_go(p.obj)
     h.d.let_go(p.ball)
+    h.d.let_go(p.brush)
     Vm.give_back(p.note)
 }
 
@@ -838,9 +843,10 @@ priv fn DroidHost.dress_letters<S, Msg>(h: DroidHost<S, Msg>, o: u64, s: Style) 
     d.run(o, TEXT_COLOR, [argb(s.color)])
 }
 
-priv fn DroidHost.dress_text<S, Msg>(h: DroidHost<S, Msg>, o: u64, i: u64, s: Style) needs { Vm, std.Unsafe } {
+priv fn DroidHost.dress_text<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s: Style) needs { Vm, std.Unsafe } {
     let d = h.d
     h.dress_letters(o, s)
+    if HAS_LOOKS { h.dress_looks(o, i, h.app.view.tree.nodes[i].slot.to_u64()) }
     let align: i32 = match s.text_align {
         .Center => 1
         .Right => 5

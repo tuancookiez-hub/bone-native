@@ -26,6 +26,9 @@ priv struct Piece {
     wants: u32 = 0
     hidden: bool = false
     above: f32 = 0.0
+    /// The two labels of a text with looks: what lies behind, and the letters.
+    behind: u64 = 0
+    letters: u64 = 0
 }
 
 pub struct Host<S, Msg> {
@@ -68,6 +71,8 @@ pub struct Host<S, Msg> {
     /// The function that hears whether notifications are allowed.
     allow: u64 = 0
     notes: Notes = Notes {}
+    /// Small sounds that were played, and their numbers.
+    blips: Vec<(str, u32)> = []
     pick: PickState = PickState {}
     frame: FrameState = FrameState {}
     person: PersonState = PersonState {}
@@ -457,6 +462,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = Obj { raw: h.pieces[slot].obj }
         let f = h.layout.frames[i]
+        if HAS_LOOKS && o.raw != 0 { h.paint_looks(o, i, slot, f) }
         if o.raw != 0 { h.draw_ink(i, slot, f) }
         if !resized { continue }
         if o.raw != 0 && f != h.pieces[slot].frame && h.pieces[slot].view != V_REFRESH {

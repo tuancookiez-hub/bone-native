@@ -1,0 +1,67 @@
+/// A sample page for text: the four usual kinds, a number that rolls, a title that arrives, and small sounds.
+/// Black, one white at three strengths and one accent. The only effect is a quiet gradient on the large number.
+namespace app
+
+priv const INK: bone.Color = bone.rgb(0xEDEDED)
+priv const SOFT: bone.Color = bone.rgb(0xA0A0A0)
+priv const FAINT: bone.Color = bone.rgb(0x7A7A7A)
+priv const LINE: bone.Color = bone.rgb(0x1F1F1F)
+priv const BLUE: bone.Color = bone.rgb(0x6CB2FF)
+
+pub struct State { minutes: i64 = 1284, week: u64 = 0 }
+
+@derive(Copy, Eq)
+pub enum Msg { Next }
+
+const TITLES: [str; 3] = ["A quiet week", "A steady week", "Your best week"]
+const MORE: [i64; 3] = [96, 218, 347]
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Next => {
+            s.week += 1
+            s.minutes += MORE[s.week % 3]
+            cmds.blip(.Tap, 1.0, 0.6)
+        }
+    }
+}
+
+priv fn line(mut v: bone.View<Msg>, key: str, name: str, value: str) {
+    v.row(key, bone.Style { align: .Center, justify: .Between, padding_y: 15.0 }) { mut v =>
+        v.text("name", name, bone.Style { color: INK, ..bone.BODY })
+        v.text("value", value, bone.Style { color: SOFT, tabular: true, ..bone.BODY })
+    }
+    v.space("$key-line", bone.Style { height: 1.0, background: LINE })
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.status_bar(.Light)
+    // film: v.every("next", 4300.0, .Next)
+    v.col("page", bone.Style { flex: 1.0, background: bone.BLACK, padding_x: 24.0, padding_top: v.env.top + 40.0, padding_bottom: v.env.bottom + 20.0 }) { mut v =>
+        v.arriving("title", TITLES[s.week % 3], bone.Style { color: INK, ..bone.TITLE })
+        v.text("about", "Time spent reading, across all your books.", bone.Style { color: SOFT, margin_top: 8.0, ..bone.BODY })
+
+        v.rolling("minutes", s.minutes, bone.Style {
+            font_size: 88.0, line_height: 96.0, weight: .Medium, letter_spacing: -3.0, color: bone.WHITE, color_to: bone.rgb(0x9A9A9A), margin_top: 48.0
+        }, ",")
+        v.rich("unit", bone.Style { color: SOFT, ..bone.BODY }) { v =>
+            v.raw("a", "minutes, ")
+            v.span("b", "${MORE[s.week % 3]} more", bone.Style { color: BLUE, weight: .Medium })
+            v.raw("c", " than last week")
+        }
+
+        v.text("head", "Details", bone.Style { color: INK, margin_top: 48.0, margin_bottom: 6.0, ..bone.HEADING })
+        line(mut v, "days", "Days in a row", "${12 + s.week * 7}")
+        line(mut v, "long", "Longest sitting", "1 h 42 min")
+        line(mut v, "done", "Books finished", "${3 + s.week}")
+        v.text("note", "Counted on this phone. Nothing is sent anywhere.", bone.Style { color: FAINT, margin_top: 14.0, ..bone.CAPTION })
+
+        v.space("air", bone.Style { flex: 1.0 })
+        v.button("next", "Next week", .Next, bone.Style { padding_y: 15.0, radius: 14.0, background: INK, color: bone.BLACK, font_size: 17.0, weight: .Medium, press_scale: 0.98 })
+    }
+}
+
+/// The small sounds need nothing here.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

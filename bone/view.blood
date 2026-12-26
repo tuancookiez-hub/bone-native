@@ -403,9 +403,15 @@ pub fn View.button<Msg>(mut v: View<Msg>, key: str, label: str, move msg: Msg, s
     v.close()
 }
 
-priv fn Style.type_part(s: Style) -> Style {
+pub fn Style.type_part(s: Style) -> Style {
     Style {
         color: s.color
+        color_to: s.color_to
+        color_angle: s.color_angle
+        outline: s.outline
+        outline_color: s.outline_color
+        glow: s.glow
+        glow_color: s.glow_color
         font_size: s.font_size
         line_height: s.line_height
         letter_spacing: s.letter_spacing
@@ -418,9 +424,12 @@ priv fn Style.type_part(s: Style) -> Style {
     }
 }
 
-priv fn Style.box_part(s: Style, align: Align, justify: Justify) -> Style {
+pub fn Style.box_part(s: Style, align: Align, justify: Justify) -> Style {
     Style {
         color: CLEAR
+        color_to: CLEAR
+        outline: 0.0
+        glow: 0.0
         font_size: UNSET
         line_height: UNSET
         letter_spacing: UNSET

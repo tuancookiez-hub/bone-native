@@ -1,0 +1,126 @@
+/// Gradients, outlines and glow of letters on Android. Android asks who wants to paint behind a line of text. We do, and draw the whole
+/// letters there with Android's own pen, first what lies behind them. The text above keeps its place and is not seen.
+namespace bone
+
+/// Android draws a line of a text with looks.
+pub const AT_PAINT: u32 = 61
+
+priv const COPY_PEN: Java = Java { at: 2010, on: c"android/text/TextPaint", name: c"<init>", sig: c"(Landroid/graphics/Paint;)V" }
+priv const PEN_COLOR: Java = Java { at: 2011, on: c"android/graphics/Paint", name: c"setColor", sig: c"(I)V" }
+priv const PEN_STYLE: Java = Java { at: 2012, on: c"android/graphics/Paint", name: c"setStyle", sig: c"(Landroid/graphics/Paint$$Style;)V" }
+priv const PEN_WIDTH: Java = Java { at: 2013, on: c"android/graphics/Paint", name: c"setStrokeWidth", sig: c"(F)V" }
+priv const PEN_JOIN: Java = Java { at: 2014, on: c"android/graphics/Paint", name: c"setStrokeJoin", sig: c"(Landroid/graphics/Paint$$Join;)V" }
+priv const PEN_LIGHT: Java = Java { at: 2015, on: c"android/graphics/Paint", name: c"setShadowLayer", sig: c"(FFFI)V" }
+priv const PEN_SHADE: Java = Java { at: 2016, on: c"android/graphics/Paint", name: c"setShader", sig: c"(Landroid/graphics/Shader;)Landroid/graphics/Shader;" }
+priv const PEN_FACE: Java = Java { at: 2017, on: c"android/graphics/Paint", name: c"setTypeface", sig: c"(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;" }
+priv const PEN_SIZE: Java = Java { at: 2018, on: c"android/graphics/Paint", name: c"setTextSize", sig: c"(F)V" }
+priv const PEN_UNDER: Java = Java { at: 2019, on: c"android/graphics/Paint", name: c"setUnderlineText", sig: c"(Z)V" }
+priv const PEN_THROUGH: Java = Java { at: 2020, on: c"android/graphics/Paint", name: c"setStrikeThruText", sig: c"(Z)V" }
+priv const PEN_LONG: Java = Java { at: 2021, on: c"android/graphics/Paint", name: c"measureText", sig: c"(Ljava/lang/CharSequence;II)F" }
+priv const NEW_SHADE: Java = Java { at: 2022, on: c"android/graphics/LinearGradient", name: c"<init>", sig: c"(FFFFIILandroid/graphics/Shader$$TileMode;)V" }
+priv const DRAW_WORDS: Java = Java { at: 2023, on: c"android/graphics/Canvas", name: c"drawText", sig: c"(Ljava/lang/CharSequence;IIFFLandroid/graphics/Paint;)V" }
+priv const SIGN_AT: Java = Java { at: 2024, on: c"java/lang/CharSequence", name: c"charAt", sig: c"(I)C" }
+priv const WORDS_LIGHT: Java = Java { at: 2025, on: c"android/widget/TextView", name: c"setShadowLayer", sig: c"(FFFI)V" }
+
+/// Before the words of a text are set: who paints them, and how much room the light needs around them.
+pub fn DroidHost.dress_looks<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let (any, _, far) = h.app.view.tree.looks(i)
+    let d = h.d
+    if any && h.parts[slot].brush == 0 { h.parts[slot].brush = d.hold(d.listener(c"android/text/style/LineBackgroundSpan", AT_PAINT, slot)) }
+    // Without a shadow of its own, a text view cuts off what lies beyond its edge. This one has no color.
+    if h.parts[slot].brush != 0 { d.run(o, WORDS_LIGHT, [jf(if any { far * h.env.scale } else { 0.0 }), 0, 0, 0]) }
+}
+
+/// Draws the part of a line in the looks of its pieces.
+pub fn DroidHost.paint_line<S, Msg>(h: DroidHost<S, Msg>, slot: u64, args: u64) needs { Vm, std.Unsafe } {
+    if slot >= h.nodes.len() || slot >= h.parts.len() || h.nodes[slot] == NONE { return }
+    let d = h.d
+    let k = h.env.scale
+    let i = h.nodes[slot].to_u64()
+    if i >= h.app.view.tree.nodes.len() { return }
+    let s = h.app.view.tree.nodes[i].style
+    let canvas = d.item(args, 0)
+    let pen = d.item(args, 1)
+    let left = d.int(d.item(args, 2), NUMBER, [0])
+    let right = d.int(d.item(args, 3), NUMBER, [0])
+    let base = d.int(d.item(args, 5), NUMBER, [0])
+    let text = d.item(args, 7)
+    let from = d.int(d.item(args, 8), NUMBER, [0])
+    let to = d.int(d.item(args, 9), NUMBER, [0])
+    // Spaces at the end of a line do not count for its place.
+    while to > from {
+        let sign = d.int_sign(text, to - 1)
+        if sign != 32 && sign != 10 { break }
+        to -= 1
+    }
+    let size = h.parts[slot].frame
+    let runs = h.app.view.tree.runs(i)
+    let pens: Vec<u64> = []
+    let longs: Vec<f32> = []
+    let whole: f32 = 0.0
+    for r in runs {
+        let (a, b) = (std.num.max(from, r.from.to_i32()), std.num.min(to, (r.from + r.len).to_i32()))
+        if a >= b {
+            pens.push(0)
+            longs.push(0.0)
+            continue
+        }
+        let v = r.style
+        let p = d.make(COPY_PEN, [pen])
+        if v.weight != s.weight || v.font != s.font || v.italic != s.italic { let _ = d.obj(p, PEN_FACE, [h.font(v)]) }
+        if v.font_size != s.font_size { d.run(p, PEN_SIZE, [jf(px(or(v.font_size, 14.0), k).to_f32())]) }
+        let long = d.float(p, PEN_LONG, [text, ji(a), ji(b)])
+        pens.push(p)
+        longs.push(long)
+        whole += long
+    }
+    let room = (right - left).to_f32() - whole
+    let start = left.to_f32() + (match s.text_align {
+        .Center => room / 2.0
+        .Right => room
+        _ => 0.0
+    })
+    // What lies behind comes first for the whole line, so no letter's light falls on its neighbour.
+    for front in [false, true] {
+        let x = start
+        for n in 0..runs.len() {
+            let p = pens[n]
+            let v = runs[n].style
+            if p != 0 && v.has_look() && (front || v.is_deep()) {
+                let (a, b) = (std.num.max(from, runs[n].from.to_i32()), std.num.min(to, (runs[n].from + runs[n].len).to_i32()))
+                d.fill_pen(p, v, front, size.w * k, size.h * k, k)
+                d.run(canvas, DRAW_WORDS, [text, ji(a), ji(b), jf(x), jf(base.to_f32()), p])
+            }
+            x += longs[n]
+        }
+    }
+}
+
+priv fn Droid.fill_pen(d: Droid, p: u64, v: Style, front: bool, wide: f32, high: f32, k: f32) needs { Vm, std.Unsafe } {
+    let how = c"Landroid/graphics/Paint$$Style;"
+    if front {
+        d.run(p, PEN_STYLE, [d.constant(c"android/graphics/Paint$$Style", c"FILL", how)])
+        d.run(p, PEN_LIGHT, [0, 0, 0, 0])
+        d.run(p, PEN_COLOR, [argb(v.color)])
+        if v.line is .Under { d.run(p, PEN_UNDER, [1]) }
+        if v.line is .Through { d.run(p, PEN_THROUGH, [1]) }
+        if v.color_to.argb == 0 { return }
+        let turn = v.color_angle * std.f32.PI / 180.0
+        let (x, y) = (wide * turn.sin() / 2.0, high * turn.cos() / 2.0)
+        let still = d.constant(c"android/graphics/Shader$$TileMode", c"CLAMP", c"Landroid/graphics/Shader$$TileMode;")
+        d.run(p, PEN_COLOR, [argb(BLACK)])
+        let _ = d.obj(p, PEN_SHADE, [d.make(NEW_SHADE, [jf(wide / 2.0 - x), jf(high / 2.0 + y), jf(wide / 2.0 + x), jf(high / 2.0 - y), argb(v.color), argb(v.color_to), still])])
+        return
+    }
+    let line = v.outline > 0.0 && v.outline_color.argb != 0
+    d.run(p, PEN_COLOR, [argb(if line { v.outline_color } else { v.color })])
+    if line {
+        d.run(p, PEN_STYLE, [d.constant(c"android/graphics/Paint$$Style", c"FILL_AND_STROKE", how)])
+        d.run(p, PEN_WIDTH, [jf(v.outline * 2.0 * k)])
+        d.run(p, PEN_JOIN, [d.constant(c"android/graphics/Paint$$Join", c"ROUND", c"Landroid/graphics/Paint$$Join;")])
+    }
+    // Android counts light a little further than the iPhone.
+    if v.glow > 0.0 && v.glow_color.argb != 0 { d.run(p, PEN_LIGHT, [jf(v.glow * 0.87 * k), 0, 0, argb(v.glow_color)]) }
+}
+
+priv fn Droid.int_sign(d: Droid, text: u64, at: i32) -> i32 needs { Vm, std.Unsafe } { d.sign(text, SIGN_AT, [ji(at)]) }
