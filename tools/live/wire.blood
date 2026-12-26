@@ -1,0 +1,264 @@
+/// Only in development builds, see tools/live.py: how new code and messages come to the running app.
+///
+/// A thread listens on this machine only (127.0.0.1) and takes nothing without the key that tools/live.py made for this build. A real
+/// iPhone runs no code that came later, so there the thread only looks for a message in a file.
+/// One visit is a line, `bone KEY KIND LENGTH`, and that many bytes. The answer is a text.
+namespace bone
+
+/// The memory of this part, one word each. It outlives every change of the code.
+/// Where a visit stands: 0 nothing, 1 the main thread should look, 2 it has looked.
+pub const L_STAGE: u64 = 0
+pub const L_KIND: u64 = 1
+pub const L_TEXT: u64 = 2
+pub const L_REPLY: u64 = 3
+/// What the app is now, as text, and what the app should say about its start.
+pub const L_PACK: u64 = 4
+pub const L_CALM: u64 = 5
+/// A folder that the app may write to, how many times the code was changed, and the view of the message.
+pub const L_FOLDER: u64 = 6
+pub const L_COUNT: u64 = 7
+pub const L_COVER: u64 = 8
+/// Android: the memory of the app. iPhone: the function that hears this part on the main thread.
+pub const L_AT: u64 = 9
+/// In the new code: the function that takes over, and the one that says why Blood stopped.
+pub const L_TAKE: u64 = 10
+pub const L_WHY: u64 = 11
+/// The memory of the sound that played before, and how often the app was too busy to be changed.
+pub const L_SHARED: u64 = 12
+pub const L_TRIES: u64 = 13
+pub const L_APPLE: u64 = 14
+/// Android: the function with which the code that runs now tells Java about itself again.
+pub const L_BACK: u64 = 15
+priv const L_WORDS: u64 = 16
+
+/// Kinds of messages. `LIVE_FRESH` is new code too, but the app begins anew.
+pub const LIVE_TEXT: u64 = 1
+pub const LIVE_FINE: u64 = 2
+pub const LIVE_CODE: u64 = 3
+pub const LIVE_FRESH: u64 = 4
+
+pub extern service LiveDoor {
+    fn thread(mut id: u64, how: u64, call: u64, about: u64) -> i32 = "pthread_create";
+    fn socket(family: i32, kind: i32, protocol: i32) -> i32 = "socket";
+    fn option(s: i32, level: i32, name: i32, @ptr value: [i32], size: u32) -> i32 = "setsockopt";
+    fn bind(s: i32, @ptr place: [u8], size: u32) -> i32 = "bind";
+    fn listen(s: i32, count: i32) -> i32 = "listen";
+    fn accept(s: i32, who: u64, size: u64) -> i32 = "accept";
+    fn read(s: i32, @ptr mut out: [u8], count: u64) -> i64 = "read";
+    fn write(s: i32, @ptr from: [u8], count: u64) -> i64 = "write";
+    fn send(s: i32, @ptr from: [u8], count: u64, how: i32) -> i64 = "send";
+    fn close(s: i32) -> i32 = "close";
+    fn create(path: std.ffi.CStr, mode: u32) -> i32 = "creat";
+    fn open(path: std.ffi.CStr, how: i32) -> i32 = "open";
+    fn remove(path: std.ffi.CStr) -> i32 = "unlink";
+    fn rest(micros: u32) -> i32 = "usleep";
+    fn setting(name: std.ffi.CStr) -> u64 = "getenv";
+    fn open_lib(path: std.ffi.CStr, how: i32) -> u64 = "dlopen";
+    fn find_in(lib: u64, name: std.ffi.CStr) -> u64 = "dlsym";
+    fn why() -> u64 = "dlerror";
+    fn room(count: u64, size: u64) -> u64 = "calloc";
+    @c_symbol("bone_live_phone") fn phone() -> std.ffi.CFn<fn(u64) -> u64>;
+    @c_symbol("bone_live_droid") fn droid() -> std.ffi.CFn<fn(u64) -> u64>;
+}
+
+pub fn live_word(desk: u64, i: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(desk + i * 8).read() }
+
+pub fn live_put_word(desk: u64, i: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(desk + i * 8).write(v) }
+
+/// A text that ends with a zero, at an address. 0 is an empty one.
+pub fn live_read(at: u64) -> str needs { std.Unsafe } {
+    if at == 0 { return "" }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    loop {
+        let b = std.ffi.MutPtr.from_raw<u8>(at + i).read()
+        if b == 0 { break }
+        out.push_byte(b)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// Writes a text into memory that is all zeros and has room for one byte more.
+pub fn live_fill(at: u64, text: str) needs { std.Unsafe } { for i in 0..text.len() { std.ffi.MutPtr.from_raw<u8>(at + i).write(text.byte(i)) } }
+
+pub fn live_desk(folder: str, apple: bool) -> u64 needs { LiveDoor, std.Unsafe } {
+    let desk = LiveDoor.room(L_WORDS, 8)
+    live_put_word(desk, L_FOLDER, live_hold(folder))
+    live_put_word(desk, L_APPLE, if apple { 1 } else { 0 })
+    desk
+}
+
+priv fn live_hold(text: str) -> u64 needs { LiveDoor, std.Unsafe } {
+    let at = LiveDoor.room(1, text.len() + 1)
+    live_fill(at, text)
+    at
+}
+
+pub fn live_begin(desk: u64, call: u64) needs { LiveDoor } {
+    let id: u64 = 0
+    let _ = LiveDoor.thread(mut id, 0, call, desk)
+}
+
+/// Opens the door on 127.0.0.1, and only there.
+pub fn live_listen(desk: u64) -> i32 needs { LiveDoor, std.Unsafe } {
+    let apple = live_word(desk, L_APPLE) == 1
+    let high = (LIVE_PORT >> 8 & 255).to_u8()
+    let low = (LIVE_PORT & 255).to_u8()
+    let place: [u8; 16] = [if apple { 16 } else { 2 }, if apple { 2 } else { 0 }, high, low, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    loop {
+        let s = LiveDoor.socket(2, 1, 0)
+        if s >= 0 {
+            // The address may still be in use by the app before this one.
+            let _ = LiveDoor.option(s, if apple { 0xFFFF } else { 1 }, if apple { 4 } else { 2 }, [1i32], 4)
+            if LiveDoor.bind(s, place, 16) == 0 && LiveDoor.listen(s, 4) == 0 { return s }
+            let _ = LiveDoor.close(s)
+        }
+        let _ = LiveDoor.rest(500_000)
+    }
+}
+
+pub fn live_guest(desk: u64, door: i32) -> i32 needs { LiveDoor, std.Unsafe } {
+    let s = LiveDoor.accept(door, 0, 0)
+    if s < 0 {
+        let _ = LiveDoor.rest(200_000)
+        return s
+    }
+    let apple = live_word(desk, L_APPLE) == 1
+    // Ten seconds for each piece, so that nobody can keep the door. A guest who leaves early must not end the app.
+    let _ = LiveDoor.option(s, if apple { 0xFFFF } else { 1 }, if apple { 0x1006 } else { 20 }, [10i32, 0, 0, 0], 16)
+    if apple { let _ = LiveDoor.option(s, 0xFFFF, 0x1022, [1i32], 4) }
+    s
+}
+
+pub fn live_say(desk: u64, s: i32, text: str) needs { LiveDoor, std.Unsafe } {
+    let how: i32 = if live_word(desk, L_APPLE) == 1 { 0 } else { 0x4000 }
+    let _ = LiveDoor.send(s, std.bytes.of_str(text), text.len(), how)
+}
+
+/// Reads a visit. True when the main thread should look at the desk. A guest without the key gets no answer.
+pub fn live_visit(desk: u64, s: i32) -> bool needs { LiveDoor, std.Unsafe } {
+    let line = std.bytes.Bytes.new()
+    let one: [u8; 1] = [0]
+    loop {
+        if LiveDoor.read(s, mut one, 1) != 1 || line.len() > 200 { return false }
+        if one[0] == '\n' { break }
+        line.push_byte(one[0])
+    }
+    let t = line.into_str_lossy().split(" ")
+    if t.len() != 4 || t[0] != "bone" || LIVE_KEY.len() == 0 || t[1] != LIVE_KEY { return false }
+    let size = std.num.parse_u64(t[3]) ?? 0
+    if size > 400_000_000 { return false }
+    live_put_word(desk, L_REPLY, 0)
+    if t[2] == "text" {
+        let .Some(text) = live_text_of(s, size) else { return false }
+        live_put_word(desk, L_TEXT, live_hold(text))
+        live_put_word(desk, L_KIND, LIVE_TEXT)
+    } else if t[2] == "fine" {
+        live_put_word(desk, L_KIND, LIVE_FINE)
+    } else if t[2] == "code" || t[2] == "fresh" {
+        let why = live_fetch(desk, s, size)
+        if why.len() > 0 {
+            live_say(desk, s, "no: $why")
+            return false
+        }
+        live_put_word(desk, L_KIND, if t[2] == "code" { LIVE_CODE } else { LIVE_FRESH })
+    } else {
+        return false
+    }
+    live_put_word(desk, L_TRIES, 0)
+    live_put_word(desk, L_STAGE, 1)
+    true
+}
+
+priv fn live_text_of(s: i32, size: u64) -> Option<str> needs { LiveDoor } {
+    let out = std.bytes.Bytes.new()
+    let part: [u8; 4096] = [0; 4096]
+    while out.len() < size {
+        let n = LiveDoor.read(s, mut part, std.num.min(size - out.len(), 4096))
+        if n <= 0 { return .None }
+        out.push_bytes(part[0..n.to_u64()])
+    }
+    .Some(out.into_str_lossy())
+}
+
+/// Writes the new code into a file of the app and opens it. The answer is why that failed, or empty. What was opened before stays open,
+/// because the phone still knows functions in it.
+priv fn live_fetch(desk: u64, s: i32, size: u64) -> str needs { LiveDoor, std.Unsafe } {
+    let count = live_word(desk, L_COUNT) + 1
+    let path = "${live_read(live_word(desk, L_FOLDER))}/bone-live-$count.so"
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => c"" }
+        let _ = LiveDoor.remove(name)
+        // Nobody may write to it later: newer Androids open no other code.
+        let file = LiveDoor.create(name, 0x140)
+        if file < 0 { return "the app cannot write $path" }
+        let got = live_copy(file, s, size)
+        let _ = LiveDoor.close(file)
+        if got < size { return "the new code did not arrive whole" }
+        let lib = LiveDoor.open_lib(name, 2)
+        // Once it is open it needs its file no longer.
+        let _ = LiveDoor.remove(name)
+        if lib == 0 { return live_read(LiveDoor.why()) }
+        let take = LiveDoor.find_in(lib, c"bone_live_take")
+        if take == 0 { return "the new code has no bone_live_take" }
+        live_put_word(desk, L_TAKE, take)
+        live_put_word(desk, L_WHY, LiveDoor.find_in(lib, c"blood_last_trap_msg"))
+        live_put_word(desk, L_COUNT, count)
+        ""
+    }
+}
+
+/// From the guest into the file. Returns how many bytes arrived.
+priv fn live_copy(file: i32, s: i32, size: u64) -> u64 needs { LiveDoor } {
+    let part: [u8; 16384] = [0; 16384]
+    let got: u64 = 0
+    while got < size {
+        let n = LiveDoor.read(s, mut part, std.num.min(size - got, 16384))
+        if n <= 0 { return got }
+        let put: u64 = 0
+        while put < n.to_u64() {
+            let w = LiveDoor.write(file, part[put..n.to_u64()], n.to_u64() - put)
+            if w <= 0 { return got }
+            put += w.to_u64()
+        }
+        got += put
+    }
+    got
+}
+
+/// Waits until the main thread has looked, and tells the guest what became of it.
+pub fn live_answer(desk: u64, s: i32) needs { LiveDoor, std.Unsafe } {
+    for _ in 0u32..1000u32 {
+        if live_word(desk, L_STAGE) == 2 { break }
+        let _ = LiveDoor.rest(20_000)
+    }
+    let reply = live_word(desk, L_REPLY)
+    let text = if live_word(desk, L_STAGE) != 2 { "no: the app does not answer. Is it on the screen?" } else if reply == 0 { "ok" } else { live_read(reply) }
+    live_put_word(desk, L_STAGE, 0)
+    live_say(desk, s, text)
+}
+
+/// A real iPhone: whether tools/live.py has put a message into the app's folder. An empty one takes the last one away.
+pub fn live_note(desk: u64) -> bool needs { LiveDoor, std.Unsafe } {
+    let _ = LiveDoor.rest(700_000)
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str("${live_read(live_word(desk, L_FOLDER))}/bone-live.txt") catch { std.Malformed { .. } => c"" }
+        let file = LiveDoor.open(name, 0)
+        if file < 0 { return false }
+        let out = std.bytes.Bytes.new()
+        let part: [u8; 4096] = [0; 4096]
+        loop {
+            let n = LiveDoor.read(file, mut part, 4096)
+            if n <= 0 { break }
+            out.push_bytes(part[0..n.to_u64()])
+        }
+        let _ = LiveDoor.close(file)
+        let _ = LiveDoor.remove(name)
+        let text = out.into_str_lossy()
+        live_put_word(desk, L_KIND, if text.trim().len() == 0 { LIVE_FINE } else { LIVE_TEXT })
+        live_put_word(desk, L_TEXT, live_hold(text))
+        live_put_word(desk, L_STAGE, 1)
+        true
+    }
+}

@@ -1,0 +1,597 @@
+/// Drag, swipe and pinch on any view. The phones only report fingers, everything else is decided here, so both do the same.
+///
+/// A finger may mean several things at once: a press, a drag of the view, a drag of a view around it, or the scrolling of a list. Nothing
+/// is decided until it has moved a little. Then the innermost view that wants this direction gets it, and the press ends. A list that
+/// scrolls in the same direction wins, unless the view is `firm`.
+namespace bone
+
+@derive(Copy, Eq)
+pub enum Stage { Begin, Move, End, Cancel }
+
+/// Which directions a drag listens to.
+@derive(Copy, Eq)
+pub enum Way { Both, Sideways, UpDown }
+
+@derive(Copy, Eq)
+pub enum Swipe { Left, Right, Up, Down }
+
+/// One moment of a drag, in points. `Cancel` means that the phone took the finger away, such as for a call: put things back.
+@derive(Copy)
+pub struct Drag {
+    pub stage: Stage = .Begin
+    /// Where the finger is, from the top left corner that the view had when the finger came down.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// How far it has moved since `Begin`.
+    pub dx: f32 = 0.0
+    pub dy: f32 = 0.0
+    /// How fast it moves, in points per second. At `End` this tells a throw from a stop.
+    pub speed_x: f32 = 0.0
+    pub speed_y: f32 = 0.0
+    /// The size of the view.
+    pub width: f32 = 0.0
+    pub height: f32 = 0.0
+}
+
+/// One moment of a pinch with two fingers. Everything counts from its beginning.
+@derive(Copy)
+pub struct Pinch {
+    pub stage: Stage = .Begin
+    /// 2 when the fingers are twice as far apart as at the beginning.
+    pub scale: f32 = 1.0
+    /// How far they turned, in degrees, to the right. More than one whole turn counts on.
+    pub turn: f32 = 0.0
+    /// The middle between them, from the corner of the view, and how far it has moved.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub dx: f32 = 0.0
+    pub dy: f32 = 0.0
+    pub width: f32 = 0.0
+    pub height: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct DragOptions {
+    pub way: Way = .Both
+    /// Wins also over a list that scrolls in the same direction. Right for a handle, or for a picture that is moved around.
+    pub firm: bool = false
+    /// Begins only after the finger rested for a moment. Until then a list may scroll.
+    pub hold: bool = false
+}
+
+// What a view wants of a finger. It travels to the phones as a number in the attribute `K_GESTURE_ENABLED`.
+pub const M_ACROSS: u32 = 1
+pub const M_DOWN: u32 = 2
+pub const M_FIRM: u32 = 4
+pub const M_HELD: u32 = 8
+pub const M_LEFT: u32 = 16
+pub const M_RIGHT: u32 = 32
+pub const M_UP: u32 = 64
+pub const M_FALL: u32 = 128
+pub const M_PINCH: u32 = 256
+/// Who hears of it: the app, a row that moves aside, or a list that is put in order.
+pub const M_DRAG: u32 = 512
+pub const M_ASIDE: u32 = 1024
+pub const M_SORT: u32 = 2048
+/// Only on the iPhone, for a scroll view: it scrolls sideways.
+pub const M_STRIP: u32 = 4096
+
+/// Whether a view gets a finger that has moved by `dx` and `dy`. `rival` tells that a list around it scrolls in that direction too.
+/// The iPhone asks this once more on its own, so both must agree.
+pub fn moves_win(wants: u32, dx: f32, dy: f32, rival: bool) -> bool {
+    if wants & M_HELD != 0 || rival && wants & M_FIRM == 0 { return false }
+    let ways = if dx.abs() > dy.abs() { M_ACROSS | (if dx < 0.0 { M_LEFT } else { M_RIGHT }) } else { M_DOWN | (if dy < 0.0 { M_UP } else { M_FALL }) }
+    wants & ways != 0
+}
+
+priv const WAY_ACROSS: u32 = 1
+priv const WAY_DOWN: u32 = 2
+
+/// How far a finger moves before anything is decided. Both phones let their lists begin a little later.
+priv const MOVES_SLOP: f32 = 7.0
+priv const MOVES_HOLD: f32 = 350.0
+priv const SWIPE_FAR: f32 = 48.0
+priv const SWIPE_LEAST: f32 = 14.0
+priv const SWIPE_FAST: f32 = 300.0
+/// The speed comes from this many of the last milliseconds.
+priv const SPEED_SPAN: i64 = 100
+
+/// A wish of the app for `on_swipe`.
+@derive(Copy)
+pub struct SwipeWish { node: u32, way: Swipe, msg: u32 }
+
+/// A view under the finger that wants something, with the directions of the lists inside it and around it that are under the finger too.
+@derive(Copy)
+pub struct GripWish {
+    id: Id = Id {}
+    slot: u32 = NONE
+    wants: u32 = 0
+    inside: u32 = 0
+    around: u32 = 0
+    left: f32 = 0.0
+    top: f32 = 0.0
+    width: f32 = 0.0
+    height: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct GripFinger { id: f32, x: f32, y: f32 }
+
+@derive(Copy)
+pub struct GripSpot { at: i64, x: f32, y: f32 }
+
+priv const GRIP_NONE: u32 = 0
+priv const GRIP_WAITS: u32 = 1
+priv const GRIP_DRAGS: u32 = 2
+priv const GRIP_PINCHES: u32 = 3
+/// Nobody wanted it, or it is over while a finger is still down.
+priv const GRIP_OVER: u32 = 4
+
+/// What the phone is told: the finger is free, still undecided, or ours.
+pub const TELL_FREE: u32 = 0
+pub const TELL_WAIT: u32 = 1
+pub const TELL_OURS: u32 = 2
+
+/// The fingers on the screen, and what became of them.
+pub struct Grip {
+    stage: u32 = GRIP_NONE
+    fingers: Vec<GripFinger> = []
+    wishes: Vec<GripWish> = []
+    /// The view that got them.
+    mine: GripWish = GripWish {}
+    slot: u32 = NONE
+    finger: f32 = 0.0
+    other: f32 = 0.0
+    told: u32 = TELL_FREE
+    wait: u32 = 0
+    from_x: f32 = 0.0
+    from_y: f32 = 0.0
+    base_x: f32 = 0.0
+    base_y: f32 = 0.0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    spots: Vec<GripSpot> = []
+    span: f32 = 1.0
+    scale: f32 = 1.0
+    angle: f32 = 0.0
+    turn: f32 = 0.0
+    /// A pinch reports two fingers at a time. The app hears of both at once.
+    stale: bool = false
+}
+
+/// Lets the app hear each move of a finger on the view that is open. On a page that scrolls, a sideways drag is the view's and an upright
+/// one the page's; see `on_drag_with` for the other cases.
+pub fn View.on_drag<Msg>(mut v: View<Msg>, send: |Drag| -> Msg) { v.on_drag_with(DragOptions {}, send) }
+
+pub fn View.on_drag_with<Msg>(mut v: View<Msg>, o: DragOptions, send: |Drag| -> Msg) {
+    let ways = match o.way {
+        .Both => M_ACROSS | M_DOWN
+        .Sideways => M_ACROSS
+        .UpDown => M_DOWN
+    }
+    let node = v.parent()
+    v.want(node, M_DRAG | ways | (if o.firm { M_FIRM } else { 0 }) | (if o.hold { M_HELD } else { 0 }))
+    if v.probing(v.parent_id(), P_DRAG) { v.reply = .Some(send(v.probe.drag)) }
+}
+
+/// One message for a quick or a long stroke in one direction over the view that is open. Call it once for each direction you need.
+pub fn View.on_swipe<Msg>(mut v: View<Msg>, way: Swipe, move msg: Msg) {
+    let msg = v.keep(move msg)
+    let node = v.parent()
+    v.swipes.push(SwipeWish { node, way, msg })
+    v.want(node, match way {
+        .Left => M_LEFT
+        .Right => M_RIGHT
+        .Up => M_UP
+        .Down => M_FALL
+    })
+}
+
+/// The same for all four directions.
+pub fn View.on_swipe_any<Msg>(mut v: View<Msg>, send: |Swipe| -> Msg) {
+    let node = v.parent()
+    v.want(node, M_LEFT | M_RIGHT | M_UP | M_FALL)
+    if v.probing(v.parent_id(), P_SWIPE) { v.reply = .Some(send(v.probe.swipe)) }
+}
+
+/// Two fingers on the view that is open: apart, together, and around each other. A drag that is going on ends when the second finger comes.
+pub fn View.on_pinch<Msg>(mut v: View<Msg>, send: |Pinch| -> Msg) {
+    let node = v.parent()
+    v.want(node, M_PINCH)
+    if v.probing(v.parent_id(), P_PINCH) { v.reply = .Some(send(v.probe.pinch)) }
+}
+
+/// Notes what a view wants, for the runtime and for the phone.
+pub fn View.want<Msg>(mut v: View<Msg>, node: u32, wants: u32) {
+    let n = node.to_u64()
+    v.tree.nodes[n].wants |= wants
+    let all = v.tree.nodes[n].wants.to_f32()
+    let at = v.tree.attr(node, K_GESTURE_ENABLED)
+    if at == NONE { v.set_num(node, K_GESTURE_ENABLED, all) } else { v.tree.attrs[at.to_u64()].bits = all.to_bits() }
+}
+
+/// Whether the node or something around it wants fingers.
+pub fn Tree.wanted(t: Tree, node: u32) -> bool {
+    let at = node
+    while at != NONE {
+        if t.nodes[at.to_u64()].wants != 0 { return true }
+        at = t.nodes[at.to_u64()].parent
+    }
+    false
+}
+
+priv fn Tree.grip_wishes(t: Tree, slot: u32) -> Vec<GripWish> {
+    let out: Vec<GripWish> = []
+    let inside: u32 = 0
+    let at = t.find_slot(slot)
+    while at != NONE {
+        let i = at.to_u64()
+        if t.nodes[i].flags & F_SCROLL != 0 {
+            let way = if t.attr_true(at, K_HORIZONTAL) { WAY_ACROSS } else { WAY_DOWN }
+            for k in 0..out.len() { out[k].around |= way }
+            inside |= way
+        }
+        if t.nodes[i].wants != 0 { out.push(GripWish { id: t.nodes[i].id, slot: t.nodes[i].slot, wants: t.nodes[i].wants, inside }) }
+        at = t.nodes[i].parent
+    }
+    out
+}
+
+/// Tells the phone whose finger it is, so that its lists wait, leave it alone, or go on.
+priv fn Runtime.grip_tell<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, what: u32) {
+    if r.grip.told == what { return }
+    r.grip.told = what
+    r.out.word(OP_CALL)
+    r.out.word(0)
+    r.out.str("moves")
+    r.out.str("grip")
+    r.out.str("[${r.grip.slot},$what]")
+}
+
+/// A small knock that the person feels, by the names of `Cmds.haptic`.
+pub fn Runtime.feel<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, kind: str) {
+    r.out.word(OP_CALL)
+    r.out.word(0)
+    r.out.str("haptics")
+    r.out.str("play")
+    r.out.str("[\"$kind\"]")
+}
+
+/// A finger came down. False when the touch must not press anything.
+pub fn Runtime.grip_start<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, e: Native, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> bool {
+    let id = e.n[1]
+    let x = e.n[2]
+    let y = e.n[3]
+    // The iPhone counts all fingers. Android gives the first finger of a touch always the same number.
+    if r.grip.stage != GRIP_NONE && (id == r.grip.finger || r.env.platform is .Ios && e.n[0] <= 1.0) { r.grip_cancel(draw, on) }
+    let fingers = std.mem.take(mut r.grip.fingers)
+    if r.grip.stage == GRIP_NONE { fingers.clear() }
+    fingers.retain { f => f.id != id }
+    fingers.push(GripFinger { id, x, y })
+    if fingers.len() > 1 {
+        let was = r.grip.stage
+        r.grip.fingers = move fingers
+        if was == GRIP_PINCHES { return false }
+        if r.grip.fingers.len() == 2 && r.pinch_begins(e.slot, draw, on) { return false }
+        return was != GRIP_DRAGS
+    }
+    let press = r.aside_touched(e.slot)
+    let wishes = r.view.tree.grip_wishes(e.slot)
+    r.grip = Grip { stage: GRIP_WAITS, fingers: move fingers, wishes: move wishes, slot: e.slot, finger: id, from_x: x, from_y: y, x, y }
+    let held = false
+    let rivals = false
+    for i in 0..r.grip.wishes.len() {
+        let w = r.grip.wishes[i]
+        if w.wants & M_HELD != 0 { held = true } else if w.wants & ~M_PINCH != 0 && w.inside | w.around != 0 { rivals = true }
+        r.out.word(OP_MEASURE)
+        r.out.word(w.slot)
+    }
+    if held { r.grip.wait = r.set_timer(MOVES_HOLD) }
+    if rivals && r.env.platform is .Android { r.grip_tell(TELL_WAIT) }
+    press
+}
+
+/// The phone has measured a view.
+pub fn Runtime.grip_rect<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, slot: u32, x: f32, y: f32, w: f32, h: f32) {
+    for i in 0..r.grip.wishes.len() {
+        if r.grip.wishes[i].slot == slot { r.grip.wishes[i] = GripWish { left: x, top: y, width: w, height: h, ..r.grip.wishes[i] } }
+    }
+    if r.grip.mine.slot == slot { r.grip.mine = GripWish { left: x, top: y, width: w, height: h, ..r.grip.mine } }
+    r.sort_rect(slot, y, h)
+}
+
+pub fn Runtime.grip_move<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, e: Native, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let id = e.n[1]
+    let x = e.n[2]
+    let y = e.n[3]
+    let moved = false
+    for i in 0..r.grip.fingers.len() {
+        if r.grip.fingers[i].id == id && (r.grip.fingers[i].x != x || r.grip.fingers[i].y != y) {
+            r.grip.fingers[i] = GripFinger { id, x, y }
+            moved = true
+        }
+    }
+    // Android reports all fingers when one moves.
+    if !moved { return }
+    if r.grip.stage == GRIP_PINCHES {
+        if id == r.grip.finger || id == r.grip.other { r.grip.stale = true }
+        return
+    }
+    if id != r.grip.finger { return }
+    r.grip.x = x
+    r.grip.y = y
+    if r.grip.stage == GRIP_DRAGS {
+        r.grip_note()
+        r.grip_goes(draw, on)
+        return
+    }
+    if r.grip.stage != GRIP_WAITS || r.grip.wishes.is_empty() { return }
+    let dx = x - r.grip.from_x
+    let dy = y - r.grip.from_y
+    let far = std.num.max(dx.abs(), dy.abs())
+    if far < MOVES_SLOP { return }
+    let way = if dx.abs() > dy.abs() { WAY_ACROSS } else { WAY_DOWN }
+    for i in 0..r.grip.wishes.len() {
+        let w = r.grip.wishes[i]
+        if w.inside & way != 0 || !moves_win(w.wants, dx, dy, w.around & way != 0) { continue }
+        // It counts from where the finger left the small circle in which nothing was decided, so that nothing jumps.
+        let k = MOVES_SLOP / far
+        r.grip_take(w, r.grip.from_x + dx * k, r.grip.from_y + dy * k, draw, on)
+        r.grip_goes(draw, on)
+        return
+    }
+    r.grip.stage = GRIP_OVER
+    r.grip.wait = 0
+    r.grip_tell(TELL_FREE)
+}
+
+/// Remembers where the finger was lately, for its speed.
+priv fn Runtime.grip_note<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    let now = r.now
+    r.grip.spots.retain { s => now - s.at <= SPEED_SPAN && s.at <= now }
+    let spot = GripSpot { at: now, x: r.grip.x, y: r.grip.y }
+    r.grip.spots.push(spot)
+}
+
+/// Points per second. A finger that rested before it left has none.
+priv fn Grip.speed(g: Grip, now: i64) -> (f32, f32) {
+    let first: u64 = 0
+    while first < g.spots.len() && now - g.spots[first].at > SPEED_SPAN { first += 1 }
+    if first + 1 >= g.spots.len() { return (0.0, 0.0) }
+    let a = g.spots[first]
+    let b = g.spots[g.spots.len() - 1]
+    let ms = b.at - a.at
+    if ms < 5 { return (0.0, 0.0) }
+    let k = 1000.0 / ms.to_f32()
+    ((b.x - a.x) * k, (b.y - a.y) * k)
+}
+
+/// The finger belongs to this view now. A press that it began ends.
+priv fn Runtime.grip_take<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, w: GripWish, x: f32, y: f32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    r.touch_cancel()
+    r.grip.stage = GRIP_DRAGS
+    r.grip.wait = 0
+    r.grip.mine = w
+    r.grip.base_x = x
+    r.grip.base_y = y
+    r.grip_note()
+    r.grip_tell(TELL_OURS)
+    if w.wants & M_ASIDE != 0 { r.aside_begins(w) }
+    if w.wants & M_SORT != 0 { r.sort_begins(w) }
+    r.grip_says(.Begin, draw, on)
+}
+
+/// It moved while it is ours.
+priv fn Runtime.grip_goes<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    if r.grip.mine.wants & M_ASIDE != 0 { r.aside_moves(r.grip.x - r.grip.base_x) }
+    if r.grip.mine.wants & M_SORT != 0 { r.sort_moves() }
+    r.grip_says(.Move, draw, on)
+}
+
+/// The app hears of a drag.
+priv fn Runtime.grip_says<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, stage: Stage, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let w = r.grip.mine
+    if w.wants & M_DRAG == 0 { return }
+    let at = r.view.tree.find(w.id)
+    if at == NONE { return }
+    let (speed_x, speed_y): (f32, f32) = if stage is .Cancel { (0.0, 0.0) } else { r.grip.speed(r.now) }
+    // At the beginning nothing has moved yet: the first `Move` follows at once.
+    let x = if stage is .Begin { r.grip.base_x } else { r.grip.x }
+    let y = if stage is .Begin { r.grip.base_y } else { r.grip.y }
+    let drag = Drag {
+        stage, x: x - w.left, y: y - w.top, dx: x - r.grip.base_x, dy: y - r.grip.base_y
+        speed_x, speed_y, width: w.width, height: w.height
+    }
+    let trail = r.trail(at)
+    r.ask_view(Probe { id: w.id, kind: P_DRAG, trail: move trail, drag }, draw, on)
+}
+
+/// The time to hold a finger still is over.
+pub fn Runtime.grip_held<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    r.grip.wait = 0
+    if r.grip.stage != GRIP_WAITS { return }
+    for i in 0..r.grip.wishes.len() {
+        let w = r.grip.wishes[i]
+        if w.wants & M_HELD == 0 { continue }
+        r.feel("medium")
+        r.grip_take(w, r.grip.x, r.grip.y, draw, on)
+        return
+    }
+}
+
+/// A finger left.
+pub fn Runtime.grip_end<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, e: Native, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let id = e.n[1]
+    if r.grip.stage == GRIP_NONE { return }
+    if r.grip.stage == GRIP_DRAGS && id == r.grip.finger {
+        // The last report may be further than the last move.
+        if e.n[2] != r.grip.x || e.n[3] != r.grip.y {
+            r.grip.x = e.n[2]
+            r.grip.y = e.n[3]
+            r.grip_note()
+        }
+        r.grip_ends(draw, on)
+        r.grip.stage = GRIP_OVER
+    } else if r.grip.stage == GRIP_PINCHES && (id == r.grip.finger || id == r.grip.other) {
+        r.grip_settle(draw, on)
+        r.pinch_says(.End, draw, on)
+        r.grip.stage = GRIP_OVER
+    } else if r.grip.stage == GRIP_WAITS && id == r.grip.finger {
+        r.grip.stage = GRIP_OVER
+    }
+    r.grip.fingers.retain { f => f.id != id }
+    if !r.grip.fingers.is_empty() { return }
+    r.aside_lifted()
+    r.grip_tell(TELL_FREE)
+    r.grip = Grip {}
+}
+
+priv fn Runtime.grip_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let w = r.grip.mine
+    let (speed_x, speed_y) = r.grip.speed(r.now)
+    if w.wants & M_ASIDE != 0 {
+        r.aside_moves(r.grip.x - r.grip.base_x)
+        r.aside_ends(speed_x, on)
+    }
+    if w.wants & M_SORT != 0 {
+        r.sort_moves()
+        r.sort_ends(true, draw, on)
+    }
+    r.grip_says(.End, draw, on)
+    if w.wants & (M_LEFT | M_RIGHT | M_UP | M_FALL) != 0 { r.swiped(w, speed_x, speed_y, draw, on) }
+}
+
+/// Whether the drag that ended was a stroke, and in which direction.
+priv fn Runtime.swiped<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, w: GripWish, speed_x: f32, speed_y: f32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let dx = r.grip.x - r.grip.from_x
+    let dy = r.grip.y - r.grip.from_y
+    let across = dx.abs() > dy.abs()
+    let far = if across { dx } else { dy }
+    let fast = if across { speed_x } else { speed_y }
+    // Going back at the end takes it back.
+    if far.abs() < SWIPE_LEAST || far * fast < 0.0 && fast.abs() > SWIPE_FAST || far.abs() < SWIPE_FAR && fast.abs() < SWIPE_FAST { return }
+    let way: Swipe = if across { if dx < 0.0 { .Left } else { .Right } } else if dy < 0.0 { .Up } else { .Down }
+    let at = r.view.tree.find(w.id)
+    if at == NONE { return }
+    for i in 0..r.view.swipes.len() {
+        let s = r.view.swipes[i]
+        if s.node == at && s.way == way {
+            r.dispatch(r.view.msgs[s.msg.to_u64()].clone(), on)
+            return
+        }
+    }
+    let trail = r.trail(at)
+    r.ask_view(Probe { id: w.id, kind: P_SWIPE, trail: move trail, swipe: way }, draw, on)
+}
+
+/// The phone took the fingers, or a list did.
+pub fn Runtime.grip_cancel<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    if r.grip.stage == GRIP_DRAGS {
+        if r.grip.mine.wants & M_ASIDE != 0 { r.aside_ends(0.0, on) }
+        if r.grip.mine.wants & M_SORT != 0 { r.sort_ends(false, draw, on) }
+        r.grip_says(.Cancel, draw, on)
+    }
+    if r.grip.stage == GRIP_PINCHES { r.pinch_says(.Cancel, draw, on) }
+    if r.grip.stage != GRIP_NONE { r.aside_lifted() }
+    r.grip_tell(TELL_FREE)
+    r.grip = Grip {}
+}
+
+/// Where the two fingers of a pinch are: the middle, how far they are apart, and their angle.
+priv fn Grip.two(g: Grip) -> (f32, f32, f32, f32) {
+    let a = GripFinger { id: 0.0, x: g.x, y: g.y }
+    let b = a
+    for f in g.fingers {
+        if f.id == g.finger { a = f }
+        if f.id == g.other { b = f }
+    }
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0, std.num.max(std.f32.hypot(dx, dy), 1.0), std.f32.atan2(dy, dx) * 180.0 / std.f32.PI)
+}
+
+/// A second finger came. It must be on the same view as the first.
+priv fn Runtime.pinch_begins<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, slot: u32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> bool {
+    let node = r.view.tree.find_slot(slot)
+    if node == NONE { return false }
+    for i in 0..r.grip.wishes.len() {
+        let w = r.grip.wishes[i]
+        if w.wants & M_PINCH == 0 || !r.view.tree.inside(node, w.id) { continue }
+        if r.grip.stage == GRIP_DRAGS { r.grip_ends(draw, on) }
+        r.touch_cancel()
+        // The first may have stayed from an earlier pinch.
+        r.grip.finger = r.grip.fingers[0].id
+        r.grip.other = r.grip.fingers[1].id
+        r.grip.stage = GRIP_PINCHES
+        r.grip.wait = 0
+        r.grip.mine = w
+        let (x, y, span, angle) = r.grip.two()
+        r.grip.base_x = x
+        r.grip.base_y = y
+        r.grip.x = x
+        r.grip.y = y
+        r.grip.span = span
+        r.grip.scale = 1.0
+        r.grip.angle = angle
+        r.grip.turn = 0.0
+        r.grip.stale = false
+        r.grip_tell(TELL_OURS)
+        r.pinch_says(.Begin, draw, on)
+        return true
+    }
+    false
+}
+
+/// After all news of one moment: a pinch that moved is told once.
+pub fn Runtime.grip_settle<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    if !r.grip.stale || r.grip.stage != GRIP_PINCHES { return }
+    r.grip.stale = false
+    let (x, y, span, angle) = r.grip.two()
+    let by = angle - r.grip.angle
+    if by > 180.0 { by -= 360.0 }
+    if by < -180.0 { by += 360.0 }
+    r.grip.angle = angle
+    r.grip.turn += by
+    r.grip.scale = span / r.grip.span
+    r.grip.x = x
+    r.grip.y = y
+    r.pinch_says(.Move, draw, on)
+}
+
+priv fn Runtime.pinch_says<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, stage: Stage, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let w = r.grip.mine
+    let at = r.view.tree.find(w.id)
+    if at == NONE { return }
+    let pinch = Pinch {
+        stage, scale: r.grip.scale, turn: r.grip.turn, x: r.grip.x - w.left, y: r.grip.y - w.top
+        dx: r.grip.x - r.grip.base_x, dy: r.grip.y - r.grip.base_y, width: w.width, height: w.height
+    }
+    let trail = r.trail(at)
+    r.ask_view(Probe { id: w.id, kind: P_PINCH, trail: move trail, pinch }, draw, on)
+}

@@ -1,0 +1,237 @@
+/// Tabs at the bottom of the screen, and a small row of choices. Both are made of ordinary views and drawings, like `View.stack`.
+namespace bone
+
+/// One tab.
+pub struct Tab {
+    pub label: str = ""
+    /// The path of an SVG drawing, 24 by 24. `icon_on` is for the chosen tab, or the same one. `lines` draws them as lines.
+    pub icon: str = ""
+    pub icon_on: str = ""
+    pub lines: bool = false
+    /// A picture instead of a drawing, such as "asset:home.png" or an address. It keeps its own colors.
+    pub picture: str = ""
+    pub picture_on: str = ""
+    /// A few letters in a red spot, such as "3". " " is a spot without letters.
+    pub badge: str = ""
+}
+
+/// How the bar looks. What is left open is as usual on the phone, in light and dark.
+pub struct TabLook {
+    pub tint: Color = Color { argb: 0 }
+    pub color: Color = Color { argb: 0 }
+    pub background: Color = Color { argb: 0 }
+    pub line: Color = Color { argb: 0 }
+    pub badge: Color = Color { argb: 0xFFE5_3935 }
+    /// Without the bar the tab has the whole screen, such as for a page with a video. It keeps its place.
+    pub bar: bool = true
+    pub labels: bool = true
+    /// What a screen reader says after the label, in the language of the app: "tab, 2 of 4".
+    pub tab_word: str = "tab"
+    pub of_word: str = "of"
+}
+
+/// Which tabs were opened. The others are not made before somebody looks at them.
+@derive(Copy)
+pub struct Tabbed { id: Id, turn: u32, seen: u64 = 0 }
+
+priv const TAB_LETTERS: f32 = 1.3
+
+/// Pages beside each other, with a bar to choose between them above the home line. `chosen` counts from 0, and `send` tells which one the
+/// person wants. `body` draws the page with that number; give each its own `View.stack` if it has more than one page. A tab that was
+/// opened once keeps everything: where it was scrolled, what was typed, its pages. Inside it the screen ends at the bar, so `v.env.height`
+/// and `v.env.bottom` are those of the tab.
+///
+/// A tap on the chosen tab is not sent. It goes back to the first page of the tab, through `on_back` of the others, or scrolls to the top.
+/// Pages that shall cover the bar belong in a stack around the tabs.
+pub fn View.tabs<Msg>(mut v: View<Msg>, key: str, chosen: u64, list: Vec<Tab>, look: TabLook, send: |u64| -> Msg, body: |mut View<Msg>, u64| -> ()) {
+    let i = v.begin(key, V_VIEW, Style { flex: 1.0 })
+    v.tree.nodes[i.to_u64()].flags |= F_TABS
+    defer v.close()
+    if v.skips() || list.is_empty() { return }
+    let on = std.num.min(chosen, list.len() - 1)
+    let seen = v.tabs_seen(v.tree.nodes[i.to_u64()].id, on)
+    let android = v.env.platform is .Android
+    let row = if !android { 49.0 } else if look.labels { 64.0 } else { 56.0 }
+    let whole = v.env
+    let high = if look.bar { row + whole.bottom } else { 0.0 }
+    let overflow: Overflow = .Hidden
+    let _ = v.wrap("~pages", V_VIEW, Style { flex: 1.0, overflow })
+    if look.bar { v.env = Env { height: whole.height - high, bottom: 0.0, keyboard: std.num.max(0.0, whole.keyboard - high), ..whole } }
+    for n in 0..list.len() {
+        // More than that many tabs are never kept.
+        if n != on && (n >= 64 || seen >> n.to_u32() & 1 == 0) { continue }
+        let page = v.begin("$n", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, background: v.paper() })
+        v.set_bool(page, K_HIDDEN, n != on)
+        if n != on { v.tree.nodes[page.to_u64()].flags |= F_ASLEEP }
+        // What a page that nobody sees says about the bar at the top does not count.
+        let top_bar = v.top_bar
+        let bar = v.bar
+        if !v.skips() { body(mut v, n) }
+        if n != on {
+            v.top_bar = top_bar
+            v.bar = bar
+        }
+        v.close()
+    }
+    v.env = whole
+    v.close()
+    if look.bar { v.tab_bar(on, list, look, row, high, send) }
+}
+
+/// Notes that a tab is open, and gives all that were, as bits.
+priv fn View.tabs_seen<Msg>(mut v: View<Msg>, id: Id, on: u64) -> u64 {
+    let bit = if on < 64 { 1u64 << on.to_u32() } else { 0u64 }
+    let turn = v.turn
+    for i in 0..v.tabbed.len() {
+        if v.tabbed[i].id != id { continue }
+        if v.probe.kind == P_NONE { v.tabbed[i] = Tabbed { id, turn, seen: v.tabbed[i].seen | bit } }
+        return v.tabbed[i].seen
+    }
+    if v.probe.kind == P_NONE { v.tabbed.push(Tabbed { id, turn, seen: bit }) }
+    bit
+}
+
+priv fn View.tab_bar<Msg>(mut v: View<Msg>, on: u64, list: Vec<Tab>, look: TabLook, row: f32, high: f32, send: |u64| -> Msg) {
+    let android = v.env.platform is .Android
+    let tint = if look.tint.argb != 0 { look.tint } else if android { v.ink() } else if v.env.dark { rgb(0x0A84FF) } else { rgb(0x007AFF) }
+    let plain = if look.color.argb != 0 { look.color } else if android { v.ink().fade(0.7) } else if v.env.dark { rgb(0x98989D) } else { rgb(0x7A7A80) }
+    let back = if look.background.argb != 0 { look.background } else if android { if v.env.dark { rgb(0x1E1E20) } else { rgb(0xF3F3F6) } } else if v.env.dark { rgb(0x161618) } else { rgb(0xF9F9FB) }
+    let line = if look.line.argb != 0 { look.line } else if android { CLEAR } else { v.ink().fade(0.16) }
+    let bar = v.wrap("~bar", V_VIEW, Style { height: high, padding_bottom: v.env.bottom, padding_left: v.env.left, padding_right: v.env.right, background: back })
+    v.tree.nodes[bar.to_u64()].flags |= F_TAB_BAR
+    v.space("~line", Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: 1.0 / std.num.max(v.env.scale, 1.0), background: line })
+    // On a wide screen they stay together in the middle.
+    let _ = v.wrap("~tabs", V_VIEW, Style { height: row, dir: .Row, align: .Stretch, align_self: .Center, width_pct: 100.0, max_width: 150.0 * list.len().to_f32() })
+    for n in 0..list.len() {
+        let mine = n == on
+        let color = if mine { tint } else { plain }
+        let i = v.begin("~tab$n", V_VIEW, Style { flex: 1.0, align: .Center, justify: .Center, gap: if android { 4.0 } else { 2.0 }, press_opacity: 0.6 })
+        v.tree.nodes[i.to_u64()].flags |= F_TAB | (if mine { F_TAB_ON } else { 0 })
+        // It is no button. Android has no word for a tab, so there the label says it. The iPhone says it for everything in the bar.
+        v.set_name(i, K_ACCESSIBILITY_ROLE, S_NONE)
+        if !mine { v.tree.nodes[i.to_u64()].press = v.keep(send(n)) }
+        v.pressable(i.to_u64())
+        let badge = list[n].badge.trim()
+        let news = if badge.len() > 0 { ", $badge" } else { "" }
+        v.label(if android { "${list[n].label}$news, ${look.tab_word}, ${n + 1} ${look.of_word} ${list.len()}" } else { "${list[n].label}$news" })
+        v.selected(mine)
+        v.tab_icon(list[n], mine, color, tint, look.badge, android)
+        if look.labels && list[n].label.len() > 0 {
+            // The bar keeps its height, so its letters grow only a little.
+            let k = std.num.min(v.env.font_scale, TAB_LETTERS) / std.num.max(v.env.font_scale, 0.1)
+            v.lines("~label", list[n].label, 1, Style { color, font_size: (if android { 12.0 } else { 10.0 }) * k, weight: if mine { .Semibold } else { .Medium } })
+        }
+        v.close()
+    }
+    v.close()
+    v.close()
+}
+
+/// The drawing of a tab with its badge. Android puts a soft plate behind the chosen one.
+priv fn View.tab_icon<Msg>(mut v: View<Msg>, t: Tab, on: bool, color: Color, tint: Color, spot: Color, android: bool) {
+    let plate = if android && on { tint.fade(0.16) } else { CLEAR }
+    let size = if android { 24.0 } else { 26.0 }
+    let _ = v.wrap("~plate", V_VIEW, Style { width: if android { 56.0 } else { 34.0 }, height: if android { 32.0 } else { 28.0 }, radius: 16.0, align: .Center, justify: .Center, background: plate })
+    let picture = if on && t.picture_on.len() > 0 { t.picture_on.clone() } else { t.picture.clone() }
+    let path = if on && t.icon_on.len() > 0 { t.icon_on.clone() } else { t.icon.clone() }
+    if picture.len() > 0 { v.image("~picture", picture, .Contain, Style { width: size, height: size }) } else if path.len() > 0 { v.small_icon("~icon", path, size, color, t.lines) }
+    if t.badge.len() > 0 {
+        let words = t.badge.trim()
+        let k = 1.0 / std.num.max(v.env.font_scale, 0.1)
+        let left = if android { 30.0 } else { 19.0 }
+        if words.len() == 0 {
+            v.space("~spot", Style { position: .Absolute, left: left + 3.0, top: 2.0, width: 8.0, height: 8.0, radius: 4.0, background: spot })
+        } else {
+            let _ = v.wrap("~spot", V_VIEW, Style { position: .Absolute, left, top: -3.0, min_width: 17.0, height: 17.0, radius: 8.5, padding_x: 4.5, align: .Center, justify: .Center, background: spot })
+            v.lines("~count", "$words", 1, Style { color: WHITE, font_size: 11.0 * k, weight: .Semibold })
+            v.close()
+        }
+    }
+    v.close()
+}
+
+/// Pages in tabs that nobody sees are no pages for the phone: they take neither the gesture for going back nor the screen reader. This
+/// happens after the letters have their size, which depends on what is a page.
+pub fn View.rest_tabs<Msg>(mut v: View<Msg>) {
+    for i in 0..v.tree.nodes.len() {
+        if v.tree.nodes[i].flags & F_ASLEEP == 0 { continue }
+        for k in i..v.tree.nodes[i].end.to_u64() { v.tree.nodes[k].flags &= ~F_SCREEN }
+    }
+    let turn = v.turn
+    v.tabbed.retain { t => t.turn == turn }
+}
+
+/// A tap on the tab that is chosen already: back to its first page, or to the top of it.
+pub fn Runtime.tab_again<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, button: u32, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+    let tabs = button
+    while tabs != NONE && r.view.tree.nodes[tabs.to_u64()].flags & F_TABS == 0 { tabs = r.view.tree.nodes[tabs.to_u64()].parent }
+    if tabs == NONE { return }
+    // The page of the chosen tab.
+    let pages = tabs.to_u64() + 1
+    let page = pages + 1
+    let last = r.view.tree.nodes[pages].end.to_u64()
+    while page < last && r.view.tree.nodes[page].flags & F_ASLEEP != 0 { page = r.view.tree.nodes[page].end.to_u64() }
+    if page >= last { return }
+    let end = r.view.tree.nodes[page].end.to_u64()
+    let first = true
+    let ways: Vec<u32> = []
+    for i in page..end {
+        if r.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
+        if !first && r.view.tree.nodes[i].signal != NONE { ways.push(r.view.tree.nodes[i].signal) }
+        first = false
+    }
+    if !ways.is_empty() {
+        // The one on top goes first.
+        for k in 0..ways.len() { r.dispatch(r.view.msgs[ways[ways.len() - 1 - k].to_u64()].clone(), on) }
+        return
+    }
+    for i in page..end {
+        if r.view.tree.nodes[i].flags & F_SCROLL == 0 || r.view.tree.attr_true(i.to_u32(), K_HORIZONTAL) { continue }
+        r.pending.push(.ScrollTo { id: r.view.tree.nodes[i].id, x: 0.0, y: 0.0, animated: true })
+        r.dirty = true
+        return
+    }
+}
+
+/// The look of `View.segments`. What is left open is as usual, in light and dark.
+@derive(Copy)
+pub struct SegmentLook {
+    pub background: Color = Color { argb: 0 }
+    pub mark: Color = Color { argb: 0 }
+    pub color: Color = Color { argb: 0 }
+    pub color_on: Color = Color { argb: 0 }
+    pub radius: f32 = 9.0
+    pub font_size: f32 = 13.0
+}
+
+/// A small row of choices with a mark that slides to the chosen one, such as Day, Week, Month. `chosen` counts from 0. It is 34 points high
+/// and as wide as there is room, unless the style says otherwise.
+pub fn View.segments<Msg>(mut v: View<Msg>, key: str, names: Vec<str>, chosen: u64, look: SegmentLook, s: Style, send: |u64| -> Msg) {
+    let back = if look.background.argb != 0 { look.background } else if v.env.dark { rgb(0x2A2A2D) } else { rgb(0xE9E9EC) }
+    let mark = if look.mark.argb != 0 { look.mark } else if v.env.dark { rgb(0x636368) } else { WHITE }
+    let color = if look.color.argb != 0 { look.color } else { v.ink() }
+    let color_on = if look.color_on.argb != 0 { look.color_on } else { color }
+    let _ = v.begin(key, V_VIEW, Style {
+        height: if s.height == UNSET { 34.0 } else { s.height }, padding: 2.0, radius: look.radius, background: back, dir: .Row, align: .Stretch, ..s
+    })
+    defer v.close()
+    if v.skips() || names.is_empty() { return }
+    let on = std.num.min(chosen, names.len() - 1)
+    let most = (names.len() - 1).to_f32()
+    let at = std.num.max(0.0, std.num.min(v.spring("~at", on.to_f32(), SNAPPY), most))
+    // The room on both sides of the mark is counted in choices, so nobody has to know how wide it is.
+    let _ = v.wrap("~marks", V_VIEW, Style { position: .Absolute, left: 2.0, right: 2.0, top: 2.0, bottom: 2.0, dir: .Row, align: .Stretch })
+    v.space("~before", Style { flex: at })
+    v.space("~mark", Style { flex: 1.0, radius: std.num.max(look.radius - 2.0, 0.0), background: mark, shadow_color: BLACK.fade(0.14), shadow_blur: 4.0, shadow_y: 1.0 })
+    v.space("~after", Style { flex: most - at })
+    v.close()
+    for n in 0..names.len() {
+        let i = v.begin("~choice$n", V_VIEW, Style { flex: 1.0, align: .Center, justify: .Center, padding_x: 4.0, press_opacity: 0.6 })
+        v.tree.nodes[i.to_u64()].press = v.keep(send(n))
+        v.pressable(i.to_u64())
+        v.label("${names[n]}, ${n + 1} of ${names.len()}")
+        v.selected(n == on)
+        v.lines("~name", names[n], 1, Style { color: if n == on { color_on } else { color }, font_size: look.font_size, weight: if n == on { .Semibold } else { .Medium } })
+        v.close()
+    }
+}

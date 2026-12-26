@@ -1,0 +1,62 @@
+# Compares the speed of a pull request with the version it goes into, on a simulator and an emulator. See bench/pace/phone.sh.
+name: Speed
+on:
+  pull_request:
+    paths: ["bone/**", "bench/pace/**", ".github/workflows/speed.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: speed-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { ref: main, path: build/before }
+      - run: bash tools/get-blood.sh
+      - name: Start a simulator
+        run: |
+          phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print([d["udid"] for r, l in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in r for d in l if d["name"].startswith("iPhone")][-1])')
+          xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone"
+          sleep 60   # a new simulator is busy with itself at first
+      - run: bash bench/pace/phone.sh iphone build/before . | tee speed.txt
+      - run: tail -6 speed.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone, path: "build/pace-phone/*.png\nbuild/pace-phone/*.txt\nspeed.txt" }
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { ref: main, path: build/before }
+      - run: bash tools/get-blood.sh
+      - name: Start an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin; image="system-images;android-35;google_apis;x86_64"
+          (yes || true) | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null
+          echo no | $tools/avdmanager create avd -n bone -k "$image" -d pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd bone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.txt 2>&1 &
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          sleep 60
+      - run: |
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          bash bench/pace/phone.sh android build/before . | tee speed.txt
+      - run: tail -6 speed.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android, path: "build/pace-phone/*.png\nbuild/pace-phone/*.txt\nspeed.txt\nemulator.txt" }

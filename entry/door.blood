@@ -1,0 +1,10 @@
+/// Where iOS comes in. A development build has another file in the place of this one, tools/live/entry.blood: it takes new code while the
+/// app runs. An app for others has only this one, so there is nothing in it that could listen.
+namespace entry
+
+@export("bone_main")
+pub fn run(argc: i32, argv: u64) -> i32 { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls } { begin_app(argc, argv) } }
+
+fn live_start(mut h: bone.Host<app.State, app.Msg>) needs { bone.Kit, std.Unsafe } { }
+
+fn live_after(mut h: bone.Host<app.State, app.Msg>, what: u32) needs { bone.Kit, std.Unsafe } { }

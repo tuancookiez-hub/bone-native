@@ -1,0 +1,75 @@
+/// Drag, swipe and pinch: Android's part. It reports every finger, and holds the lists back while nobody knows yet whose finger it is.
+namespace bone
+
+pub const NO_TAKING: Java = Java { at: 2000, on: c"android/view/ViewParent", name: c"requestDisallowInterceptTouchEvent", sig: c"(Z)V" }
+pub const X_IN: Java = Java { at: 2001, on: c"android/view/MotionEvent", name: c"getX", sig: c"(I)F" }
+pub const Y_IN: Java = Java { at: 2002, on: c"android/view/MotionEvent", name: c"getY", sig: c"(I)F" }
+pub const RAW_X_OF: Java = Java { at: 2003, on: c"android/view/MotionEvent", name: c"getRawX", sig: c"(I)F" }
+pub const RAW_Y_OF: Java = Java { at: 2004, on: c"android/view/MotionEvent", name: c"getRawY", sig: c"(I)F" }
+pub const SET_SEEN: Java = Java { at: 2005, on: c"android/view/View", name: c"setVisibility", sig: c"(I)V" }
+pub const SET_ABOVE: Java = Java { at: 2006, on: c"android/view/View", name: c"setTranslationZ", sig: c"(F)V" }
+pub const SET_SOFT_SHADOW: Java = Java { at: 2007, on: c"android/view/View", name: c"setOutlineAmbientShadowColor", sig: c"(I)V" }
+
+/// What the runtime says about the finger on a view: free, not decided yet, or ours. The phone forgets it with the next finger.
+pub fn DroidHost.moves_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> bool needs { Vm, std.Unsafe } {
+    let n = list_numbers(args)
+    if n.len() != 2 || n[0] < 0.0 { return false }
+    h.grip = n[1].to_u32()
+    // A page that was about to be pulled is not meant any more.
+    if h.grip == TELL_OURS { h.pull = Tug {} }
+    let slot = n[0].to_u64()
+    if slot >= h.parts.len() || h.parts[slot].obj == 0 { return true }
+    h.d.run(h.d.obj(h.parts[slot].obj, PARENT, [0]), NO_TAKING, [jb(h.grip != TELL_FREE)])
+    true
+}
+
+/// Where finger number `i` of an event is, in points from the corner of the screen.
+pub fn DroidHost.finger_at<S, Msg>(h: DroidHost<S, Msg>, e: u64, i: i32, node: u32) -> (f64, f64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let k = h.env.scale
+    if d.get(D_SDK) >= 29 { return ((d.float(e, RAW_X_OF, [ji(i)]) / k).to_f64(), (d.float(e, RAW_Y_OF, [ji(i)]) / k).to_f64()) }
+    let x = d.float(e, RAW_X, [0])
+    let y = d.float(e, RAW_Y, [0])
+    if i == 0 || node == NONE { return ((x / k).to_f64(), (y / k).to_f64()) }
+    // Android 9 tells only the first finger on the screen, and the others inside the view, which may be turned and scaled.
+    let s = h.app.view.tree.nodes[node.to_u64()].style
+    let dx = (d.float(e, X_IN, [ji(i)]) - d.float(e, X_IN, [0])) * s.scale
+    let dy = (d.float(e, Y_IN, [ji(i)]) - d.float(e, Y_IN, [0])) * s.scale
+    let turn = s.rotate * std.f32.PI / 180.0
+    (((x + dx * turn.cos() - dy * turn.sin()) / k).to_f64(), ((y + dx * turn.sin() + dy * turn.cos()) / k).to_f64())
+}
+
+/// Views that keep their place but are not seen, and views above their neighbours.
+pub fn DroidHost.dress_moves<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let node = i.to_u32()
+    if h.app.view.tree.attr(node, K_HIDDEN) != NONE || h.parts[slot].hidden {
+        let hidden = h.app.view.tree.attr_true(node, K_HIDDEN)
+        if hidden != h.parts[slot].hidden { d.run(o, SET_SEEN, [ji(if hidden { 4 } else { 0 })]) }
+        h.parts[slot].hidden = hidden
+    }
+    let s = h.app.view.tree.nodes[i].style
+    let above = if s.z == UNSET { 0.0 } else { s.z }
+    if above != h.parts[slot].above {
+        h.parts[slot].above = above
+        d.run(o, SET_ABOVE, [jf(above * h.env.scale)])
+        // Height makes a shadow on Android. It shows only when the style has one.
+        d.run(o, SET_SOFT_SHADOW, [if s.shadow_color.argb != 0 || above == 0.0 { 0xFF00_0000 } else { 0 }])
+        if s.shadow_color.argb == 0 { d.run(o, SET_SHADOW, [if above == 0.0 { 0xFF00_0000 } else { 0 }]) }
+    }
+}
+
+/// The nearest view above a node that has pages in it and is a page itself is not silent: the page on top is inside it.
+pub fn DroidHost.speak_around<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let (top, count) = h.app.view.tree.top_page()
+    if count < 2 || top == NONE { return }
+    let at = h.app.view.tree.nodes[top.to_u64()].parent
+    while at != NONE {
+        let n = at.to_u64()
+        if h.app.view.tree.nodes[n].flags & F_SCREEN != 0 { h.d.run(h.parts[h.app.view.tree.nodes[n].slot.to_u64()].obj, SET_HEARD, [0]) }
+        at = h.app.view.tree.nodes[n].parent
+    }
+}
+
+/// Whether an event begins a new touch. A second finger on another view begins one of its own there, with another number.
+pub fn Droid.first_finger(d: Droid, e: u64) -> bool needs { Vm, std.Unsafe } { d.int(e, ACTION, [0]) == 0 && d.int(e, FINGER, [0]) == 0 }

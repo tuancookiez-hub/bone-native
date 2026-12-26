@@ -1,0 +1,410 @@
+/// Video, maps and web pages inside the app: Android's part. Its news are 500 to 599; those from 590 come on threads of their own. Its requests to other pages have the same
+/// numbers. Its Java methods have the places 1800 to 1999. The map itself is in framemap.blood.
+namespace bone
+
+pub struct FrameDroid {
+    films: Vec<DroidFilm> = []
+    webs: Vec<DroidWeb> = []
+    maps: Vec<DroidMap> = []
+    /// The number of the newest view, and of the newest script.
+    last: u32 = 0
+    runs: Vec<DroidRun> = []
+    /// Whether the clock of the films runs.
+    ticks: bool = false
+    /// Whether Android says when the app goes out of sight and comes back.
+    life: bool = false
+    /// What hears that another app wants the speaker, and whether a film has it.
+    ear: u64 = 0
+    speaks: bool = false
+    shelf: MapShelf = MapShelf {}
+}
+
+/// Two words of the app's memory for what must be known before the app hears the news, in places of Java methods that this part does not use.
+/// The first says which method of a listener was just called, the second is the note of the film whose controls show.
+priv const D_CALLED: u64 = FOUND + 1990
+priv const D_CONTROLS: u64 = FOUND + 1991
+priv const CALL_BEGINS: u64 = 1
+priv const CALL_ENDS: u64 = 2
+
+/// The note of a film: its player, or 0 while that cannot answer.
+priv const NOTE_WORDS: u64 = 1
+
+pub struct DroidFilm {
+    slot: u32 = NONE
+    box: u64 = 0
+    note: u64 = 0
+    /// Fills the box, and the whole screen when it is asked to. In it is `face`, the picture itself.
+    film: u64 = 0
+    face: u64 = 0
+    surface: u64 = 0
+    player: u64 = 0
+    control: u64 = 0
+    link: str = ""
+    wants: bool = false
+    loops: bool = false
+    quiet: bool = false
+    bare: bool = false
+    from: f64 = 0.0
+    fit: u32 = 0
+    ready: bool = false
+    failed: bool = false
+    told: u32 = 0
+    at: f64 = 0.0
+    /// The size of the picture, and of the view when the picture was last fitted into it.
+    wide: i32 = 0
+    high: i32 = 0
+    room_w: i32 = 0
+    room_h: i32 = 0
+    /// It played when the app went out of sight, or when another app took the speaker for a moment.
+    asleep: bool = false
+    held: bool = false
+    full: bool = false
+    close: u64 = 0
+    back: u64 = 0
+}
+
+pub struct DroidWeb {
+    id: u32 = 0
+    slot: u32 = NONE
+    box: u64 = 0
+    web: u64 = 0
+    asked: str = ""
+    address: str = ""
+    state: str = ""
+    title: str = ""
+    failed: bool = false
+    /// The page to go on with when the view was made anew.
+    goes_on: str = ""
+}
+
+pub struct DroidRun { number: u32, view: u32, name: str }
+
+// Films.
+priv const AT_FILM_FACE: u32 = 501
+priv const AT_FILM_READY: u32 = 502
+priv const AT_FILM_END: u32 = 503
+priv const AT_FILM_BROKE: u32 = 504
+priv const AT_FILM_SIZE: u32 = 505
+priv const AT_FILM_CONTROL: u32 = 506
+priv const AT_FILM_TICK: u32 = 507
+priv const AT_FILM_LAID: u32 = 508
+priv const AT_FILM_FIT: u32 = 509
+priv const AT_FILM_CLOSE: u32 = 510
+priv const AT_FILM_TAP: u32 = 511
+priv const AT_FRAME_LIFE: u32 = 512
+priv const AT_FILM_SPEAKER: u32 = 513
+// Web pages.
+priv const AT_WEB_PAGE: u32 = 520
+priv const AT_WEB_CHROME: u32 = 521
+priv const AT_WEB_RAN: u32 = 522
+
+/// The app's own files, as a web page of Android calls them.
+priv const WEB_HOME: str = "file:///android_asset/"
+
+priv const NEW_PLAYER: Java = Java { at: 1800, on: c"android/media/MediaPlayer", name: c"<init>", sig: c"()V" }
+priv const PLAYER_FROM: Java = Java { at: 1801, on: c"android/media/MediaPlayer", name: c"setDataSource", sig: c"(Landroid/content/Context;Landroid/net/Uri;)V" }
+priv const PLAYER_ASSET: Java = Java { at: 1802, on: c"android/media/MediaPlayer", name: c"setDataSource", sig: c"(Landroid/content/res/AssetFileDescriptor;)V" }
+priv const PLAYER_FILE: Java = Java { at: 1803, on: c"android/media/MediaPlayer", name: c"setDataSource", sig: c"(Ljava/lang/String;)V" }
+priv const PLAYER_PREPARE: Java = Java { at: 1804, on: c"android/media/MediaPlayer", name: c"prepareAsync", sig: c"()V" }
+priv const PLAYER_START: Java = Java { at: 1805, on: c"android/media/MediaPlayer", name: c"start", sig: c"()V" }
+priv const PLAYER_PAUSE: Java = Java { at: 1806, on: c"android/media/MediaPlayer", name: c"pause", sig: c"()V" }
+priv const PLAYER_SEEK: Java = Java { at: 1807, on: c"android/media/MediaPlayer", name: c"seekTo", sig: c"(JI)V" }
+priv const PLAYER_PLAYS: Java = Java { at: 1808, on: c"android/media/MediaPlayer", name: c"isPlaying", sig: c"()Z" }
+priv const PLAYER_NOW: Java = Java { at: 1809, on: c"android/media/MediaPlayer", name: c"getCurrentPosition", sig: c"()I" }
+priv const PLAYER_LONG: Java = Java { at: 1810, on: c"android/media/MediaPlayer", name: c"getDuration", sig: c"()I" }
+priv const PLAYER_LOOPS: Java = Java { at: 1811, on: c"android/media/MediaPlayer", name: c"setLooping", sig: c"(Z)V" }
+priv const PLAYER_LOUD: Java = Java { at: 1812, on: c"android/media/MediaPlayer", name: c"setVolume", sig: c"(FF)V" }
+priv const PLAYER_END: Java = Java { at: 1813, on: c"android/media/MediaPlayer", name: c"release", sig: c"()V" }
+priv const PLAYER_ON: Java = Java { at: 1814, on: c"android/media/MediaPlayer", name: c"setSurface", sig: c"(Landroid/view/Surface;)V" }
+priv const PLAYER_SESSION: Java = Java { at: 1815, on: c"android/media/MediaPlayer", name: c"getAudioSessionId", sig: c"()I" }
+priv const ON_READY: Java = Java { at: 1816, on: c"android/media/MediaPlayer", name: c"setOnPreparedListener", sig: c"(Landroid/media/MediaPlayer$$OnPreparedListener;)V" }
+priv const ON_END: Java = Java { at: 1817, on: c"android/media/MediaPlayer", name: c"setOnCompletionListener", sig: c"(Landroid/media/MediaPlayer$$OnCompletionListener;)V" }
+priv const ON_BROKE: Java = Java { at: 1818, on: c"android/media/MediaPlayer", name: c"setOnErrorListener", sig: c"(Landroid/media/MediaPlayer$$OnErrorListener;)V" }
+priv const ON_SIZE: Java = Java { at: 1819, on: c"android/media/MediaPlayer", name: c"setOnVideoSizeChangedListener", sig: c"(Landroid/media/MediaPlayer$$OnVideoSizeChangedListener;)V" }
+priv const OPEN_ASSET: Java = Java { at: 1820, on: c"android/content/res/AssetManager", name: c"openFd", sig: c"(Ljava/lang/String;)Landroid/content/res/AssetFileDescriptor;" }
+priv const CLOSE_ASSET: Java = Java { at: 1821, on: c"android/content/res/AssetFileDescriptor", name: c"close", sig: c"()V" }
+priv const NEW_FACE: Java = Java { at: 1822, on: c"android/view/TextureView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+priv const ON_FACE: Java = Java { at: 1823, on: c"android/view/TextureView", name: c"setSurfaceTextureListener", sig: c"(Landroid/view/TextureView$$SurfaceTextureListener;)V" }
+priv const NEW_SURFACE: Java = Java { at: 1824, on: c"android/view/Surface", name: c"<init>", sig: c"(Landroid/graphics/SurfaceTexture;)V" }
+priv const END_SURFACE: Java = Java { at: 1825, on: c"android/view/Surface", name: c"release", sig: c"()V" }
+priv const NEW_CONTROL: Java = Java { at: 1826, on: c"android/widget/MediaController", name: c"<init>", sig: c"(Landroid/content/Context;Z)V" }
+priv const CONTROL_OF: Java = Java { at: 1827, on: c"android/widget/MediaController", name: c"setMediaPlayer", sig: c"(Landroid/widget/MediaController$$MediaPlayerControl;)V" }
+priv const CONTROL_AT: Java = Java { at: 1828, on: c"android/widget/MediaController", name: c"setAnchorView", sig: c"(Landroid/view/View;)V" }
+priv const CONTROL_SHOW: Java = Java { at: 1829, on: c"android/widget/MediaController", name: c"show", sig: c"(I)V" }
+priv const CONTROL_HIDE: Java = Java { at: 1830, on: c"android/widget/MediaController", name: c"hide", sig: c"()V" }
+priv const CONTROL_SHOWS: Java = Java { at: 1831, on: c"android/widget/MediaController", name: c"isShowing", sig: c"()Z" }
+priv const BACK_COLOR: Java = Java { at: 1832, on: c"android/view/View", name: c"setBackgroundColor", sig: c"(I)V" }
+priv const HEAR_LIFE: Java = Java { at: 1833, on: c"android/app/Application", name: c"registerActivityLifecycleCallbacks", sig: c"(Landroid/app/Application$$ActivityLifecycleCallbacks;)V" }
+priv const TAKE_SPEAKER: Java = Java { at: 1834, on: c"android/media/AudioManager", name: c"requestAudioFocus", sig: c"(Landroid/media/AudioManager$$OnAudioFocusChangeListener;II)I" }
+priv const GIVE_SPEAKER: Java = Java { at: 1835, on: c"android/media/AudioManager", name: c"abandonAudioFocus", sig: c"(Landroid/media/AudioManager$$OnAudioFocusChangeListener;)I" }
+pub const FILES_DIR: Java = Java { at: 1836, on: c"android/content/Context", name: c"getFilesDir", sig: c"()Ljava/io/File;" }
+
+priv const FIND_METHOD: Java = Java { at: 1837, on: c"java/lang/Class", name: c"getMethod", sig: c"(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" }
+priv const RUN_METHOD: Java = Java { at: 1838, on: c"java/lang/reflect/Method", name: c"invoke", sig: c"(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;" }
+
+priv const NEW_WEB: Java = Java { at: 1850, on: c"android/webkit/WebView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+priv const WEB_SETUP: Java = Java { at: 1851, on: c"android/webkit/WebView", name: c"getSettings", sig: c"()Landroid/webkit/WebSettings;" }
+priv const WEB_GUIDE: Java = Java { at: 1852, on: c"android/webkit/WebView", name: c"setWebViewClient", sig: c"(Landroid/webkit/WebViewClient;)V" }
+priv const WEB_CHROME: Java = Java { at: 1853, on: c"android/webkit/WebView", name: c"setWebChromeClient", sig: c"(Landroid/webkit/WebChromeClient;)V" }
+priv const WEB_LOAD: Java = Java { at: 1854, on: c"android/webkit/WebView", name: c"loadUrl", sig: c"(Ljava/lang/String;)V" }
+priv const WEB_WORDS: Java = Java { at: 1855, on: c"android/webkit/WebView", name: c"loadDataWithBaseURL", sig: c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V" }
+priv const WEB_BACK: Java = Java { at: 1856, on: c"android/webkit/WebView", name: c"goBack", sig: c"()V" }
+priv const WEB_FORWARD: Java = Java { at: 1857, on: c"android/webkit/WebView", name: c"goForward", sig: c"()V" }
+priv const WEB_CAN_BACK: Java = Java { at: 1858, on: c"android/webkit/WebView", name: c"canGoBack", sig: c"()Z" }
+priv const WEB_CAN_FORWARD: Java = Java { at: 1859, on: c"android/webkit/WebView", name: c"canGoForward", sig: c"()Z" }
+priv const WEB_RELOAD: Java = Java { at: 1860, on: c"android/webkit/WebView", name: c"reload", sig: c"()V" }
+priv const WEB_STOP: Java = Java { at: 1861, on: c"android/webkit/WebView", name: c"stopLoading", sig: c"()V" }
+priv const WEB_RUN: Java = Java { at: 1862, on: c"android/webkit/WebView", name: c"evaluateJavascript", sig: c"(Ljava/lang/String;Landroid/webkit/ValueCallback;)V" }
+priv const WEB_ADDRESS: Java = Java { at: 1863, on: c"android/webkit/WebView", name: c"getUrl", sig: c"()Ljava/lang/String;" }
+priv const WEB_END: Java = Java { at: 1864, on: c"android/webkit/WebView", name: c"destroy", sig: c"()V" }
+priv const WEB_SLEEP: Java = Java { at: 1865, on: c"android/webkit/WebView", name: c"onPause", sig: c"()V" }
+priv const WEB_WAKE: Java = Java { at: 1866, on: c"android/webkit/WebView", name: c"onResume", sig: c"()V" }
+priv const SETUP_SCRIPTS: Java = Java { at: 1867, on: c"android/webkit/WebSettings", name: c"setJavaScriptEnabled", sig: c"(Z)V" }
+priv const SETUP_STORE: Java = Java { at: 1868, on: c"android/webkit/WebSettings", name: c"setDomStorageEnabled", sig: c"(Z)V" }
+priv const SETUP_WIDE: Java = Java { at: 1869, on: c"android/webkit/WebSettings", name: c"setUseWideViewPort", sig: c"(Z)V" }
+priv const SETUP_WHOLE: Java = Java { at: 1870, on: c"android/webkit/WebSettings", name: c"setLoadWithOverviewMode", sig: c"(Z)V" }
+priv const SETUP_ZOOM: Java = Java { at: 1871, on: c"android/webkit/WebSettings", name: c"setBuiltInZoomControls", sig: c"(Z)V" }
+priv const SETUP_NO_BUTTONS: Java = Java { at: 1872, on: c"android/webkit/WebSettings", name: c"setDisplayZoomControls", sig: c"(Z)V" }
+priv const SETUP_FILES: Java = Java { at: 1873, on: c"android/webkit/WebSettings", name: c"setAllowFileAccess", sig: c"(Z)V" }
+priv const ASKED_URL: Java = Java { at: 1874, on: c"android/webkit/WebResourceRequest", name: c"getUrl", sig: c"()Landroid/net/Uri;" }
+priv const ASKED_MAIN: Java = Java { at: 1875, on: c"android/webkit/WebResourceRequest", name: c"isForMainFrame", sig: c"()Z" }
+priv const FAULT_WORDS: Java = Java { at: 1876, on: c"android/webkit/WebResourceError", name: c"getDescription", sig: c"()Ljava/lang/CharSequence;" }
+priv const UNSAFE_STOP: Java = Java { at: 1877, on: c"android/webkit/SslErrorHandler", name: c"cancel", sig: c"()V" }
+priv const PROMPT_YES: Java = Java { at: 1878, on: c"android/webkit/JsPromptResult", name: c"confirm", sig: c"(Ljava/lang/String;)V" }
+// Our own two, from tools/classes.blood. They hand everything to the listener that they are made with.
+priv const NEW_PAGE_EAR: Java = Java { at: 1879, on: c"bone/Page", name: c"<init>", sig: c"(Ljava/lang/reflect/InvocationHandler;)V" }
+priv const NEW_CHROME_EAR: Java = Java { at: 1880, on: c"bone/Chrome", name: c"<init>", sig: c"(Ljava/lang/reflect/InvocationHandler;)V" }
+
+// What java.blood does not have: calls whose failure matters, and those that answer with long numbers.
+
+/// The function in place `n` of Java's table.
+priv fn frame_f(d: Droid, n: u64) -> u64 needs { std.Unsafe } { frame_peek(frame_peek(d.env, 0), n) }
+
+pub fn frame_peek(at: u64, i: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).read() }
+
+pub fn frame_poke(at: u64, i: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).write(v) }
+
+priv fn frame_member(d: Droid, m: Java) -> u64 needs { Vm, std.Unsafe } {
+    let class = d.class(m.on)
+    if class == 0 { return 0 }
+    let id = Vm.member(frame_f(d, 33), d.env, class, m.name, m.sig)
+    if d.calm() { id } else { 0 }
+}
+
+/// False when Java threw something.
+pub fn frame_try(d: Droid, o: u64, m: Java, args: [u64]) -> bool needs { Vm, std.Unsafe } {
+    let id = frame_member(d, m)
+    if o == 0 || id == 0 { return false }
+    Vm.call_none(frame_f(d, 63), d.env, o, id, args)
+    d.calm()
+}
+
+pub fn frame_long(d: Droid, o: u64, m: Java) -> u64 needs { Vm, std.Unsafe } {
+    let id = frame_member(d, m)
+    if o == 0 || id == 0 { return 0 }
+    let r = Vm.call_word(frame_f(d, 54), d.env, o, id, [0])
+    if d.calm() { r } else { 0 }
+}
+
+/// A number of double width, such as a place on earth. The table's own call gives it back where only such numbers live, so Java puts it into an
+/// object first, and that says it as a text.
+pub fn frame_real(d: Droid, o: u64, on: std.ffi.CStr, name: std.ffi.CStr) -> f64 needs { Vm, std.Unsafe } {
+    let n = list_numbers(d.str(d.obj(d.obj(d.class(on), FIND_METHOD, [d.plain(name), 0]), RUN_METHOD, [o, 0])))
+    if n.is_empty() { 0.0 } else { n[0] }
+}
+
+/// How many entries a list of Java has.
+pub fn frame_count(d: Droid, list: u64) -> u64 needs { Vm, std.Unsafe } { if list == 0 { 0 } else { Vm.word1(frame_f(d, 171), d.env, list) & 0x7FFF_FFFF } }
+
+/// Fills whatever it is put into.
+priv fn frame_whole(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.make(NEW_PLACE, [ji(-1), ji(-1), ji(119)]) }
+
+/// Where a file is, from `file:///...`, `file:/...`, a plain path, or `file:...` in the app's own folder.
+pub fn frame_file(d: Droid, link: str) -> str needs { Vm, std.Unsafe } {
+    if link.starts_with("file:///") { return link[7..link.len()].clone() }
+    if link.starts_with("file:/") { return link[5..link.len()].clone() }
+    if link.starts_with("/") { return link.clone() }
+    let home = d.str(d.obj(d.get(D_ACTIVITY), FILES_DIR, [0]))
+    "$home/${link[5..link.len()]}"
+}
+
+// The way in for the host.
+
+/// A new view. The caller holds it. What it shows is made when it is dressed, because Android finds our own classes only then.
+pub fn DroidHost.frame_make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) -> u64 needs { Vm, std.Unsafe } {
+    let d = h.d
+    let box = d.hold(d.make(NEW_BOX, [d.get(D_ACTIVITY)]))
+    let at = slot.to_u32()
+    h.frame.last += 1
+    // A new page of Android makes all views again, without a word about the old ones. What they showed goes on.
+    if view == V_VIDEO {
+        let from: f64 = 0.0
+        for k in 0..h.frame.films.len() {
+            if h.frame.films[k].slot != at { continue }
+            from = h.frame.films[k].at
+            film_end(d, mut h.frame.films[k])
+            d.let_go(h.frame.films[k].box)
+            let _ = try h.frame.films.swap_remove(k)
+            break
+        }
+        h.frame.films.push(DroidFilm { slot: at, box, at: from })
+    }
+    if view == V_WEB {
+        let goes_on = ""
+        for k in 0..h.frame.webs.len() {
+            if h.frame.webs[k].slot != at { continue }
+            goes_on = h.frame.webs[k].address.clone()
+            web_end(d, mut h.frame.webs[k])
+            d.let_go(h.frame.webs[k].box)
+            let _ = try h.frame.webs.swap_remove(k)
+            break
+        }
+        h.frame.webs.push(DroidWeb { id: h.frame.last, slot: at, box, goes_on: move goes_on })
+    }
+    if view == V_MAP { h.map_make(at, box, h.frame.last) }
+    box
+}
+
+pub fn DroidHost.frame_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+    if view == V_VIDEO { h.film_dress(slot.to_u32(), i.to_u32()) }
+    if view == V_WEB { h.web_dress(slot.to_u32(), i.to_u32()) }
+    if view == V_MAP { h.map_dress(slot.to_u32(), i.to_u32()) }
+}
+
+pub fn DroidHost.frame_drop<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let at = slot.to_u32()
+    for k in 0..h.frame.films.len() {
+        if h.frame.films[k].slot != at { continue }
+        if h.frame.films[k].full { h.film_bars() }
+        film_end(d, mut h.frame.films[k])
+        d.let_go(h.frame.films[k].box)
+        let _ = try h.frame.films.swap_remove(k)
+        h.film_silence()
+        break
+    }
+    for k in 0..h.frame.webs.len() {
+        if h.frame.webs[k].slot != at { continue }
+        web_end(d, mut h.frame.webs[k])
+        d.let_go(h.frame.webs[k].box)
+        let _ = try h.frame.webs.swap_remove(k)
+        break
+    }
+    for k in 0..h.frame.maps.len() {
+        if h.frame.maps[k].slot != at { continue }
+        map_end(d, mut h.frame.maps[k])
+        d.let_go(h.frame.maps[k].box)
+        let _ = try h.frame.maps.swap_remove(k)
+        break
+    }
+}
+
+/// Asks Android to say when the app goes out of sight. Once for the life of the process.
+pub fn DroidHost.frame_life<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.frame.life { return }
+    h.frame.life = true
+    h.d.run(h.d.whole(), HEAR_LIFE, [h.d.listener(c"android/app/Application$$ActivityLifecycleCallbacks", AT_FRAME_LIFE, 0)])
+}
+
+/// What the app asks for by name.
+pub fn DroidHost.frame_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    if module != "video" && module != "web" && module != "map" { return .Unknown }
+    let d = h.d
+    let (slot, n) = h.app.view.tree.frame_named(args)
+    if slot == NONE { return .No }
+    if module == "map" { return if h.map_call(slot, method, n) { .Yes } else { .No } }
+    if module == "video" {
+        for k in 0..h.frame.films.len() {
+            if h.frame.films[k].slot != slot || h.frame.films[k].player == 0 || n.is_empty() { continue }
+            if method == "seek" {
+                h.frame.films[k].at = n[0]
+                if h.frame.films[k].ready { film_go(d, h.frame.films[k].player, n[0]) }
+                view_says(mut h.replies, slot, "at ${n[0]}")
+            } else if method == "full" {
+                h.film_whole(k, n[0] > 0.0)
+            } else {
+                return .No
+            }
+            return .Yes
+        }
+        return .No
+    }
+    for k in 0..h.frame.webs.len() {
+        if h.frame.webs[k].slot != slot { continue }
+        if h.frame.webs[k].web == 0 {
+            // Android ended the page. It comes back with a new view.
+            if method != "reload" || !h.frame.webs[k].failed { return .No }
+            let address = h.frame.webs[k].address.clone()
+            if address.len() == 0 || !h.web_begin(k) { return .No }
+            h.frame.webs[k].failed = false
+            d.run(h.frame.webs[k].web, WEB_LOAD, [d.words(address)])
+            return .Yes
+        }
+        let web = h.frame.webs[k].web
+        if method == "back" {
+            if d.yes(web, WEB_CAN_BACK, [0]) { d.run(web, WEB_BACK, [0]) }
+        } else if method == "forward" {
+            if d.yes(web, WEB_CAN_FORWARD, [0]) { d.run(web, WEB_FORWARD, [0]) }
+        } else if method == "reload" {
+            d.run(web, WEB_RELOAD, [0])
+        } else if method == "stop" {
+            d.run(web, WEB_STOP, [0])
+        } else if method == "run" {
+            let t = list_words(args)
+            if t.len() != 2 { return .No }
+            h.frame.last += 1
+            h.frame.runs.push(DroidRun { number: h.frame.last, view: h.frame.webs[k].id, name: t[0].clone() })
+            d.run(web, WEB_RUN, [d.words(t[1]), d.listener(c"android/webkit/ValueCallback", AT_WEB_RAN, h.frame.last.to_u64())])
+        } else {
+            return .No
+        }
+        return .Yes
+    }
+    .No
+}
+
+/// A listener of this part heard something. False when the app need not know.
+pub fn DroidHost.frame_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    if what == AT_FRAME_LIFE {
+        let change = h.d.get(D_CALLED)
+        if change != 0 { h.frame_sleeps(mut w, change == CALL_ENDS) }
+    } else if what == AT_WEB_PAGE || what == AT_WEB_CHROME {
+        h.web_event(mut w, about, args)
+    } else if what == AT_WEB_RAN {
+        h.web_ran(mut w, about.to_u32(), h.d.str(h.d.item(args, 0)))
+    } else if what >= AT_MAP_FIRST {
+        h.map_event(mut w, what, about, args)
+    } else {
+        h.film_event(mut w, what, about, args)
+    }
+    !w.words.is_empty()
+}
+
+/// Another page has answered (`AT_RESULT`: `code` is -1 for yes, `intent` its answer), or the person was asked for a permission
+/// (`AT_ANSWERED`: look with `d.may`).
+pub fn DroidHost.frame_result<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, request: u32, code: i32, intent: u64) needs { Vm, std.Unsafe } {
+    if what == AT_ANSWERED && request == MAP_ASKS { h.map_answered(mut w) }
+}
+
+/// The first page is open, or the app is back in front.
+pub fn DroidHost.frame_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first: bool) needs { Vm, std.Unsafe } { }
+
+/// What a listener gives back to Android. Those that return a truth need `d.box_bool`, or the app crashes. It must not touch the app.
+pub fn Droid.frame_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs { Vm, std.Unsafe } {
+    if kind == AT_FILM_BROKE || kind == AT_MAP_TOUCH { return d.box_bool(true) }
+    if kind == AT_WEB_PAGE || kind == AT_WEB_CHROME { return web_answer(d, args) }
+    if kind == AT_FILM_CONTROL { return film_answer(d, name, args) }
+    if kind == AT_FILM_FACE {
+        d.set(D_CALLED, if name == "onSurfaceTextureAvailable" { CALL_BEGINS } else if name == "onSurfaceTextureDestroyed" { CALL_ENDS } else { 0 })
+        // Only one of them wants an answer: Android may throw the surface away.
+        return d.box_bool(true)
+    }
+    if kind == AT_FRAME_LIFE {
+        let ours = d.same(d.item(args, 0), d.get(D_ACTIVITY))
+        d.set(D_CALLED, if !ours { 0 } else if name == "onActivityStarted" { CALL_BEGINS } else if name == "onActivityStopped" { CALL_ENDS } else { 0 })
+    }
+    0
+}
+
+/// On a thread of its own. It must not touch the app: `d.later(kind, about, 0)` brings the result to `frame_event`.
+pub fn Droid.frame_work(d: Droid, kind: u32, about: u64, args: u64) needs { Vm, std.Unsafe } { d.map_work(kind, about) }

@@ -1,0 +1,97 @@
+namespace bone
+
+/// Another page has answered, a permission was asked for, and a new wish came from outside: what `bone.Main` hears.
+pub const AT_RESULT: u32 = 80
+pub const AT_ANSWERED: u32 = 81
+pub const AT_INTENT: u32 = 82
+
+/// The first number of each part. See the head of its file.
+pub const AT_PICK_FIRST: u32 = 100
+pub const AT_FRAME_FIRST: u32 = 500
+pub const AT_PERSON_FIRST: u32 = 200
+pub const AT_SHOP_FIRST: u32 = 300
+pub const AT_LIVE_FIRST: u32 = 400
+
+pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let did: Did = .Unknown
+    if HAS_PICK && did == .Unknown { did = h.pick_call(token, module, method, args) }
+    if HAS_FRAME && did == .Unknown { did = h.frame_call(token, module, method, args) }
+    if HAS_PERSON && did == .Unknown { did = h.person_call(token, module, method, args) }
+    if HAS_SHOP && did == .Unknown { did = h.shop_call(token, module, method, args) }
+    if did == .Unknown { did = h.live_call(token, module, method, args) }
+    did
+}
+
+/// False when the app need not hear of it.
+pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    if what == AT_INTENT {
+        if HAS_PERSON { h.person_intent(mut w, args) }
+        if HAS_SHOP { h.shop_intent(mut w, args) }
+        return !w.words.is_empty()
+    }
+    if what == AT_RESULT || what == AT_ANSWERED {
+        let request = (about >> 32).to_u32()
+        let code = (about & 0xFFFF_FFFF).to_u32().to_i32()
+        if HAS_PICK && request / 100 == 100 / 100 { h.pick_result(mut w, what, request, code, args) }
+        if HAS_FRAME && request / 100 == 500 / 100 { h.frame_result(mut w, what, request, code, args) }
+        if HAS_PERSON && request / 100 == 200 / 100 { h.person_result(mut w, what, request, code, args) }
+        if HAS_SHOP && request / 100 == 300 / 100 { h.shop_result(mut w, what, request, code, args) }
+        if request / 100 == 400 / 100 { h.live_result(mut w, what, request, code, args) }
+        return !w.words.is_empty()
+    }
+    match what / 100 {
+        1 => if HAS_PICK { h.pick_event(mut w, what, about, args) } else { false }
+        5 => if HAS_FRAME { h.frame_event(mut w, what, about, args) } else { false }
+        2 => if HAS_PERSON { h.person_event(mut w, what, about, args) } else { false }
+        3 => if HAS_SHOP { h.shop_event(mut w, what, about, args) } else { false }
+        4 => h.live_event(mut w, what, about, args)
+        _ => false
+    }
+}
+
+pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first: bool) needs { Vm, std.Unsafe } {
+    if HAS_PICK { h.pick_look(mut w, first) }
+    if HAS_FRAME { h.frame_look(mut w, first) }
+    if HAS_PERSON { h.person_look(mut w, first) }
+    if HAS_SHOP { h.shop_look(mut w, first) }
+    h.live_look(mut w, first)
+}
+
+pub fn Droid.more_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs { Vm, std.Unsafe } {
+    match kind / 100 {
+        1 => if HAS_PICK { d.pick_answer(kind, name, args) } else { 0 }
+        5 => if HAS_FRAME { d.frame_answer(kind, name, args) } else { 0 }
+        2 => if HAS_PERSON { d.person_answer(kind, name, args) } else { 0 }
+        3 => if HAS_SHOP { d.shop_answer(kind, name, args) } else { 0 }
+        4 => d.live_answer(kind, name, args)
+        _ => 0
+    }
+}
+
+/// True when this belongs on the thread it came on.
+pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    if kind < 100 || kind % 100 < 90 { return false }
+    match kind / 100 {
+        1 => if HAS_PICK { d.pick_work(kind, about, args) } else {  }
+        5 => if HAS_FRAME { d.frame_work(kind, about, args) } else {  }
+        2 => if HAS_PERSON { d.person_work(kind, about, args) } else {  }
+        3 => if HAS_SHOP { d.shop_work(kind, about, args) } else {  }
+        4 => d.live_work(kind, about, args)
+        _ => {}
+    }
+    true
+}
+
+pub fn DroidHost.more_make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) -> u64 needs { Vm, std.Unsafe } {
+    if HAS_PICK && view == V_DATE { h.pick_make(slot, view) } else if HAS_FRAME && view != V_DATE { h.frame_make(slot, view) } else { h.d.make(NEW_BOX, [h.d.get(D_ACTIVITY)]) }
+}
+
+pub fn DroidHost.more_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+    if HAS_PICK && view == V_DATE { h.pick_dress(o, i, slot, view) }
+    if HAS_FRAME && view != V_DATE { h.frame_dress(o, i, slot, view) }
+}
+
+pub fn DroidHost.more_drop<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+    if HAS_PICK && view == V_DATE { h.pick_drop(o, slot, view) }
+    if HAS_FRAME && view != V_DATE { h.frame_drop(o, slot, view) }
+}

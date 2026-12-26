@@ -55,12 +55,12 @@ pub const D_PULL: u64 = 25
 pub const D_ROLE_CLASS: u64 = 26
 priv const FOUND: u64 = 32
 /// Our other classes, and Java itself, for threads that it does not know.
-pub const D_KEYS: u64 = 1000
-pub const D_NEWS: u64 = 1001
-pub const D_VM: u64 = 1002
+pub const D_KEYS: u64 = 3000
+pub const D_NEWS: u64 = 3001
+pub const D_VM: u64 = 3002
 /// One helper of the screen reader for each kind of view: six roles, and for each no switch, off and on.
-pub const D_ROLES: u64 = 1003
-pub const D_WORDS: u64 = 1024
+pub const D_ROLES: u64 = 3003
+pub const D_WORDS: u64 = 3072
 
 /// Android as one thread sees it: the table of this thread, and the app's memory.
 @derive(Copy)
@@ -138,6 +138,14 @@ pub fn Droid.float(d: Droid, o: u64, m: Java, args: [u64]) -> f32 needs { Vm, st
     if o == 0 || id == 0 { return 0.0 }
     let r = Vm.call_float(d.f(57), d.env, o, id, args)
     if d.calm() { r } else { 0.0 }
+}
+
+/// For methods that answer with a long number, such as a time.
+pub fn Droid.long(d: Droid, o: u64, m: Java, args: [u64]) -> i64 needs { Vm, std.Unsafe } {
+    let id = d.id(m, false)
+    if o == 0 || id == 0 { return 0 }
+    let r = Vm.call_word(d.f(54), d.env, o, id, args)
+    if d.calm() { r.to_i64() } else { 0 }
 }
 
 pub fn Droid.run(d: Droid, o: u64, m: Java, args: [u64]) needs { Vm, std.Unsafe } {
@@ -335,8 +343,8 @@ priv fn keep(s: str) -> u64 needs { Vm, std.Unsafe } {
 pub struct Behind { pub name: str, pub types: str, pub call: u64 }
 
 /// Our classes in the app, which tools/classes.blood wrote: `Bone` hears all listeners, `Role` answers a screen reader, `Keys` and
-/// `News` hear the buttons outside the app, the headphones and the alarm, `Night` keeps the sound alive.
-pub fn Droid.teach(d: Droid, move bone: Behind, move role: Behind, move keys: Vec<Behind>, move news: Behind, move night: Behind) -> bool needs { Vm, std.Unsafe } {
+/// `News` hear the buttons outside the app, the headphones and the alarm, `Night` keeps the sound alive, `Main` is the page itself.
+pub fn Droid.teach(d: Droid, move bone: Behind, move role: Behind, move keys: Vec<Behind>, move news: Behind, move night: Behind, move page: Vec<Behind>) -> bool needs { Vm, std.Unsafe } {
     let loader = d.hold(d.obj(d.get(D_ACTIVITY), LOADER, [0]))
     let class = d.learn(loader, "bone.Bone", [move bone])
     if class == 0 { return false }
@@ -346,6 +354,7 @@ pub fn Droid.teach(d: Droid, move bone: Behind, move role: Behind, move keys: Ve
     d.set(D_KEYS, d.learn(loader, "bone.Keys", keys))
     d.set(D_NEWS, d.learn(loader, "bone.News", [move news]))
     let _ = d.learn(loader, "bone.Night", [move night])
+    let _ = d.learn(loader, "bone.Main", page)
     let vm: u64 = 0
     let _ = Vm.which(d.f(219), d.env, mut vm)
     d.set(D_VM, vm)
@@ -406,6 +415,32 @@ pub fn Droid.ear(d: Droid, class: u64, kind: u32, what: u64) -> u64 needs { Vm, 
     let bone = Vm.word1(d.f(27), d.env, class)
     Vm.none3(d.f(110), d.env, bone, Vm.member(d.f(94), d.env, class, c"id", c"J"), note)
     bone
+}
+
+/// An object of one of the classes in tools/classes.blood whose calls all go to Blood, for callbacks of Android that are no interface, such as
+/// "bone.Unlock". Its news come like those of `listener`. What it was given is the list `args`: the method's name first (see `told`), then its
+/// arguments, numbers and truths as objects. 0 when the app has no such class, because its Info.plist does not ask for it.
+pub fn Droid.teller(d: Droid, name: str, kind: u32, what: u64) -> u64 needs { Vm, std.Unsafe } {
+    let loader = d.get(D_LOADER)
+    let class = d.obj_quiet(loader, LOAD, [d.words(name)])
+    if class == 0 { return 0 }
+    let make = Vm.member(d.f(33), d.env, class, c"<init>", c"(Ljava/lang/reflect/InvocationHandler;)V")
+    if !d.calm() || make == 0 { return 0 }
+    let o = Vm.call_word(d.f(30), d.env, class, make, [d.ear(d.get(D_CLASS), kind, what)])
+    if d.calm() { o } else { 0 }
+}
+
+/// Which method of a `teller` was called.
+pub fn Droid.told(d: Droid, args: u64) -> str needs { Vm, std.Unsafe } { d.str(d.item(args, 0)) }
+
+/// A call whose failure is no fault, so nothing is written into the phone's log.
+priv fn Droid.obj_quiet(d: Droid, o: u64, m: Java, args: [u64]) -> u64 needs { Vm, std.Unsafe } {
+    let id = d.id(m, false)
+    if o == 0 || id == 0 { return 0 }
+    let r = Vm.call_word(d.f(36), d.env, o, id, args)
+    if Vm.word1(d.f(228), d.env, 0) & 255 == 0 { return r }
+    Vm.none0(d.f(17), d.env)
+    0
 }
 
 /// Reads what a listener stands for. `env` is Android's table on the thread that calls.

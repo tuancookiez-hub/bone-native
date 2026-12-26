@@ -16,11 +16,31 @@ pub fn Cut.str(mut c: Cut, w: Vec<u32>) -> str {
     out.into_str_lossy()
 }
 
-/// The values themselves are read from the tree, so here they are only stepped over.
-pub fn Cut.skip_props(mut c: Cut, w: Vec<u32>) {
+/// What a list of changes does to a view, from little to much. A phone redoes only as much of it.
+/// It moves, turns, grows or fades, as in every frame of an animation.
+pub const CHANGE_MOVES: u32 = 1
+/// Its box has other colours, corners or another shadow, and keeps its size.
+pub const CHANGE_PAINT: u32 = 2
+/// The words or shapes inside it are others.
+pub const CHANGE_INSIDE: u32 = 4
+/// Anything else. Only this can change a size, so only then is the page laid out again.
+pub const CHANGE_REST: u32 = 8
+
+priv fn change_of(key: u32) -> u32 {
+    if key == K_TRANSFORM || key == K_OPACITY { return CHANGE_MOVES }
+    if key == K_BACKGROUND_COLOR || key == K_BORDER_COLOR || key == K_BOX_SHADOW || key == K_EXPERIMENTAL_BACKGROUND_IMAGE { return CHANGE_PAINT }
+    if key == K_BORDER_RADIUS || key == K_BORDER_TOP_LEFT_RADIUS || key == K_BORDER_TOP_RIGHT_RADIUS || key == K_BORDER_BOTTOM_LEFT_RADIUS || key == K_BORDER_BOTTOM_RIGHT_RADIUS { return CHANGE_PAINT }
+    CHANGE_REST
+}
+
+/// The values themselves are read from the tree, so here they are only stepped over. Returns what they do to the view.
+pub fn Cut.skip_props(mut c: Cut, w: Vec<u32>) -> u32 {
     let count = c.next(w)
+    let does: u32 = 0
     for _ in 0..count {
-        let kind = c.next(w) >> 16
+        let head = c.next(w)
+        let kind = head >> 16
+        does |= change_of(head & 0xFFFF)
         if kind == T_STR || kind == T_JSON || kind == T_ASSET {
             c.at += (w[c.at].to_u64() + 3) / 4 + 1
         } else if kind == T_TRANSFORM {
@@ -33,4 +53,5 @@ pub fn Cut.skip_props(mut c: Cut, w: Vec<u32>) {
             c.at += 1
         }
     }
+    does
 }

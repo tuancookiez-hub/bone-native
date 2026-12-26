@@ -1,0 +1,131 @@
+/// Drag, swipe and pinch: the iPhone's part. It keeps the scroll views of iOS away from fingers that belong to one of our views.
+///
+/// Settings are made through `setValuesForKeysWithDictionary:`, which every object of iOS has, so the hosts need nothing more than `Kit`.
+/// `MovesKit` is only for the function that iOS itself calls.
+namespace bone
+
+pub extern service MovesKit {
+    @c_symbol("bone_moves_begin") fn may_begin() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
+    fn method_of(class: Obj, sel: Sel) -> u64 = "class_getMethodImplementation";
+    @indirect fn ask_above(f: u64, this: u64, sel: u64, g: u64) -> u64;
+    @objc("panGestureRecognizer") fn pan(o: Obj) -> u64;
+    @objc("numberOfTouches") fn fingers(o: Obj) -> u64;
+    @objc("hitTest:withEvent:") fn hit(o: Obj, move p: Pair, event: u64) -> u64;
+}
+
+/// The front door calls this once, before there is a scroll view.
+pub fn moves_open() needs { Kit, MovesKit } {
+    let _ = Kit.add_method(Kit.class(c"BoneScroll"), Kit.sel(c"gestureRecognizerShouldBegin:"), MovesKit.may_begin().raw(), c"B@:@")
+}
+
+/// iOS asks whether a scroll view may take the finger, in the middle of its own work: this must not touch the app. All that it needs to
+/// know hangs on the views. A quick stroke comes here even before the app has heard of the finger.
+@c_fn("bone_moves_begin")
+pub fn moves_begin(this: u64, cmd: u64, g: u64) -> u64 {
+    provide { std.Unsafe } { provide { Kit, MovesKit } {
+        if moves_refuse(this, g) { return 0 }
+        MovesKit.ask_above(MovesKit.method_of(Kit.class(c"UIScrollView"), Kit.sel(c"gestureRecognizerShouldBegin:")), this, cmd, g) & 255
+    } }
+}
+
+/// The same rules as in `Runtime.grip_move`: a view inside the scroll view wins across its direction, or when it is firm. A view around it
+/// wins only across its direction.
+priv fn moves_refuse(this: u64, g: u64) -> bool needs { Kit, MovesKit } {
+    let page = page_of(this)
+    if page == 0 || MovesKit.pan(Obj { raw: this }) != g { return false }
+    let root = Obj { raw: page }
+    let by = Kit.way(Obj { raw: g }, root)
+    let now = Kit.place(Obj { raw: g }, root)
+    let key = Kit.sel(c"boneWants")
+    let two = MovesKit.fingers(Obj { raw: g }) > 1
+    let across = by.x.abs() > by.y.abs()
+    let strip = Kit.tied(Obj { raw: this }, key) & M_STRIP.to_u64() != 0
+    let along = across == strip
+    let inside = true
+    let at = MovesKit.hit(root, Pair { x: now.x - by.x, y: now.y - by.y }, 0)
+    while at != 0 && at != page {
+        if at == this { inside = false }
+        let wants = (Kit.tied(Obj { raw: at }, key) & 0xFFFF).to_u32()
+        if two && inside && wants & M_PINCH != 0 { return true }
+        if (inside || !along) && moves_win(wants, by.x.to_f32(), by.y.to_f32(), along) { return true }
+        at = Kit.above(Obj { raw: at })
+    }
+    false
+}
+
+/// Gives an object a setting by its name.
+pub fn put_setting(o: Obj, name: str, value: Obj) needs { Kit } {
+    Kit.on_main(o, Kit.sel(c"setValuesForKeysWithDictionary:"), Kit.pair(Kit.class(c"NSDictionary"), value, words(name)), true)
+}
+
+pub fn put_switch(o: Obj, name: str, on: bool) needs { Kit } { put_setting(o, name, Kit.number(Kit.class(c"NSNumber"), if on { 1 } else { 0 })) }
+
+/// What a view wants of fingers, whether it is seen, and whether it stands above its neighbours.
+pub fn Host.dress_moves<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs { Kit, std.Unsafe } {
+    let t = h.app.view.tree
+    let node = i.to_u32()
+    let wants = t.nodes[i].wants | (if t.nodes[i].view == V_SCROLL && t.attr_true(node, K_HORIZONTAL) { M_STRIP } else { 0 })
+    if wants != h.pieces[slot].wants {
+        h.pieces[slot].wants = wants
+        Kit.tie(o, Kit.sel(c"boneWants"), wants.to_u64(), 0)
+    }
+    let hidden = t.attr_true(node, K_HIDDEN)
+    if hidden != h.pieces[slot].hidden {
+        h.pieces[slot].hidden = hidden
+        put_switch(o, "hidden", hidden)
+    }
+    let above = if t.nodes[i].style.z == UNSET { 0.0 } else { t.nodes[i].style.z }
+    if above != h.pieces[slot].above {
+        h.pieces[slot].above = above
+        put_setting(Kit.layer(o), "zPosition", Kit.real(Kit.class(c"NSNumber"), above.to_f64()))
+    }
+    if t.nodes[i].flags & F_TAB_BAR != 0 {
+        // Then VoiceOver says "tab, 2 of 4" for what is in it.
+        let tabs = Kit.symbol(-2, c"UIAccessibilityTraitTabBar")
+        if tabs != 0 { Kit.set_traits(o, std.ffi.MutPtr.from_raw<u64>(tabs).read()) }
+    }
+}
+
+/// What the runtime says about the finger on a view. While it is ours, the scroll views around it and in it hold still.
+pub fn Host.moves_call<S, Msg>(mut h: Host<S, Msg>, args: str) -> bool needs { Kit } {
+    let n = list_numbers(args)
+    if n.len() != 2 || n[0] < 0.0 { return false }
+    for o in std.mem.take(mut h.stilled) {
+        put_switch(Obj { raw: o }, "scrollEnabled", true)
+        Kit.release(Obj { raw: o })
+    }
+    if n[1].to_u32() != TELL_OURS { return true }
+    let t = h.app.view.tree
+    let at = t.find_slot(n[0].to_u32())
+    while at != NONE {
+        let slot = t.nodes[at.to_u64()].slot.to_u64()
+        if t.nodes[at.to_u64()].view == V_SCROLL && slot < h.pieces.len() && h.pieces[slot].obj != 0 {
+            let o = Obj { raw: h.pieces[slot].obj }
+            put_switch(o, "scrollEnabled", false)
+            // It may leave the page before the finger does.
+            h.stilled.push(Kit.hold(o).raw)
+        }
+        at = t.nodes[at.to_u64()].parent
+    }
+    true
+}
+
+/// Every finger of a set that iOS sends. `Kit` can take any one out of a set, so a copy is emptied one by one.
+pub fn each_touch(touches: u64) -> Vec<u64> needs { Kit } {
+    let out: Vec<u64> = []
+    let count = Kit.count(Obj { raw: touches })
+    if count == 1 {
+        out.push(Kit.any(Obj { raw: touches }))
+        return out
+    }
+    let rest = Kit.make(Kit.class(c"NSMutableSet"))
+    Kit.on_main(rest, Kit.sel(c"unionSet:"), Obj { raw: touches }, true)
+    for _ in 0..count {
+        let one = Kit.any(rest)
+        if one == 0 { break }
+        out.push(one)
+        Kit.on_main(rest, Kit.sel(c"removeObject:"), Obj { raw: one }, true)
+    }
+    Kit.release(rest)
+    out
+}

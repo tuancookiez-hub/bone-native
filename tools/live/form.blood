@@ -1,0 +1,179 @@
+/// Only in development builds, see tools/live.py: the state of the app as text, so that new code can go on with it.
+namespace bone
+
+/// A value that can be written down and read again. tools/live.py writes this for the types of the app.
+pub trait LiveForm {
+    fn live_put(x: Self, mut out: std.bytes.Bytes);
+    fn live_get(c: std.json.Cursor) -> Self from {} fails { std.json.Bad };
+}
+
+/// The app's `State`. Each field for itself, so that one with another type begins anew and the others stay. `lost` gets the names.
+pub trait LiveWhole {
+    fn live_all(x: Self, mut out: std.bytes.Bytes);
+    fn live_wear(mut x: Self, c: std.json.Cursor, mut lost: Vec<str>);
+}
+
+pub fn live_bad(c: std.json.Cursor, wants: str) -> std.json.Bad { std.json.Bad { at: c.offset(), expected: wants.clone(), found: .Other } }
+
+pub fn live_kept<T: LiveForm>(c: std.json.Cursor, key: str) -> Option<T> fails { std.json.Bad } {
+    let .Some(f) = c.get_field(key)? else { return .None }
+    .Some(LiveForm.live_get<T>(f)?)
+}
+
+pub fn live_need<T: LiveForm>(c: std.json.Cursor, key: str) -> T fails { std.json.Bad } { LiveForm.live_get<T>(c.field(key)?)? }
+
+/// The value at place `i` of a list.
+pub fn live_at<T: LiveForm>(c: std.json.Cursor, i: u64) -> T fails { std.json.Bad } { LiveForm.live_get<T>(c.index(i)?)? }
+
+impl LiveForm for bool {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_str(if x { "true" } else { "false" }) }
+    fn live_get(c: std.json.Cursor) -> bool fails { std.json.Bad } { c.as_bool()? }
+}
+
+impl LiveForm for str {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_str(std.json.encode(x)) }
+    fn live_get(c: std.json.Cursor) -> str fails { std.json.Bad } { c.as_str()? }
+}
+
+impl LiveForm for u64 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x) }
+    fn live_get(c: std.json.Cursor) -> u64 fails { std.json.Bad } { c.as_u64()? }
+}
+
+impl LiveForm for i64 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x) }
+    fn live_get(c: std.json.Cursor) -> i64 fails { std.json.Bad } { c.as_i64()? }
+}
+
+impl LiveForm for u32 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+    fn live_get(c: std.json.Cursor) -> u32 fails { std.json.Bad } { c.decode<u32>()? }
+}
+
+impl LiveForm for u16 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+    fn live_get(c: std.json.Cursor) -> u16 fails { std.json.Bad } { c.decode<u16>()? }
+}
+
+impl LiveForm for u8 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+    fn live_get(c: std.json.Cursor) -> u8 fails { std.json.Bad } { c.decode<u8>()? }
+}
+
+impl LiveForm for i32 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x.to_i64()) }
+    fn live_get(c: std.json.Cursor) -> i32 fails { std.json.Bad } { c.decode<i32>()? }
+}
+
+impl LiveForm for i16 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x.to_i64()) }
+    fn live_get(c: std.json.Cursor) -> i16 fails { std.json.Bad } { c.decode<i16>()? }
+}
+
+impl LiveForm for i8 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x.to_i64()) }
+    fn live_get(c: std.json.Cursor) -> i8 fails { std.json.Bad } { c.decode<i8>()? }
+}
+
+/// As their bits: exact, and also for what is no number. The sign in front keeps them apart from whole numbers.
+impl LiveForm for f32 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_str("[${x.to_bits()}]") }
+    fn live_get(c: std.json.Cursor) -> f32 fails { std.json.Bad } { std.f32.from_bits(live_at<u32>(c, 0)?) }
+}
+
+impl LiveForm for f64 {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) { out.push_str("[0,${x.to_bits()}]") }
+    fn live_get(c: std.json.Cursor) -> f64 fails { std.json.Bad } { std.f64.from_bits(live_at<u64>(c, 1)?) }
+}
+
+impl<T: LiveForm> LiveForm for Vec<T> {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) {
+        out.push_str("[")
+        for i in 0..x.len() {
+            if i > 0 { out.push_str(",") }
+            LiveForm.live_put(x[i], mut out)
+        }
+        out.push_str("]")
+    }
+    fn live_get(c: std.json.Cursor) -> Vec<T> fails { std.json.Bad } {
+        let out: Vec<T> = []
+        let at = std.json.Cursor.new(c.raw()?)
+        while at.next_elem()? is .Some(one) { out.push(LiveForm.live_get<T>(one)?) }
+        out
+    }
+}
+
+impl<T: LiveForm> LiveForm for Option<T> {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) {
+        out.push_str("[")
+        if x is .Some(v) { LiveForm.live_put(v, mut out) }
+        out.push_str("]")
+    }
+    fn live_get(c: std.json.Cursor) -> Option<T> fails { std.json.Bad } {
+        let at = std.json.Cursor.new(c.raw()?)
+        if at.next_elem()? is .Some(one) { return .Some(LiveForm.live_get<T>(one)?) }
+        .None
+    }
+}
+
+impl<K: LiveForm + std.Eq + std.Hash + std.Clone, V: LiveForm + std.Clone> LiveForm for Map<K, V> {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) {
+        out.push_str("[")
+        let first = true
+        for (key, value) in x.entries() {
+            if !first { out.push_str(",") }
+            first = false
+            out.push_str("[")
+            LiveForm.live_put(key, mut out)
+            out.push_str(",")
+            LiveForm.live_put(value, mut out)
+            out.push_str("]")
+        }
+        out.push_str("]")
+    }
+    fn live_get(c: std.json.Cursor) -> Map<K, V> fails { std.json.Bad } {
+        let out = Map.new<K, V>()
+        let at = std.json.Cursor.new(c.raw()?)
+        while at.next_elem()? is .Some(one) { out.insert(live_at<K>(one, 0)?, live_at<V>(one, 1)?) }
+        out
+    }
+}
+
+impl<A: LiveForm, B: LiveForm> LiveForm for (A, B) {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) {
+        out.push_str("[")
+        LiveForm.live_put(x.0, mut out)
+        out.push_str(",")
+        LiveForm.live_put(x.1, mut out)
+        out.push_str("]")
+    }
+    fn live_get(c: std.json.Cursor) -> (A, B) fails { std.json.Bad } { (live_at<A>(c, 0)?, live_at<B>(c, 1)?) }
+}
+
+impl<A: LiveForm, B: LiveForm, C: LiveForm> LiveForm for (A, B, C) {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) {
+        out.push_str("[")
+        LiveForm.live_put(x.0, mut out)
+        out.push_str(",")
+        LiveForm.live_put(x.1, mut out)
+        out.push_str(",")
+        LiveForm.live_put(x.2, mut out)
+        out.push_str("]")
+    }
+    fn live_get(c: std.json.Cursor) -> (A, B, C) fails { std.json.Bad } { (live_at<A>(c, 0)?, live_at<B>(c, 1)?, live_at<C>(c, 2)?) }
+}
+
+impl<A: LiveForm, B: LiveForm, C: LiveForm, D: LiveForm> LiveForm for (A, B, C, D) {
+    fn live_put(x: Self, mut out: std.bytes.Bytes) {
+        out.push_str("[")
+        LiveForm.live_put(x.0, mut out)
+        out.push_str(",")
+        LiveForm.live_put(x.1, mut out)
+        out.push_str(",")
+        LiveForm.live_put(x.2, mut out)
+        out.push_str(",")
+        LiveForm.live_put(x.3, mut out)
+        out.push_str("]")
+    }
+    fn live_get(c: std.json.Cursor) -> (A, B, C, D) fails { std.json.Bad } { (live_at<A>(c, 0)?, live_at<B>(c, 1)?, live_at<C>(c, 2)?, live_at<D>(c, 3)?) }
+}

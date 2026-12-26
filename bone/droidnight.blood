@@ -356,7 +356,7 @@ pub fn Droid.package(d: Droid) -> str needs { Vm, std.Unsafe } { d.str(d.obj(d.g
 /// What opens the app.
 priv fn DroidHost.night_page<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Unsafe } {
     let d = h.d
-    let to = d.obj(d.make(NEW_INTENT, [d.words("android.intent.action.MAIN")]), INTENT_TO, [h.night.ctx, d.words("android.app.NativeActivity")])
+    let to = d.obj(d.make(NEW_INTENT, [d.words("android.intent.action.MAIN")]), INTENT_TO, [h.night.ctx, d.words("bone.Main")])
     d.still(PENDING_PAGE, [h.night.ctx, 0, to, ji(0x0C00_0000)])
 }
 

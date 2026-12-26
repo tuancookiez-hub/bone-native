@@ -1,0 +1,9 @@
+Package {
+    name: "pace"
+    version: "0.1.0"
+    entry: "pace.main"
+    deps: [
+        Dep { name: "bone", source: .Path { path: "../../bone" }, allow_ffi: true }
+        Dep { name: "app", source: .Path { path: "app" } }
+    ]
+}

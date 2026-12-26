@@ -1,0 +1,174 @@
+/// Only in development builds, see tools/live.py: Android's part. The app's own half goes in the place of droid/door.blood.
+namespace bone
+
+/// The desk of this part in the app's memory.
+pub const D_LIVE: u64 = 3071
+
+/// News for the main thread: a visit, play again, take the message away, and the app has a new page.
+pub const AT_LIVE_VISIT: u32 = 490
+pub const AT_LIVE_PLAY: u32 = 491
+pub const AT_LIVE_HIDE: u32 = 492
+pub const AT_LIVE_PAGE: u32 = 493
+
+priv const LIVE_INTENT: Java = Java { at: 1600, on: c"android/app/Activity", name: c"getIntent", sig: c"()Landroid/content/Intent;" }
+priv const LIVE_EXTRA: Java = Java { at: 1601, on: c"android/content/Intent", name: c"getBooleanExtra", sig: c"(Ljava/lang/String;Z)Z" }
+priv const LIVE_ABOVE: Java = Java { at: 1602, on: c"android/app/Activity", name: c"addContentView", sig: c"(Landroid/view/View;Landroid/view/ViewGroup$$LayoutParams;)V" }
+priv const LIVE_FACE: Java = Java { at: 1603, on: c"android/graphics/Typeface", name: c"create", sig: c"(Ljava/lang/String;I)Landroid/graphics/Typeface;" }
+priv const LIVE_WIPE: Java = Java { at: 1604, on: c"android/view/ViewGroup", name: c"removeAllViews", sig: c"()V" }
+
+/// Listens and calls the main thread. It runs as long as the app.
+@c_fn("bone_live_droid")
+pub fn live_droid(desk: u64) -> u64 {
+    provide { std.Unsafe } { provide { Vm, LiveDoor } {
+        let door = live_listen(desk)
+        while true {
+            let s = live_guest(desk, door)
+            if s < 0 { continue }
+            if live_visit(desk, s) {
+                live_post(live_word(desk, L_AT))
+                live_answer(desk, s)
+            }
+            let _ = LiveDoor.close(s)
+        }
+    } }
+    0
+}
+
+/// Calls the main thread from one that Java does not know. See `broken`.
+priv fn live_post(at: u64) needs { Vm, std.Unsafe } {
+    let vm = Droid { env: 0, at }.get(D_VM)
+    let table = std.ffi.MutPtr.from_raw<u64>(vm).read()
+    let env: u64 = 0
+    if Vm.join(std.ffi.MutPtr.from_raw<u64>(table + 32).read(), vm, mut env, 0) != 0 { return }
+    let d = Droid { env, at }
+    d.frame()
+    d.later(AT_LIVE_VISIT, 0, 0)
+    d.end_frame()
+    let _ = Vm.word0(std.ffi.MutPtr.from_raw<u64>(table + 40).read(), vm)
+}
+
+pub fn Droid.live_set_text(d: Droid, i: u64, text: str) needs { Vm, std.Unsafe } {
+    let desk = d.get(D_LIVE)
+    let old = live_word(desk, i)
+    let at = Vm.room(1, text.len() + 1)
+    live_fill(at, text)
+    live_put_word(desk, i, at)
+    if old != 0 { Vm.give_back(old) }
+}
+
+priv fn Droid.live_store(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.obj(d.get(D_ACTIVITY), PREFS, [d.words("bone.live"), 0]) }
+
+/// Keeps the state also for the next start of the app.
+pub fn Droid.live_save(d: Droid, text: str) needs { Vm, std.Unsafe } {
+    d.frame()
+    let edit = d.obj(d.live_store(), PREF_EDIT, [0])
+    let _ = d.obj(edit, PREF_PUT, [d.words("state"), d.words(text)])
+    d.run(edit, PREF_SAVE, [0])
+    d.end_frame()
+}
+
+/// What the app was before tools/live.py started it again, or nothing when a person did.
+pub fn Droid.live_saved(d: Droid) -> str needs { Vm, std.Unsafe } {
+    d.frame()
+    let intent = d.obj(d.get(D_ACTIVITY), LIVE_INTENT, [0])
+    let text = if d.yes(intent, LIVE_EXTRA, [d.words("bone.live"), 0]) { d.str(d.obj(d.live_store(), PREF_GET, [d.words("state"), 0])) } else { "" }
+    d.end_frame()
+    text
+}
+
+/// A message over the app: what is wrong with the code, or `calm`, what became of the state. A tap takes it away.
+pub fn Droid.live_cover(d: Droid, text: str, calm: bool) needs { Vm, std.Unsafe } {
+    d.live_uncover()
+    d.frame()
+    let me = d.get(D_ACTIVITY)
+    let edge = (12.0 * std.f32.from_bits(d.get(D_SCALE).to_u32())).round().to_i32()
+    let page = d.make(NEW_SCROLL, [me])
+    let t = d.make(NEW_TEXT, [me])
+    // 0 while the page is not on the screen yet.
+    let top = d.int(d.obj(d.get(D_ROOT), INSETS, [0]), INSET_T, [0])
+    d.run(t, TEXT_FACE, [d.still(LIVE_FACE, [d.words("monospace"), 0])])
+    d.run(t, TEXT_SIZE, [ji(1), jf(13.0)])
+    d.run(t, TEXT_COLOR, [0xFFFF_FFFF])
+    d.run(t, PADDING, [ji(edge), ji(top + edge), ji(edge), ji(edge)])
+    d.run(t, SET_TEXT, [d.words(text)])
+    d.run(t, ON_CLICK, [d.listener(c"android/view/View$$OnClickListener", AT_LIVE_HIDE, 0)])
+    d.run(page, ADD_AT, [t, 0])
+    let shape = d.make(NEW_SHAPE, [0])
+    d.run(shape, SHAPE_COLOR, [if calm { 0xFF1F_4D3A } else { 0xFF8E_1B2B }])
+    d.run(page, SET_BACK, [shape])
+    // As wide as the page and as high as the text, at the top.
+    d.run(me, LIVE_ABOVE, [page, d.make(NEW_PLACE, [ji(-1), ji(-2), ji(48)])])
+    live_put_word(d.get(D_LIVE), L_COVER, d.hold(page))
+    d.end_frame()
+}
+
+pub fn Droid.live_uncover(d: Droid) needs { Vm, std.Unsafe } {
+    let desk = d.get(D_LIVE)
+    let old = live_word(desk, L_COVER)
+    if old == 0 { return }
+    d.run(d.obj(old, PARENT, [0]), REMOVE, [old])
+    d.let_go(old)
+    live_put_word(desk, L_COVER, 0)
+}
+
+/// The old code stopped in the middle, and its views belong to nobody.
+pub fn Droid.live_wipe(d: Droid) needs { Vm, std.Unsafe } { d.run(d.get(D_ROOT), LIVE_WIPE, [0]) }
+
+/// Everything that new code needs to go on.
+pub fn DroidHost.live_text<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable + LiveForm>(h: DroidHost<S, Msg>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    h.app.live_put(mut out)
+    out.push_str(",\"phone\":")
+    let n: Vec<u64> = [live_flag(h.wake.awake), h.wake.light.to_bits().to_u64(), live_flag(h.wake.open), live_flag(h.wake.rings), live_flag(h.night.beside), h.serial]
+    LiveForm.live_put(n, mut out)
+    out.push_str(",\"sound\":")
+    let t: Vec<str> = [h.night.title.clone(), h.night.line.clone()]
+    LiveForm.live_put(t, mut out)
+    out.push_str("}")
+    out.into_str_lossy()
+}
+
+/// Puts it on. The answer is what could not be kept.
+pub fn DroidHost.live_wear<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable + LiveForm>(mut h: DroidHost<S, Msg>, text: str, same: bool, fresh: bool) -> Vec<str> {
+    let lost: Vec<str> = []
+    if text.len() == 0 { return lost }
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    h.app.live_wear(c, same, fresh, mut lost)
+    if !same { return lost }
+    let n = live_or<Vec<u64>>(c, "phone", [])
+    if n.len() == 6 {
+        h.wake.awake = n[0] == 1
+        h.wake.light = std.f32.from_bits(n[1].to_u32())
+        h.wake.open = n[2] == 1
+        h.wake.rings = n[3] == 1
+        h.night.beside = n[4] == 1
+        h.serial = n[5]
+    }
+    let t = live_or<Vec<str>>(c, "sound", [])
+    if t.len() == 2 {
+        h.night.title = t[0].clone()
+        h.night.line = t[1].clone()
+    }
+    lost
+}
+
+/// The new code has taken over: the views and the sound of the old one go.
+pub fn DroidHost.live_leave<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm, std.Unsafe } {
+    let d = h.d
+    for slot in 0..h.parts.len() {
+        let p = h.parts[slot]
+        if p.obj != 0 && is_more(p.view) { h.more_drop(p.obj, slot, p.view) }
+        h.parts[slot] = Part {}
+        if p.obj == 0 { continue }
+        d.run(d.obj(p.obj, PARENT, [0]), REMOVE, [p.obj])
+        d.let_go(p.obj)
+        d.let_go(p.ball)
+        Vm.give_back(p.note)
+    }
+    if h.night.session == 0 { return }
+    if h.sound.playing { let _ = h.night_call("pause", "[]") }
+    h.sound.close_droid()
+    d.run(h.night.awake, ASLEEP, [0])
+    d.run(h.night.session, SESSION_ON, [0])
+}

@@ -1,0 +1,215 @@
+/// Web pages on Android. The page hands its texts to the app through `prompt`, because Android wants a compiled Java class for the way that is
+/// meant for it. `bone.Page` and `bone.Chrome` from tools/classes.blood pass on what the page tells.
+namespace bone
+
+/// What `bone.say` uses. A page that asks a person something never says this.
+priv const WEB_SAYS: str = "bone:say"
+
+/// The listener that hears everything of one of our own Java classes, or 0 when the app does not have it.
+priv fn web_ear(d: Droid, m: Java, kind: u32, about: u64) -> u64 needs { Vm, std.Unsafe } { if d.knows(m.on) { d.make(m, [d.ear(d.get(D_CLASS), kind, about)]) } else { 0 } }
+
+pub fn DroidHost.web_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u32) needs { Vm, std.Unsafe } {
+    let k: u64 = 0
+    while k < h.frame.webs.len() && h.frame.webs[k].slot != slot { k += 1 }
+    if k == h.frame.webs.len() { return }
+    let d = h.d
+    let address = h.app.view.tree.attr_str(node, K_LINK).clone()
+    let html = h.app.view.tree.attr_str(node, K_SOURCE).clone()
+    let base = h.app.view.tree.attr_str(node, K_URI).clone()
+    let other = h.app.view.tree.attr_true(node, K_MODE_MORE)
+    let asked = "$address\u{1f}$base\u{1f}$html"
+    let first = h.frame.webs[k].asked.len() == 0
+    if !first && h.frame.webs[k].web != 0 { web_other(d, h.frame.webs[k].web, other) }
+    if asked == h.frame.webs[k].asked { return }
+    h.frame.webs[k].asked = move asked
+    if h.frame.webs[k].web == 0 && (first || h.frame.webs[k].failed) && !h.web_begin(k) {
+        view_says(mut h.replies, slot, "failed web missing")
+        return
+    }
+    let web = h.frame.webs[k].web
+    if web == 0 { return }
+    web_other(d, web, other)
+    h.frame.webs[k].failed = false
+    let goes_on = std.mem.take(mut h.frame.webs[k].goes_on)
+    if html.len() > 0 {
+        let from = if base == "asset:" { WEB_HOME.clone() } else { base.clone() }
+        d.run(web, WEB_WORDS, [if from.len() == 0 { 0 } else { d.words(from) }, d.words(web_bridged(html)), d.words("text/html"), d.words("utf-8"), 0])
+    } else if goes_on.len() > 0 {
+        d.run(web, WEB_LOAD, [d.words(goes_on)])
+    } else if address.starts_with("asset:") {
+        d.run(web, WEB_LOAD, [d.words("$WEB_HOME${address[6..address.len()]}")])
+    } else if address.len() > 0 && !frame_opens(address, false, other, "") {
+        view_says(mut h.replies, slot, "refused $address")
+    } else if address.len() > 0 {
+        d.run(web, WEB_LOAD, [d.words(address)])
+    }
+}
+
+/// The app's own page has `bone.say` from its first script on. Others get it as soon as they are there.
+priv fn web_bridged(html: str) -> str {
+    let bridge = "<script>${web_bridge()}</script>"
+    let at = web_after(html, "<head")
+    if at == 0 { at = web_after(html, "<!doctype") }
+    "${html[0..at]}$bridge${html[at..html.len()]}"
+}
+
+priv fn web_bridge() -> str { frame_bridge("prompt('$WEB_SAYS',t)") }
+
+/// Where a tag of a page ends, or 0 when it is not there. Only the first signs are looked at.
+priv fn web_after(html: str, tag: str) -> u64 {
+    let i: u64 = 0
+    let least = std.num.min(html.len(), 4000)
+    while i + tag.len() < least {
+        let same = true
+        for j in 0..tag.len() {
+            let c = html.byte(i + j)
+            if (if c >= 'A' && c <= 'Z' { c + 32 } else { c }) != tag.byte(j) { same = false }
+        }
+        // `<header>` is another tag.
+        let next = html.byte(i + tag.len())
+        if same && (next == '>' || next == ' ' || next == 10 || next == 13 || next == 9) {
+            i += tag.len()
+            while i < html.len() && html.byte(i) != '>' { i += 1 }
+            return if i < html.len() { i + 1 } else { 0 }
+        }
+        i += 1
+    }
+    0
+}
+
+/// Whether the page may open other kinds of addresses. It stands on the view itself, where `web_answer` can read it.
+priv fn web_other(d: Droid, web: u64, on: bool) needs { Vm, std.Unsafe } { d.run(web, SET_NOTE, [if on { d.box_bool(true) } else { 0 }]) }
+
+pub fn DroidHost.web_begin<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let id = h.frame.webs[k].id.to_u64()
+    let guide = web_ear(d, NEW_PAGE_EAR, AT_WEB_PAGE, id)
+    let chrome = web_ear(d, NEW_CHROME_EAR, AT_WEB_CHROME, id)
+    if guide == 0 || chrome == 0 { return false }
+    // Nothing comes back when the phone has no web view, or updates it right now.
+    let web = d.hold(d.make(NEW_WEB, [d.get(D_ACTIVITY)]))
+    if web == 0 { return false }
+    h.frame.webs[k].web = web
+    let setup = d.obj(web, WEB_SETUP, [0])
+    for one in [SETUP_SCRIPTS, SETUP_STORE, SETUP_WIDE, SETUP_WHOLE, SETUP_ZOOM] { d.run(setup, one, [1]) }
+    for one in [SETUP_NO_BUTTONS, SETUP_FILES] { d.run(setup, one, [0]) }
+    d.run(web, WEB_GUIDE, [guide])
+    d.run(web, WEB_CHROME, [chrome])
+    d.run(web, SET_PLACE, [frame_whole(d)])
+    d.run(h.frame.webs[k].box, ADD, [web])
+    h.frame_life()
+    true
+}
+
+priv fn web_end(d: Droid, mut f: DroidWeb) needs { Vm, std.Unsafe } {
+    if f.web == 0 { return }
+    d.run(f.web, WEB_STOP, [0])
+    d.run(d.obj(f.web, PARENT, [0]), REMOVE, [f.web])
+    d.run(f.web, WEB_END, [0])
+    d.let_go(f.web)
+    f.web = 0
+}
+
+/// Answers that the page waits for. `args` begin with the name of the method, then come what it was given: first of all the view.
+priv fn web_answer(d: Droid, args: u64) -> u64 needs { Vm, std.Unsafe } {
+    let name = d.str(d.item(args, 0))
+    if name == "shouldOverrideUrlLoading" {
+        let asked = d.item(args, 2)
+        let address = d.str(d.obj(asked, ASKED_URL, [0]))
+        let other = d.obj(d.item(args, 1), GET_NOTE, [0]) != 0
+        return d.box_bool(!frame_opens(address, !d.yes(asked, ASKED_MAIN, [0]), other, WEB_HOME))
+    }
+    // Yes: the app has seen it. Otherwise Android would end the app together with the page.
+    if name == "onRenderProcessGone" { return d.box_bool(true) }
+    if name == "onJsPrompt" && d.str(d.item(args, 3)) == WEB_SAYS {
+        d.run(d.item(args, 5), PROMPT_YES, [d.words("")])
+        return d.box_bool(true)
+    }
+    0
+}
+
+pub fn DroidHost.web_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, id: u64, args: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let k: u64 = 0
+    while k < h.frame.webs.len() && h.frame.webs[k].id.to_u64() != id { k += 1 }
+    if k == h.frame.webs.len() || h.frame.webs[k].web == 0 { return }
+    let slot = h.frame.webs[k].slot
+    let web = h.frame.webs[k].web
+    let name = d.str(d.item(args, 0))
+    match name {
+        "onPageStarted" => {
+            h.frame.webs[k].failed = false
+            h.frame.webs[k].title = ""
+            d.run(web, WEB_RUN, [d.words(web_bridge()), 0])
+            view_says(mut w, slot, "loading ${d.str(d.item(args, 2))}")
+        }
+        "doUpdateVisitedHistory" => {
+            d.run(web, WEB_RUN, [d.words(web_bridge()), 0])
+            h.web_place(mut w, k)
+        }
+        "onPageFinished" => {
+            d.run(web, WEB_RUN, [d.words(web_bridge()), 0])
+            h.web_place(mut w, k)
+            // Android says this after a fault too.
+            if !h.frame.webs[k].failed { view_says(mut w, slot, "done") }
+        }
+        "onReceivedTitle" => {
+            let title = d.str(d.item(args, 2))
+            if title.len() > 0 && title != h.frame.webs[k].title {
+                view_says(mut w, slot, "title $title")
+                h.frame.webs[k].title = move title
+            }
+        }
+        "onReceivedError" => {
+            // A picture that is missing is no fault of the page.
+            if !d.yes(d.item(args, 2), ASKED_MAIN, [0]) { return }
+            h.frame.webs[k].failed = true
+            view_says(mut w, slot, "failed ${d.str(d.obj(d.item(args, 3), FAULT_WORDS, [0]))}")
+        }
+        "onReceivedSslError" => {
+            d.run(d.item(args, 2), UNSAFE_STOP, [0])
+            h.frame.webs[k].failed = true
+            view_says(mut w, slot, "failed the connection is not safe")
+        }
+        "onRenderProcessGone" => {
+            web_end(d, mut h.frame.webs[k])
+            h.frame.webs[k].failed = true
+            view_says(mut w, slot, "failed the phone ended this page")
+        }
+        "shouldOverrideUrlLoading" => {
+            let asked = d.item(args, 2)
+            let address = d.str(d.obj(asked, ASKED_URL, [0]))
+            let other = d.obj(web, GET_NOTE, [0]) != 0
+            if d.yes(asked, ASKED_MAIN, [0]) && !frame_opens(address, false, other, WEB_HOME) { view_says(mut w, slot, "refused $address") }
+        }
+        "onJsPrompt" => {
+            if d.str(d.item(args, 3)) == WEB_SAYS { view_says(mut w, slot, "says ${d.str(d.item(args, 4))}") }
+        }
+        _ => {}
+    }
+}
+
+/// The address, and whether there is a page before and after.
+pub fn DroidHost.web_place<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let web = h.frame.webs[k].web
+    let address = d.str(d.obj(web, WEB_ADDRESS, [0]))
+    if address.len() == 0 || address.starts_with("about:") || address.starts_with("data:") { return }
+    let back = if d.yes(web, WEB_CAN_BACK, [0]) { 1u32 } else { 0u32 }
+    let forward = if d.yes(web, WEB_CAN_FORWARD, [0]) { 1u32 } else { 0u32 }
+    let state = "$address\u{1f}$back\u{1f}$forward"
+    if state == h.frame.webs[k].state { return }
+    view_says(mut w, h.frame.webs[k].slot, "address $state")
+    h.frame.webs[k].state = move state
+    h.frame.webs[k].address = move address
+}
+
+/// A script has ended.
+pub fn DroidHost.web_ran<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, number: u32, json: str) {
+    for r in 0..h.frame.runs.len() {
+        if h.frame.runs[r].number != number { continue }
+        for f in h.frame.webs { if f.id == h.frame.runs[r].view { view_says(mut w, f.slot, "answer ${h.frame.runs[r].name}\u{1f}${if json.len() == 0 { "null" } else { json }}") } }
+        let _ = try h.frame.runs.swap_remove(r)
+        return
+    }
+}

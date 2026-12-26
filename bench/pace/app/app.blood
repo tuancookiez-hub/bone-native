@@ -1,0 +1,43 @@
+/// How long one update takes, without a phone: from the tap to the list of changes, and the layout after it. `Ruler` is a stand-in.
+namespace app
+
+/// `slides`: a row moves with each tick instead of changing its colour.
+pub struct State { rows: u64 = 100, mark: u64 = 0, tick: u64 = 0, names: Vec<str> = [], slides: bool = false, runs: bool = false }
+@derive(Copy, Eq)
+pub enum Msg { Mark, Tick, Begin, Step }
+
+pub fn on(mut s: State, move msg: Msg, mut c: bone.Cmds<Msg>) {
+    match msg {
+        .Mark => { s.mark = (s.mark + 7) % s.rows }
+        .Tick => { s.tick += 1 }
+        .Begin => {
+            for i in 0..s.rows { s.names.push("Bone number $i") }
+            s.runs = true
+        }
+        .Step => {
+            s.tick += 1
+            if !s.slides { s.mark = (s.mark + 7) % s.rows }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    // On a phone: nothing for eight seconds, then 600 updates, which end at "Mark 7". `bench/pace/phone.sh` reads the processor time before and after.
+    if !s.runs && s.names.is_empty() { v.on_open(.Begin) }
+    if s.runs && s.tick == 0 { v.after("wait", 8000.0, .Step) }
+    if s.runs && s.tick > 0 && s.tick < 601 { v.every("step", 16.0, .Step) }
+    if s.names.is_empty() { return }
+    v.scroll("page", bone.Style { flex: 1.0 }) { mut v =>
+        v.button("mark", "Mark ${s.mark}", .Mark, bone.Style { padding: 12.0 })
+        for i in 0..s.rows {
+            v.row("row$i", bone.Style { height: 44.0, padding_x: 16.0, align: .Center, background: if i == s.mark { bone.rgb(0xDC1F3A) } else { bone.WHITE }, radius: 8.0, move_x: if s.slides && i == 1 { (s.tick % 100).to_f32() } else { 0.0 } }) { mut v =>
+                v.text("name", s.names[i], bone.Style { flex: 1.0, font_size: 17.0 })
+                v.text("more", "more", bone.Style { font_size: 13.0 })
+            }
+        }
+    }
+}
+
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

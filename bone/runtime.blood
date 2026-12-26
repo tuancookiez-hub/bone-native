@@ -57,6 +57,7 @@ pub struct Runtime<S, Msg> {
     pub out: Wire = Wire {}
     env: Env = Env {}
     press: Press = Press {}
+    grip: Grip = Grip {}
     release: u32 = 0
     timers: Vec<Timer<Msg>> = []
     asks: Vec<Ask<Msg>> = []
@@ -132,23 +133,29 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
             r.native(e, draw, on)
         } else if kind == EV_TIMER {
             let token = src.word(input)
-            r.timer(token, on)
+            r.timer(token, draw, on)
         } else if kind == EV_FRAME {
             let dt = src.num(input)
             r.framing = false
             r.view.advance_springs(dt / 1000.0)
+            r.sort_frame(dt / 1000.0)
             r.dirty = true
         } else if kind == EV_RECT {
-            let _ = src.word(input)
+            let slot = src.word(input)
             let x = src.num(input)
             let y = src.num(input)
             let w = src.num(input)
             let h = src.num(input)
-            r.press.left = x
-            r.press.top = y
-            r.press.right = x + w
-            r.press.bottom = y + h
-            r.press.known = true
+            r.grip_rect(slot, x, y, w, h)
+            // Several views may be measured for one touch.
+            let at = r.view.tree.find_slot(slot)
+            if r.grip.wishes.is_empty() || at != NONE && r.view.tree.nodes[at.to_u64()].id == r.press.id {
+                r.press.left = x
+                r.press.top = y
+                r.press.right = x + w
+                r.press.bottom = y + h
+                r.press.known = true
+            }
         } else if kind == EV_REPLY {
             let token = src.word(input)
             let ok = src.word(input) != 0
@@ -169,6 +176,7 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
             break
         }
     }
+    r.grip_settle(draw, on)
     if r.dirty && r.started { r.render(draw) }
 }
 
@@ -214,7 +222,7 @@ priv fn Runtime.listen_new<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
     }
 }
 
-priv fn Runtime.dispatch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, move msg: Msg, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+pub fn Runtime.dispatch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, move msg: Msg, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
     let queue: Vec<Msg> = [move msg]
     let turns: u32 = 0
     while !queue.is_empty() && turns < 1000 {
@@ -250,7 +258,13 @@ priv fn Runtime.clear_timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut 
     r.out.word(token)
 }
 
-priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, token: u32, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, token: u32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    if token == r.grip.wait {
+        r.grip_held(draw, on)
+        return
+    }
     if token == r.press.show {
         r.press.show = 0
         r.hold(r.press.id)
@@ -320,13 +334,17 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
     if e.name == E_TOUCH_START {
-        r.touch_start(e)
+        if r.grip_start(e, draw, on) { r.touch_start(e) }
     } else if e.name == E_TOUCH_MOVE {
+        r.grip_move(e, draw, on)
         r.touch_move(e)
     } else if e.name == E_TOUCH_END {
+        r.grip_end(e, draw, on)
         r.touch_end(e, on)
     } else if e.name == E_TOUCH_CANCEL || e.name == E_SCROLL_BEGIN_DRAG {
         r.touch_cancel()
+        r.grip_cancel(draw, on)
+        if e.name == E_SCROLL_BEGIN_DRAG { r.asides_close() }
     } else if e.name == E_SCROLL {
         r.scrolled(e)
     } else if e.name == E_CHANGE {
@@ -338,7 +356,7 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if e.name == E_HEADER_HEIGHT_CHANGE {
         r.bar_height(e)
     } else if e.name == E_ACCESSIBILITY_ACTION {
-        r.held(e, on)
+        r.held(e, draw, on)
     } else if e.name == E_REFRESH {
         r.pulls.push(e.slot)
         r.signal(e, on)
@@ -363,7 +381,7 @@ priv fn Runtime.touch_start<S: std.Storable, Msg: std.Clone + std.Storable>(mut 
     r.press = Press { id, finger: e.n[1], live: true, inside: true }
     r.out.word(OP_MEASURE)
     r.out.word(r.view.tree.nodes[i].slot)
-    if r.view.tree.nodes[i].long_press != NONE { r.press.long = r.set_timer(LONG_PRESS) }
+    if r.view.tree.nodes[i].long_press != NONE && r.view.tree.nodes[i].flags & F_SPOKEN == 0 { r.press.long = r.set_timer(LONG_PRESS) }
     if scrolls { r.press.show = r.set_timer(HOLD_DELAY) } else { r.hold(id) }
 }
 
@@ -399,15 +417,23 @@ priv fn Runtime.touch_end<S: std.Storable, Msg: std.Clone + std.Storable>(mut r:
     }
     let at = r.view.tree.find(id)
     if at == NONE { return }
+    // Another tab: the keyboard of this one goes. The same tab: back to its beginning.
+    let nothing = Id {}
+    if r.view.tree.nodes[at.to_u64()].flags & F_TAB != 0 && r.view.focus != nothing { r.pending.push(.Blur) }
+    if r.view.tree.nodes[at.to_u64()].flags & F_TAB_ON != 0 { r.tab_again(at, on) }
     let m = r.view.tree.nodes[at.to_u64()].press
     if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 
 /// A long press without a finger, from a screen reader.
-priv fn Runtime.held<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, e: Native, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+priv fn Runtime.held<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, e: Native, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
     let at = r.view.tree.find_slot(e.slot)
     if at == NONE { return }
     let m = r.view.tree.nodes[at.to_u64()].long_press
+    if m == SPOKEN_OPEN || m == SPOKEN_UP {
+        r.spoken_does(at, m, draw, on)
+        return
+    }
     if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 
@@ -417,7 +443,7 @@ priv fn Runtime.end_press<S: std.Storable, Msg: std.Clone + std.Storable>(mut r:
     r.press = Press {}
 }
 
-priv fn Runtime.touch_cancel<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+pub fn Runtime.touch_cancel<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     if !r.press.live { return }
     r.end_press()
     r.hold(Id {})
@@ -574,6 +600,8 @@ priv fn Runtime.changed<S: std.Storable, Msg: std.Clone + std.Storable>(
         let count = if e.n[0] == UNSET { 0 } else { e.n[0].to_u32() }
         r.view.note_input(id, count, e.text)
         r.ask_view(Probe { id, kind: P_TEXT, trail: r.trail(parent), text: e.text.clone() }, draw, on)
+    } else if r.view.tree.nodes[i].flags & F_TELLS != 0 {
+        r.ask_view(Probe { id, kind: P_TEXT, trail: r.trail(parent), text: e.text.clone() }, draw, on)
     } else if r.view.tree.nodes[i].flags & F_SLIDER != 0 {
         r.ask_view(Probe { id, kind: P_NUM, trail: r.trail(parent), x: e.n[1] }, draw, on)
     } else {
@@ -708,7 +736,7 @@ priv fn Runtime.name_fonts<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
     }
 }
 
-priv fn Runtime.trail<S: std.Storable, Msg: std.Clone + std.Storable>(r: Runtime<S, Msg>, from: u32) -> Vec<Id> {
+pub fn Runtime.trail<S: std.Storable, Msg: std.Clone + std.Storable>(r: Runtime<S, Msg>, from: u32) -> Vec<Id> {
     let out: Vec<Id> = []
     let at = from
     while at != NONE {
@@ -718,7 +746,7 @@ priv fn Runtime.trail<S: std.Storable, Msg: std.Clone + std.Storable>(r: Runtime
     out
 }
 
-priv fn Runtime.ask_view<S: std.Storable, Msg: std.Clone + std.Storable>(
+pub fn Runtime.ask_view<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut r: Runtime<S, Msg>,
     move probe: Probe,
     draw: fn(S, mut View<Msg>) -> (),
@@ -733,6 +761,9 @@ priv fn Runtime.ask_view<S: std.Storable, Msg: std.Clone + std.Storable>(
     r.spare.probe = Probe {}
     r.view.scrolls = std.mem.take(mut r.spare.scrolls)
     r.view.springs = std.mem.take(mut r.spare.springs)
+    r.view.asides = std.mem.take(mut r.spare.asides)
+    r.view.sorts = std.mem.take(mut r.spare.sorts)
+    r.view.tabbed = std.mem.take(mut r.spare.tabbed)
     r.view.inputs = std.mem.take(mut r.spare.inputs)
     r.view.fonts = std.mem.take(mut r.spare.fonts)
     if move reply is .Some(msg) { r.dispatch(move msg, on) }
@@ -741,6 +772,9 @@ priv fn Runtime.ask_view<S: std.Storable, Msg: std.Clone + std.Storable>(
 priv fn Runtime.lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     r.spare.scrolls = std.mem.take(mut r.view.scrolls)
     r.spare.springs = std.mem.take(mut r.view.springs)
+    r.spare.asides = std.mem.take(mut r.view.asides)
+    r.spare.sorts = std.mem.take(mut r.view.sorts)
+    r.spare.tabbed = std.mem.take(mut r.view.tabbed)
     r.spare.inputs = std.mem.take(mut r.view.inputs)
     r.spare.fonts = std.mem.take(mut r.view.fonts)
     r.spare.now = r.now
@@ -790,6 +824,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     draw(r.state, mut r.spare)
     r.spare.finish()
     r.spare.scale_letters()
+    r.spare.rest_tabs()
     r.listen_new(r.spare.needs)
     r.name_fonts()
     r.before_commit()
@@ -798,6 +833,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     std.mem.swap(mut r.view, mut r.spare)
     r.view.drop_springs()
     r.view.drop_scrolls()
+    r.view.drop_rows()
     if r.listening & N_FIELD != 0 { r.sync_inputs() }
     if !r.flips.is_empty() { r.sync_switches() }
     if !r.pulls.is_empty() { r.sync_pulls() }

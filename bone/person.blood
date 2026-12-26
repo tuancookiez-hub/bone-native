@@ -1,0 +1,344 @@
+/// Where the phone is, face or fingerprint, and links that open the app: what an app writes, the same for both phones.
+///
+/// What comes back is told to `View.on_news`, one text each time, and the readers here take it apart: `read_place`, `read_place_trouble`,
+/// `read_unlock`, `read_unlock_kind`, `read_link` and `read_secret_trouble`. Each gives `.None` for news that are not its own.
+namespace bone
+
+/// A place on the earth, as the phone knows it.
+@derive(Copy)
+pub struct Place {
+    /// In degrees: north of the equator is above 0, east of Greenwich too.
+    pub latitude: f64
+    pub longitude: f64
+    /// The phone is within so many metres of it. When the person allows only a rough place, this is a kilometre or more.
+    pub accuracy: f64
+    /// Metres above the sea.
+    pub height: Option<f64> = .None
+    /// Metres a second.
+    pub speed: Option<f64> = .None
+    /// Where it is going, in degrees: 0 is north, 90 is east.
+    pub heading: Option<f64> = .None
+    /// When the phone was there, in milliseconds since 1970, as `Cmds.time`.
+    pub time: i64 = 0
+}
+
+/// Why there is no place.
+@derive(Copy, Eq)
+pub enum PlaceTrouble {
+    /// The person does not allow it. Only the phone's settings can change that, for the phone asks once.
+    Denied
+    /// The person has turned off location for the whole phone.
+    Off
+    /// The app's Info.plist does not say `BoneLocation`, or on the iPhone not why it wants to know (`NSLocationWhenInUseUsageDescription`).
+    Missing
+    /// The phone does not know at present, such as in a cellar. It may know later.
+    Unknown
+}
+
+/// Tells once where the phone is: `View.on_news` hears it, see `read_place` and `read_place_trouble`. The first time the phone asks the
+/// person. Without `exact` a rough place will do, which is quicker, and Android then asks for no more than that.
+pub fn Cmds.where_now<Msg>(mut c: Cmds<Msg>, exact: bool = true) { c.call("place", "now", "[$exact]") }
+
+/// Tells where the phone is, and again whenever it has moved by so many metres, until `where_stop`. 0 metres is as often as the phone
+/// knows. It is only for an app that is open: while it is out of sight the phone tells nothing.
+pub fn Cmds.where_follow<Msg>(mut c: Cmds<Msg>, metres: f32, exact: bool = true) { c.call("place", "follow", "[${std.num.max(metres, 0.0)},$exact]") }
+
+/// Ends `where_follow`, and a `where_now` that still waits.
+pub fn Cmds.where_stop<Msg>(mut c: Cmds<Msg>) { c.call("place", "stop", "[]") }
+
+/// The place in news such as "place 3.1390000 101.6869000 12.0 56.0 - - 1790000000000": latitude, longitude, accuracy, height, speed,
+/// heading and time. "-" is what the phone does not know.
+pub fn read_place(news: str) -> Option<Place> {
+    let t = std.text.split(news, " ")
+    if t.len() != 8 || t[0] != "place" { return .None }
+    match (person_number(t[1]), person_number(t[2]), person_number(t[3])) {
+        (.Some(latitude), .Some(longitude), .Some(accuracy)) => .Some(Place {
+            latitude, longitude, accuracy, height: person_number(t[4]), speed: person_number(t[5]), heading: person_number(t[6])
+            time: (person_number(t[7]) ?? 0.0).to_i64()
+        })
+        _ => .None
+    }
+}
+
+/// "place denied", "place off", "place missing" and "place unknown".
+pub fn read_place_trouble(news: str) -> Option<PlaceTrouble> {
+    match news {
+        "place denied" => .Some(.Denied)
+        "place off" => .Some(.Off)
+        "place missing" => .Some(.Missing)
+        "place unknown" => .Some(.Unknown)
+        _ => .None
+    }
+}
+
+/// How many metres lie between two places, straight over the earth.
+pub fn Place.metres_to(a: Place, b: Place) -> f64 { metres_between(a.latitude, a.longitude, b.latitude, b.longitude) }
+
+/// In which direction the other place lies, in degrees: 0 is north, 90 is east.
+pub fn Place.direction_to(a: Place, b: Place) -> f64 {
+    let turn = std.f64.PI / 180.0
+    let from = a.latitude * turn
+    let to = b.latitude * turn
+    let across = (b.longitude - a.longitude) * turn
+    let angle = std.f64.atan2(across.sin() * to.cos(), from.cos() * to.sin() - from.sin() * to.cos() * across.cos()) / turn
+    if angle < 0.0 { angle + 360.0 } else { angle }
+}
+
+/// The same as `Place.metres_to`, for places that the app knows only as numbers, such as a shop.
+pub fn metres_between(latitude_a: f64, longitude_a: f64, latitude_b: f64, longitude_b: f64) -> f64 {
+    let turn = std.f64.PI / 180.0
+    let up = ((latitude_b - latitude_a) * turn / 2.0).sin()
+    let across = ((longitude_b - longitude_a) * turn / 2.0).sin()
+    let part = up * up + (latitude_a * turn).cos() * (latitude_b * turn).cos() * across * across
+    2.0 * 6_371_008.8 * std.f64.asin(std.num.min(part, 1.0).sqrt())
+}
+
+/// What came of `Cmds.unlock`.
+@derive(Copy, Eq)
+pub enum Unlock {
+    Yes
+    /// Neither the face or finger nor the PIN was right, or the phone refuses to look for a while.
+    No
+    /// The person closed the question, or something else came in between.
+    Cancelled
+    /// The phone has no PIN, so there is nothing to unlock with.
+    Unset
+    /// The app's Info.plist does not say `BoneFace`, or on the iPhone not why (`NSFaceIDUsageDescription`).
+    Missing
+}
+
+/// How this phone unlocks an app. After each of them the PIN will do as well.
+@derive(Copy, Eq)
+pub enum UnlockKind {
+    Face
+    Finger
+    Eyes
+    /// Android has both a face and a finger, and does not say which it will take.
+    Either
+    /// No face and no finger, only the PIN.
+    Code
+    /// Not even a PIN.
+    Nothing
+}
+
+/// Asks for the person's face or finger, or the phone's PIN when that fails. `reason` stands in the question, such as "Open your diary".
+/// `View.on_news` hears the answer, see `read_unlock`.
+pub fn Cmds.unlock<Msg>(mut c: Cmds<Msg>, reason: str) {
+    let r = quoted(reason)
+    c.call("unlock", "ask", "[$r]")
+}
+
+/// Tells how this phone unlocks, without asking the person: `read_unlock_kind`. Good for the words on a button.
+pub fn Cmds.unlock_kind<Msg>(mut c: Cmds<Msg>) { c.call("unlock", "kind", "[]") }
+
+/// "unlock yes", "unlock no", "unlock cancelled", "unlock unset" and "unlock missing".
+pub fn read_unlock(news: str) -> Option<Unlock> { if news.starts_with("unlock ") { unlock_word(news[7..news.len()]) } else { .None } }
+
+priv fn unlock_word(word: str) -> Option<Unlock> {
+    match word {
+        "yes" => .Some(.Yes)
+        "no" => .Some(.No)
+        "cancelled" => .Some(.Cancelled)
+        "unset" => .Some(.Unset)
+        "missing" => .Some(.Missing)
+        _ => .None
+    }
+}
+
+/// "unlock kind face", "finger", "eyes", "either", "code" and "nothing".
+pub fn read_unlock_kind(news: str) -> Option<UnlockKind> {
+    match news {
+        "unlock kind face" => .Some(.Face)
+        "unlock kind finger" => .Some(.Finger)
+        "unlock kind eyes" => .Some(.Eyes)
+        "unlock kind either" => .Some(.Either)
+        "unlock kind code" => .Some(.Code)
+        "unlock kind nothing" => .Some(.Nothing)
+        _ => .None
+    }
+}
+
+/// Keeps a secret such as a password or a token, in the iPhone's keychain or locked with a key that never leaves the Android phone. It never
+/// goes to another phone, also not with a backup. One with the same name is replaced. For what is not secret there is `Cmds.save`.
+///
+/// `locked`: only the person can get it out again, with face, finger or PIN, see `View.locked_secret`. The phone itself sees to that, not only
+/// this app. It needs `BoneFace`, and a phone with a PIN. Nothing is said when it is kept; for the rest see `read_secret_trouble`.
+pub fn Cmds.keep_secret<Msg>(mut c: Cmds<Msg>, name: str, value: str, locked: bool = false) {
+    let n = quoted(name)
+    let v = quoted(value)
+    c.call("secret", if locked { "lock" } else { "keep" }, "[$n,$v]")
+}
+
+/// Throws a secret away, whether it is locked or not.
+pub fn Cmds.forget_secret<Msg>(mut c: Cmds<Msg>, name: str) {
+    let n = quoted(name)
+    c.call("secret", "forget", "[$n]")
+}
+
+/// What `View.secret` finds.
+pub enum Secret {
+    Found { text: str }
+    /// There is none with this name.
+    Empty
+    /// The person had to unlock it, and this came instead of `Unlock.Yes`.
+    Shut { why: Unlock }
+    /// The phone could not read it.
+    Failed
+}
+
+/// Reads a secret that was kept without `locked`. Like `View.call` it runs once when it is first drawn, and again when it was away.
+pub fn View.secret<Msg>(mut v: View<Msg>, key: str, name: str, send: |move Secret| -> Msg) {
+    let n = quoted(name)
+    v.call(key, "secret", "read", "[$n]") { move r => send(person_secret(move r)) }
+}
+
+/// Reads one that was kept with `locked`: the person is asked for face, finger or PIN first. Draw it only while the app wants to know.
+pub fn View.locked_secret<Msg>(mut v: View<Msg>, key: str, name: str, reason: str, send: |move Secret| -> Msg) {
+    let n = quoted(name)
+    let r = quoted(reason)
+    v.call(key, "secret", "open", "[$n,$r]") { move r => send(person_secret(move r)) }
+}
+
+priv fn person_secret(move r: Reply) -> Secret {
+    if r.ok { return .Found { text: r.body.clone() } }
+    if r.body == "empty" { return .Empty }
+    match unlock_word(r.body) {
+        .Some(why) => .Shut { why }
+        .None => .Failed
+    }
+}
+
+/// A secret that could not be kept.
+pub struct SecretTrouble {
+    pub name: str
+    /// It should be locked, but the phone has no PIN.
+    pub unset: bool = false
+    /// It should be locked, but the app's Info.plist does not say `BoneFace`.
+    pub missing: bool = false
+}
+
+/// "secret failed NAME", "secret unset NAME" and "secret missing NAME".
+pub fn read_secret_trouble(news: str) -> Option<SecretTrouble> {
+    if news.starts_with("secret failed ") { return .Some(SecretTrouble { name: news[14..news.len()].clone() }) }
+    if news.starts_with("secret unset ") { return .Some(SecretTrouble { name: news[13..news.len()].clone(), unset: true }) }
+    if news.starts_with("secret missing ") { return .Some(SecretTrouble { name: news[15..news.len()].clone(), missing: true }) }
+    .None
+}
+
+/// A link that opened the app. Its own scheme and an address of its web site read the same: both "myapp://song/12?from=mail" and
+/// "https://example.com/song/12?from=mail" have the path "song/12".
+pub struct Link {
+    /// All of it, as it came.
+    pub url: str
+    /// "https", or the app's own, in small letters.
+    pub scheme: str
+    /// The web site, in small letters. Empty for the app's own scheme.
+    pub site: str = ""
+    /// Without a "/" at its beginning and end.
+    pub path: str = ""
+    /// The path taken apart: ["song", "12"].
+    pub steps: Vec<str> = []
+    /// What stands after the "?": names and values, in their order.
+    pub questions: Vec<(str, str)> = []
+    /// What stands after the "#".
+    pub mark: str = ""
+}
+
+/// The link in news such as "link myapp://song/12?from=mail". It comes once for each time a link opened the app, also when the app was closed
+/// before; then it is among the first news. Signs written as %20 are read. An app gets links of its own scheme with `CFBundleURLTypes` in its
+/// Info.plist, and those of its web site with `BoneDomain`.
+pub fn read_link(news: str) -> Option<Link> {
+    if !news.starts_with("link ") { return .None }
+    let url = news[5..news.len()]
+    let colon = person_find(url, ':', 0)
+    if colon == 0 || colon == url.len() { return .None }
+    let scheme = person_small(url[0..colon].clone())
+    let hash = person_find(url, '#', colon)
+    let ask = std.num.min(person_find(url, '?', colon), hash)
+    let from = colon + 1
+    while from < ask && url.byte(from) == '/' { from += 1 }
+    let site = ""
+    if scheme == "https" || scheme == "http" {
+        let end = std.num.min(person_find(url, '/', from), ask)
+        site = person_small(url[from..end].clone())
+        from = end
+    }
+    let steps: Vec<str> = []
+    let way = url[from..ask].clone()
+    for part in std.text.split(way, "/") { if part.len() > 0 { steps.push(person_plain(part, false)) } }
+    let path = ""
+    for s in steps {
+        if path.len() > 0 { path.push("/") }
+        path.push(s)
+    }
+    let questions: Vec<(str, str)> = []
+    if ask < hash {
+        let asked = url[ask + 1..hash].clone()
+        for part in std.text.split(asked, "&") {
+            if part.len() == 0 { continue }
+            let equal = person_find(part, '=', 0)
+            questions.push((person_plain(part[0..equal], true), if equal < part.len() { person_plain(part[equal + 1..part.len()], true) } else { "" }))
+        }
+    }
+    let mark = if hash < url.len() { person_plain(url[hash + 1..url.len()], false) } else { "" }
+    .Some(Link { url: url.clone(), scheme, site, path, steps, questions, mark })
+}
+
+/// The first value with this name after the "?" of a link.
+pub fn Link.question(l: Link, name: str) -> Option<str> {
+    for q in l.questions { if q.0 == name { return .Some(q.1.clone()) } }
+    .None
+}
+
+/// Where a sign stands, or the end.
+priv fn person_find(s: str, sign: u8, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && s.byte(i) != sign { i += 1 }
+    i
+}
+
+priv fn person_small(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    out.into_str_lossy()
+}
+
+priv fn person_hex(c: u8) -> u8 { if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { 255 } }
+
+/// Reads %20 and the like. After a "?" a plus is a space too.
+priv fn person_plain(s: str, plus: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s.byte(i)
+        i += 1
+        if c == '%' && i + 1 < s.len() && person_hex(s.byte(i)) < 16 && person_hex(s.byte(i + 1)) < 16 {
+            c = person_hex(s.byte(i)) * 16 + person_hex(s.byte(i + 1))
+            i += 2
+        } else if c == '+' && plus {
+            c = 32
+        }
+        out.push_byte(c)
+    }
+    out.into_str_lossy()
+}
+
+/// A number, or nothing for any other word.
+priv fn person_number(s: str) -> Option<f64> {
+    if s.len() == 0 || s == "-" { return .None }
+    let (n, end) = read_number(s, 0)
+    if end == s.len() { .Some(n) } else { .None }
+}
+
+/// The news of a place, for both phones. What the phone does not know is not a number.
+priv fn place_news(latitude: f64, longitude: f64, accuracy: f64, height: f64, speed: f64, heading: f64, time: i64) -> str {
+    "place ${std.text.fmt_f64_fixed(latitude, 7)} ${std.text.fmt_f64_fixed(longitude, 7)} ${std.text.fmt_f64_fixed(accuracy, 1)} ${person_word(height)} ${person_word(speed)} ${person_word(heading)} $time"
+}
+
+priv fn person_word(n: f64) -> str { if std.f64.is_nan(n) { "-" } else { std.text.fmt_f64_fixed(n, 2) } }
+
+/// A question to the person that waits for its turn, for the two hosts. With a token it is for the locked secret `name`.
+priv struct PersonWish { token: u32 = 0, name: str = "", reason: str }

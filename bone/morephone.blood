@@ -1,0 +1,55 @@
+namespace bone
+
+/// The app's page, from anywhere, or 0 before there is one.
+pub fn page_now() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"bonePage")) }
+
+/// Sends a text to the page from any thread. The app hears it in `View.on_news`; one that begins with "\u{1}" and a part's name goes to
+/// that part's `_news` instead.
+pub fn tell_page(text: str) needs { Kit } {
+    let page = page_now()
+    if page != 0 { again_later(page, c"boneNews:", words(text).raw) }
+}
+
+pub fn more_classes(app: Obj, scene: Obj) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit } {
+    if HAS_PICK { pick_classes(app, scene) }
+    if HAS_FRAME { frame_classes(app, scene) }
+    if HAS_PERSON { person_classes(app, scene) }
+    if HAS_SHOP { shop_classes(app, scene) }
+    live_classes(app, scene)
+}
+
+pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+    let did: Did = .Unknown
+    if HAS_PICK && did == .Unknown { did = h.pick_call(token, module, method, args) }
+    if HAS_FRAME && did == .Unknown { did = h.frame_call(token, module, method, args) }
+    if HAS_PERSON && did == .Unknown { did = h.person_call(token, module, method, args) }
+    if HAS_SHOP && did == .Unknown { did = h.shop_call(token, module, method, args) }
+    if did == .Unknown { did = h.live_call(token, module, method, args) }
+    did
+}
+
+/// True when the news were for one of the parts.
+pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bool needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+    if text.len() == 0 || text.byte(0) != 1 { return false }
+    let rest = text[1..text.len()]
+    if HAS_PICK && rest.starts_with("pick ") { h.pick_news(mut w, rest[5..rest.len()]) }
+    if HAS_FRAME && rest.starts_with("frame ") { h.frame_news(mut w, rest[6..rest.len()]) }
+    if HAS_PERSON && rest.starts_with("person ") { h.person_news(mut w, rest[7..rest.len()]) }
+    if HAS_SHOP && rest.starts_with("shop ") { h.shop_news(mut w, rest[5..rest.len()]) }
+    if rest.starts_with("live ") { h.live_news(mut w, rest[5..rest.len()]) }
+    true
+}
+
+pub fn Host.more_make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) -> Obj needs { Kit, FrameKit, PickKit, std.Unsafe } {
+    if HAS_PICK && view == V_DATE { h.pick_make(slot, view) } else if HAS_FRAME && view != V_DATE { h.frame_make(slot, view) } else { Kit.make(Kit.class(c"BoneBox")) }
+}
+
+pub fn Host.more_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, view: u32) needs { Kit, FrameKit, PickKit, std.Unsafe } {
+    if HAS_PICK && view == V_DATE { h.pick_dress(o, i, slot, view) }
+    if HAS_FRAME && view != V_DATE { h.frame_dress(o, i, slot, view) }
+}
+
+pub fn Host.more_drop<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, view: u32) needs { Kit, FrameKit, PickKit, std.Unsafe } {
+    if HAS_PICK && view == V_DATE { h.pick_drop(o, slot, view) }
+    if HAS_FRAME && view != V_DATE { h.frame_drop(o, slot, view) }
+}

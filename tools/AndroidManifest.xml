@@ -15,12 +15,39 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <!-- end of either -->
+  <!-- camera: only for apps with BoneCamera in their Info.plist, see tools/features.py -->
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
+  <!-- end of camera -->
+  <!-- location: only for apps with BoneLocation in their Info.plist, see tools/features.py -->
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+  <!-- end of location -->
+  <!-- face: only for apps with BoneFace in their Info.plist, see tools/features.py -->
+  <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+  <!-- end of face -->
+  <!-- shop: only for apps with BoneShop in their Info.plist, see tools/features.py -->
+  <uses-permission android:name="com.android.vending.BILLING"/>
+  <!-- end of shop -->
+  <!-- push: only for apps with BonePush in their Info.plist, see tools/features.py -->
+  <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <!-- end of push -->
   <application android:enableOnBackInvokedCallback="true" android:label="{name}" android:extractNativeLibs="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-    <activity android:name="android.app.NativeActivity" android:launchMode="singleTask" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|fontScale|density" android:windowSoftInputMode="adjustResize">
+    <activity android:name="bone.Main" android:launchMode="singleTask" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|fontScale|density" android:windowSoftInputMode="adjustResize">
       <meta-data android:name="android.app.lib_name" android:value="app"/>
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      <!-- links -->
     </activity>
     <service android:name="bone.Night" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+    <!-- parts -->
+    <!-- push: only for apps with BonePush. What Google's library itself needs, tools/libs.sh adds -->
+    <service android:name="bone.Push" android:exported="false">
+      <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter>
+    </service>
+    <meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true"/>
+    <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false"/>
+    <!-- end of push -->
     <!-- alarm: it must ring even before the first unlock after a restart -->
     <service android:name="bone.Ring" android:exported="false" android:directBootAware="true" android:foregroundServiceType="mediaPlayback"/>
     <receiver android:name="bone.Alarm" android:exported="false" android:directBootAware="true">

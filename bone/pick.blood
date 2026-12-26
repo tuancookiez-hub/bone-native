@@ -1,0 +1,346 @@
+/// The date picker, photos, files and the camera: what an app writes, the same for both phones.
+///
+/// What the phone picked comes to `View.on_news` as a text, and `read_pick` makes a `Pick` of it. All words begin with "pick":
+/// "pick photos [..]", "pick file [..]", "pick taken [..]", "pick snap [..]" and "pick kept [..]" with three texts for each file: its address, its
+/// name and its bytes; "pick text [address, text]", "pick code [text]", "pick exported", "pick closed", "pick denied",
+/// "pick missing WHAT" and "pick failed WHAT", where WHAT is photos, file, camera, codes, text or export.
+namespace bone
+
+/// A day of the calendar, and a time in it. It belongs to no time zone: it is what the person reads, and it stays that.
+@derive(Copy, Eq)
+pub struct Day {
+    pub year: i64 = 1970
+    pub month: i64 = 1
+    pub day: i64 = 1
+    /// Minutes since midnight, 0 to 1439.
+    pub minute: i64 = 0
+}
+
+/// "2026-12-26 13:45". Texts of days sort as the days do, and `read_day` reads them again.
+pub fn Day.text(d: Day) -> str { "${pick_digits(d.year, 4)}-${pick_digits(d.month, 2)}-${pick_digits(d.day, 2)} ${pick_digits(d.minute / 60, 2)}:${pick_digits(d.minute % 60, 2)}" }
+
+/// Reads "2026-12-26 13:45", or "2026-12-26" for midnight. None when there is no such day.
+pub fn read_day(text: str) -> Option<Day> {
+    let n: Vec<i64> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let v: i64 = 0
+        let from = i
+        while i < text.len() && text.byte(i) >= '0' && text.byte(i) <= '9' && i < from + 6 {
+            v = v * 10 + (text.byte(i) - '0').to_i64()
+            i += 1
+        }
+        if i == from { return .None }
+        n.push(v)
+        // One sign between two numbers.
+        i += 1
+    }
+    if n.len() != 3 && n.len() != 5 { return .None }
+    let d = Day { year: n[0], month: n[1], day: n[2] }
+    if d.month < 1 || d.month > 12 || d.day < 1 || d.day > d.month_length() { return .None }
+    if n.len() == 5 {
+        if n[3] > 23 || n[4] > 59 { return .None }
+        d.minute = n[3] * 60 + n[4]
+    }
+    .Some(d)
+}
+
+/// How many days its month has.
+pub fn Day.month_length(d: Day) -> i64 {
+    if d.month == 2 { return if d.year % 4 == 0 && d.year % 100 != 0 || d.year % 400 == 0 { 29 } else { 28 } }
+    if d.month == 4 || d.month == 6 || d.month == 9 || d.month == 11 { 30 } else { 31 }
+}
+
+/// Days since the first of January 1970. The difference of two is how many days lie between them.
+pub fn Day.number(d: Day) -> i64 {
+    let y = if d.month <= 2 { d.year - 1 } else { d.year }
+    let era = floor(y, 400)
+    let yoe = y - era * 400
+    let doy = (153 * (if d.month > 2 { d.month - 3 } else { d.month + 9 }) + 2) / 5 + d.day - 1
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+/// The day with this number, see `Day.number`.
+pub fn Day.of_number(number: i64, minute: i64) -> Day {
+    let c = Clock.at(number * 86_400_000, 0)
+    Day { year: c.year, month: c.month, day: c.day, minute }
+}
+
+/// So many days later, or earlier below 0, at the same time.
+pub fn Day.add_days(d: Day, days: i64) -> Day { Day.of_number(d.number() + days, d.minute) }
+
+pub fn Day.weekday(d: Day) -> Weekday { Clock.at(d.number() * 86_400_000, 0).weekday }
+
+/// Today, and now: `Day.of_clock(cmds.clock())`.
+pub fn Day.of_clock(c: Clock) -> Day { Day { year: c.year, month: c.month, day: c.day, minute: c.hour * 60 + c.minute } }
+
+/// Minutes since the beginning of 1970, to compare two of them.
+pub fn Day.stamp(d: Day) -> i64 { d.number() * 1440 + d.minute }
+
+priv fn pick_digits(n: i64, wide: u64) -> str {
+    let s = "$n"
+    while s.len() < wide { s = "0$s" }
+    s
+}
+
+/// How a date picker looks: a small field that opens a calendar, wheels, or a whole month.
+@derive(Copy, Eq)
+pub enum DateLook { Compact, Wheel, Calendar }
+
+pub struct DateOptions {
+    pub look: DateLook = .Compact
+    /// Whether it asks for the time as well.
+    pub time: bool = false
+    /// The first and the last day that can be chosen, with their time when it asks for one.
+    pub least: Option<Day> = .None
+    pub most: Option<Day> = .None
+    pub tint: Color = Color { argb: 0 }
+}
+
+/// The phone's own date picker. `send` gets the day that the person chose, never one before `least` or after `most`. Without `time` the day
+/// keeps the minute that you gave.
+///
+/// It has a size of its own when the style gives none: 36 high as a compact field, 200 as wheels, 340 as a calendar.
+pub fn View.date_picker<Msg>(mut v: View<Msg>, key: str, at: Day, o: DateOptions, s: Style, send: |Day| -> Msg) {
+    let id = v.id(key)
+    let tall: f32 = match o.look {
+        .Compact => 36.0
+        .Wheel => 200.0
+        .Calendar => if o.time { 390.0 } else { 340.0 }
+    }
+    let height = if s.height == UNSET && s.height_pct == UNSET && s.flex == UNSET && s.grow == UNSET { tall } else { s.height }
+    let width = if o.look == .Compact && s.width == UNSET && s.width_pct == UNSET && s.flex == UNSET && s.grow == UNSET { if o.time { 230.0f32 } else { 140.0 } } else { s.width }
+    let i = v.leaf(key, V_DATE, Style { width, height, ..s })
+    v.tree.nodes[i.to_u64()].flags |= F_TELLS
+    let look: f32 = match o.look {
+        .Compact => 0.0
+        .Wheel => 1.0
+        .Calendar => 2.0
+    }
+    v.set_num(i, K_MODE_MORE, look + (if o.time { 4.0 } else { 0.0 }))
+    v.set_str(i, K_VALUE, at.text())
+    if o.least is .Some(d) { v.set_str(i, K_LEAST, d.text()) }
+    if o.most is .Some(d) { v.set_str(i, K_MOST, d.text()) }
+    if o.tint.argb != 0 { v.set_color(i, K_TINT_COLOR, o.tint) }
+    // Only so that it is dressed anew when the phone gets dark.
+    v.set_bool(i, K_QUIET, v.env.dark)
+    if v.probing(id, P_TEXT) { if read_day(v.probe.text) is .Some(d) { v.reply = .Some(send(d)) } }
+}
+
+/// Not before the first day and not after the last one that the node allows.
+pub fn Tree.pick_within(t: Tree, node: u32, d: Day) -> Day {
+    let out = d
+    if read_day(t.attr_str(node, K_MOST)) is .Some(most) { if out.stamp() > most.stamp() { out = Day { minute: if t.pick_timed(node) { most.minute } else { d.minute }, ..most } } }
+    if read_day(t.attr_str(node, K_LEAST)) is .Some(least) { if out.number() < least.number() || t.pick_timed(node) && out.stamp() < least.stamp() { out = Day { minute: if t.pick_timed(node) { least.minute } else { d.minute }, ..least } } }
+    out
+}
+
+/// What kind of picker it is: 0 compact, 1 wheels, 2 a calendar, 9 the camera.
+pub fn Tree.pick_look(t: Tree, node: u32) -> u32 {
+    let n = t.attr_num(node, K_MODE_MORE).to_u32()
+    if n == PICK_CAMERA { n } else { n & 3 }
+}
+
+pub fn Tree.pick_timed(t: Tree, node: u32) -> bool { t.attr_num(node, K_MODE_MORE).to_u32() & 4 != 0 }
+
+/// The settings of the live camera in the node of its view.
+priv const PICK_CAMERA: u32 = 9
+priv const PICK_FRONT: u32 = K_LOOPS
+priv const PICK_TORCH: u32 = K_PLAYING
+priv const PICK_CODES: u32 = K_LINK
+
+pub struct CameraOptions {
+    /// The camera on the side of the screen.
+    pub front: bool = false
+    /// The light beside the camera, where there is one.
+    pub torch: bool = false
+    /// Tells every code that it sees, such as a QR code, as `Pick.Code`. iPhone only: Android itself reads none, and says "pick missing codes".
+    pub codes: bool = false
+}
+
+/// What the camera sees, live. It fills its place and cuts off what is too much. `Cmds.camera_snap` takes a photo. There is one at a time.
+/// The first one asks the person. News: `Pick.Denied` when the answer is no, `Pick.Missing` without a camera or without the key `BoneCamera` in
+/// the app's Info.plist. It needs a size, or `flex`.
+pub fn View.camera<Msg>(mut v: View<Msg>, key: str, o: CameraOptions, s: Style) {
+    let overflow: Overflow = .Hidden
+    let i = v.leaf(key, V_DATE, Style { overflow, ..s })
+    v.set_num(i, K_MODE_MORE, PICK_CAMERA.to_f32())
+    v.set_bool(i, PICK_FRONT, o.front)
+    v.set_bool(i, PICK_TORCH, o.torch)
+    v.set_bool(i, PICK_CODES, o.codes)
+    // Only so that it is dressed anew when the phone is turned.
+    v.set_num(i, K_LEAST, v.env.width)
+}
+
+/// A file that the person chose or made. It is a copy in the app's own folder and stays there until `Cmds.forget_file`.
+pub struct PickedFile {
+    /// Its address, such as "file:picked/17-0.jpg". `View.image` shows it. It stays the same with every start and update of the app, so it may be saved.
+    pub link: str = ""
+    /// What it was called, such as "Invoice.pdf".
+    pub name: str = ""
+    pub bytes: i64 = 0
+}
+
+/// What came of picking. Files are copies, see `PickedFile`.
+pub enum Pick {
+    /// From `Cmds.pick_photos` and `Cmds.pick_videos`, in the order of choosing.
+    Photos { files: Vec<PickedFile> }
+    /// From `Cmds.pick_file`.
+    File { file: PickedFile }
+    /// From `Cmds.take_photo` and `Cmds.take_video`.
+    Taken { file: PickedFile }
+    /// From `Cmds.camera_snap`.
+    Snap { file: PickedFile }
+    /// From `Cmds.keep_text`.
+    Kept { file: PickedFile }
+    /// From `Cmds.read_text`.
+    Text { link: str, text: str }
+    /// A code that the live camera sees. The same one is told again only after two seconds out of sight.
+    Code { text: str }
+    /// From `Cmds.export_text` and `Cmds.export_file`: it is where the person wanted it.
+    Exported
+    /// The person went back without choosing.
+    Closed
+    /// The person does not allow the camera. Only the phone's settings can change that.
+    Denied
+    /// This phone or this app has no such thing: "photos", "file", "camera", "codes". See `BoneCamera`.
+    Missing { what: str }
+    /// It went wrong: "photos", "file", "camera", "text" or "export".
+    Failed { what: str }
+}
+
+/// Reads the news of this part: `v.on_news({ move text => .News { text: move text } })`, then in your `on`: `if read_pick(text) is .Some(p) { .. }`. None for all other news.
+pub fn read_pick(news: str) -> Option<Pick> {
+    if !news.starts_with("pick ") { return .None }
+    let end: u64 = 5
+    while end < news.len() && news.byte(end) != ' ' { end += 1 }
+    let word = news[5..end]
+    let rest = if end < news.len() { news[end + 1..news.len()] } else { "" }
+    if word == "closed" { return .Some(.Closed) }
+    if word == "denied" { return .Some(.Denied) }
+    if word == "exported" { return .Some(.Exported) }
+    if word == "missing" { return .Some(.Missing { what: rest.clone() }) }
+    if word == "failed" { return .Some(.Failed { what: rest.clone() }) }
+    let t = list_words(rest)
+    if word == "code" && t.len() == 1 { return .Some(.Code { text: t[0].clone() }) }
+    if word == "text" && t.len() == 2 { return .Some(.Text { link: t[0].clone(), text: t[1].clone() }) }
+    let files: Vec<PickedFile> = []
+    let i: u64 = 0
+    while i + 2 < t.len() {
+        files.push(PickedFile { link: t[i].clone(), name: t[i + 1].clone(), bytes: std.num.parse_i64(t[i + 2]) ?? 0 })
+        i += 3
+    }
+    if files.is_empty() { return .None }
+    if word == "photos" { return .Some(.Photos { files }) }
+    let file = PickedFile { link: files[0].link.clone(), name: files[0].name.clone(), bytes: files[0].bytes }
+    if word == "file" { return .Some(.File { file }) }
+    if word == "taken" { return .Some(.Taken { file }) }
+    if word == "snap" { return .Some(.Snap { file }) }
+    if word == "kept" { return .Some(.Kept { file }) }
+    .None
+}
+
+/// Lets the person choose up to `max` photos. It needs no permission: the app sees only what was chosen. `Pick.Photos` or `Pick.Closed` follows.
+/// On the iPhone the app's Info.plist needs `BoneCamera`.
+pub fn Cmds.pick_photos<Msg>(mut c: Cmds<Msg>, max: i64) { c.call("pick", "photos", "[${std.num.max(max, 1)},0]") }
+
+/// The same for videos.
+pub fn Cmds.pick_videos<Msg>(mut c: Cmds<Msg>, max: i64) { c.call("pick", "photos", "[${std.num.max(max, 1)},1]") }
+
+/// Lets the person choose a file. `kinds` are endings such as "pdf", or "image", "video", "audio", "text", or types such as "application/json".
+/// An empty list takes all. `Pick.File` or `Pick.Closed` follows.
+pub fn Cmds.pick_file<Msg>(mut c: Cmds<Msg>, kinds: Vec<str>) {
+    let list = ""
+    for k in kinds { list.push(if list.len() > 0 { ",${quoted(k)}" } else { quoted(k) }) }
+    c.call("pick", "file", "[$list]")
+}
+
+/// Reads a file of text, by the address in its `PickedFile`. `Pick.Text` follows.
+pub fn Cmds.read_text<Msg>(mut c: Cmds<Msg>, link: str) {
+    let t = quoted(link)
+    c.call("pick", "read", "[$t]")
+}
+
+/// Writes a file of text into the app's own folder, in place of an older one with the same name. `Pick.Kept` follows, with its address.
+pub fn Cmds.keep_text<Msg>(mut c: Cmds<Msg>, name: str, text: str) {
+    let n = quoted(name)
+    let t = quoted(text)
+    c.call("pick", "keep", "[$n,$t]")
+}
+
+/// Asks the person where to put a file with this name and text, such as "Export.csv". `Pick.Exported` or `Pick.Closed` follows.
+pub fn Cmds.export_text<Msg>(mut c: Cmds<Msg>, name: str, text: str) {
+    let n = quoted(name)
+    let t = quoted(text)
+    c.call("pick", "export_text", "[$n,$t]")
+}
+
+/// The same for a file of the app, such as a photo that it took, by its address.
+pub fn Cmds.export_file<Msg>(mut c: Cmds<Msg>, link: str, name: str) {
+    let l = quoted(link)
+    let n = quoted(name)
+    c.call("pick", "export_file", "[$l,$n]")
+}
+
+/// Deletes the app's own copy of a file.
+pub fn Cmds.forget_file<Msg>(mut c: Cmds<Msg>, link: str) {
+    let t = quoted(link)
+    c.call("pick", "forget", "[$t]")
+}
+
+/// Opens the phone's own camera page for one photo. `Pick.Taken`, `Pick.Closed`, `Pick.Denied` or `Pick.Missing` follows. The app's Info.plist needs
+/// `BoneCamera`, and for the iPhone `NSCameraUsageDescription`, why it wants the camera. It does not go into the person's photo library.
+pub fn Cmds.take_photo<Msg>(mut c: Cmds<Msg>) { c.call("pick", "take", "[0]") }
+
+/// The same for a video. The iPhone also wants `NSMicrophoneUsageDescription`.
+pub fn Cmds.take_video<Msg>(mut c: Cmds<Msg>) { c.call("pick", "take", "[1]") }
+
+/// Takes a photo with the `View.camera` on the screen. `Pick.Snap` follows.
+pub fn Cmds.camera_snap<Msg>(mut c: Cmds<Msg>) { c.call("pick", "snap", "[]") }
+
+/// Three texts for one file, as they stand in the news.
+priv fn pick_three(link: str, name: str, bytes: str) -> str { "${quoted(link)},${quoted(name)},${quoted(bytes)}" }
+
+/// The ending of a name, in small letters without its dot, or nothing.
+priv fn pick_ending(name: str) -> str {
+    let i = name.len()
+    while i > 0 && name.byte(i - 1) != '.' && name.byte(i - 1) != '/' { i -= 1 }
+    if i < 2 || name.byte(i - 1) != '.' || name.len() - i > 8 { return "" }
+    let out = std.bytes.Bytes.new()
+    for at in i..name.len() {
+        let c = name.byte(at)
+        if c >= 'A' && c <= 'Z' { out.push_byte(c + 32) } else if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' { out.push_byte(c) } else { return "" }
+    }
+    out.into_str_lossy()
+}
+
+/// A name that every folder takes. `plain` leaves only letters, digits, dots, lines and dashes, for addresses.
+priv fn pick_tidy(name: str, plain: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let simple = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' && i > 0 || c == '-' || c == '_'
+        out.push_byte(if simple || !plain && c >= 32 && c != '/' && c != ':' && c != '\\' && c != '.' { c } else { '-' })
+    }
+    if out.is_empty() { "file" } else { out.into_str_lossy() }
+}
+
+priv const PICK_FOLDER: str = "file:picked/"
+
+/// The first word of a text, and what comes behind it.
+priv fn pick_split(text: str) -> (str, str) {
+    let end: u64 = 0
+    while end < text.len() && text.byte(end) != ' ' { end += 1 }
+    (text[0..end].clone(), if end < text.len() { text[end + 1..text.len()].clone() } else { "" })
+}
+
+/// A whole number at the beginning of a text. An address of the phone does not fit into the numbers of `list_numbers`.
+priv fn pick_number(text: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < text.len() && i < 19 && text.byte(i) >= '0' && text.byte(i) <= '9' {
+        n = n * 10 + (text.byte(i) - '0').to_u64()
+        i += 1
+    }
+    n
+}

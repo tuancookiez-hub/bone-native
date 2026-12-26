@@ -11,7 +11,20 @@ pub const F_SCREEN: u32 = 32
 pub const F_LABEL: u32 = 64
 pub const F_SLIDER: u32 = 128
 
-pub const F_TOUCHED: u32 = F_PRESS | F_SCROLL | F_FIELD | F_SWITCH | F_SLIDER
+/// A view that tells the app texts, such as a map or a web page.
+pub const F_TELLS: u32 = 256
+/// Its long press is only for a screen reader.
+pub const F_SPOKEN: u32 = 512
+/// A button beside a row that was swiped, and whether the row is gone after it.
+pub const F_ROW_BUTTON: u32 = 1024
+pub const F_GONE: u32 = 2048
+/// Tabs, their bar, one tab in it, the chosen one, and a page that nobody sees.
+pub const F_TABS: u32 = 4096
+pub const F_TAB_BAR: u32 = 8192
+pub const F_TAB: u32 = 16384
+pub const F_TAB_ON: u32 = 32768
+pub const F_ASLEEP: u32 = 65536
+pub const F_TOUCHED: u32 = F_PRESS | F_SCROLL | F_FIELD | F_SWITCH | F_SLIDER | F_TELLS
 
 pub struct Attr {
     key: u32
@@ -36,6 +49,8 @@ pub struct Node {
     long_press: u32 = NONE
     signal: u32 = NONE
     flags: u32 = 0
+    /// What it wants of a finger: see `M_DRAG` and the others.
+    wants: u32 = 0
 }
 
 pub struct Tree {
@@ -227,6 +242,15 @@ priv fn match_children(old: Tree, mut new: Tree, mut s: Scratch, p: u64) {
     s.moved[p] = moved
 }
 
+/// Whether a view shows or says what is inside it, so that it must hear of a change there: a text with its parts, a drawing with its shapes,
+/// and what a screen reader reads as one. Any other box stays as it is when only something inside it changes.
+priv fn Tree.tells_inside(t: Tree, i: u64) -> bool {
+    let view = t.nodes[i].view
+    if view == V_TEXT || view == V_SPAN || is_svg(view) || is_shape(view) { return true }
+    if t.nodes[i].flags & (F_PRESS | F_LABEL) != 0 { return true }
+    t.attr(i.to_u32(), K_ACCESSIBLE) != NONE || t.attr(i.to_u32(), K_ACCESSIBILITY_ROLE) != NONE
+}
+
 pub fn reconcile(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch, mut w: Wire, p: Platform) -> bool {
     let n = new.nodes.len()
     s.matched.clear()
@@ -273,9 +297,11 @@ pub fn reconcile(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch, mut
             let at = w.reserve_count()
             let count = diff_style(mut w, old.nodes[from.to_u64()].style, new.nodes[i].style, p) + diff_attrs(mut w, old, from, new, i.to_u32())
             let view = new.nodes[i].view
-            let inner = s.moved[i] || s.dirty[i] || (count > 0 && (view == V_TEXT || view == V_SPAN))
+            let inner = s.moved[i] || s.dirty[i] && new.tells_inside(i) || (count > 0 && (view == V_TEXT || view == V_SPAN))
             if count == 0 && !inner {
                 w.words.truncate(start)
+                // Somebody further up may want to know.
+                if s.dirty[i] && new.nodes[i].parent != NONE { s.dirty[new.nodes[i].parent.to_u64()] = true }
                 continue
             }
             let order = if s.moved[i] { REORDER } else { 0 }

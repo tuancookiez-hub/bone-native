@@ -245,13 +245,13 @@ pub struct ScrollOptions {
 
 priv fn View.starts_page<Msg>(v: View<Msg>) -> bool { v.under_bar != NONE && v.parent() == v.under_bar && v.tree.nodes.len() == v.under_bar.to_u64() + 1 }
 
-priv fn View.above_home<Msg>(v: View<Msg>, s: Style) -> Style {
+pub fn View.above_home<Msg>(v: View<Msg>, s: Style) -> Style {
     if !v.starts_page() || s.padding_bottom == UNSET { return s }
     let rest = s.padding_bottom - v.env.bottom
     Style { padding_bottom: if rest > 0.0 { rest } else { 0.0 }, ..s }
 }
 
-priv fn View.open_scroll<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, across: bool) -> u32 {
+pub fn View.open_scroll<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, across: bool) -> u32 {
     let android = v.env.platform is .Android
     let dir: Dir = if across { .Row } else { .Column }
     let under = !across && v.starts_page()
@@ -260,6 +260,9 @@ priv fn View.open_scroll<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOpt
     let i = v.begin(key, if across && android { V_HSCROLL_ANDROID } else { V_SCROLL }, s.scroll_part(dir))
     v.needs |= N_SCROLL
     v.tree.nodes[i.to_u64()].flags |= F_SCROLL
+    // Something around it may take the finger, so on Android it must be asked first.
+    let shared = android && v.tree.wanted(i)
+    if shared && (across || pull.msg == NONE) { v.set_bool(i, K_NESTED_SCROLL_ENABLED, true) }
     if across { v.set_bool(i, K_HORIZONTAL, true) }
     v.set_bool(i, K_SEND_MOMENTUM_EVENTS, true)
     v.set_bool(i, K_ALWAYS_BOUNCE_VERTICAL, !across && o.bounce)
@@ -333,7 +336,7 @@ pub fn View.refresh<Msg>(mut v: View<Msg>, key: str, busy: bool, tint: Color, mo
     v.pull = Pull {}
 }
 
-priv fn View.open_content<Msg>(mut v: View<Msg>, s: Style, across: bool) -> u32 {
+pub fn View.open_content<Msg>(mut v: View<Msg>, s: Style, across: bool) -> u32 {
     let android = v.env.platform is .Android
     let dir: Dir = if across { .Row } else { .Column }
     let i = v.wrap("~content", if across && android { V_HSCROLL_CONTENT_ANDROID } else { V_VIEW }, s.content_part(dir))
@@ -429,7 +432,7 @@ priv fn View.ready_feed<Msg>(mut v: View<Msg>, id: Id, count: u64, guess: f32, g
     at
 }
 
-priv fn View.window<Msg>(mut v: View<Msg>, id: Id, count: u64, row: f32) -> (u64, u64) {
+pub fn View.window<Msg>(mut v: View<Msg>, id: Id, count: u64, row: f32) -> (u64, u64) {
     let probing = v.probe.kind != P_NONE
     for i in 0..v.scrolls.len() {
         if v.scrolls[i].id == id {

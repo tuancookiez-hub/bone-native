@@ -1,0 +1,458 @@
+/// Films on Android: a MediaPlayer that draws on a TextureView, which takes round corners and turns like any other view, and the phone's own
+/// MediaController above it. Its Java methods are listed in framedroid.blood.
+namespace bone
+
+pub fn DroidHost.film_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u32) needs { Vm, std.Unsafe } {
+    let k: u64 = 0
+    while k < h.frame.films.len() && h.frame.films[k].slot != slot { k += 1 }
+    if k == h.frame.films.len() { return }
+    let d = h.d
+    let link = h.app.view.tree.attr_str(node, K_LINK).clone()
+    let wants = h.app.view.tree.attr_true(node, K_PLAYING)
+    let loops = h.app.view.tree.attr_true(node, K_LOOPS)
+    let quiet = h.app.view.tree.attr_true(node, K_QUIET)
+    let bare = h.app.view.tree.attr_true(node, K_BARE)
+    let fit = h.app.view.tree.attr_bits(node, K_RESIZE_MODE)
+    let from = h.app.view.tree.attr_num(node, K_LEAST).to_f64()
+    if link != h.frame.films[k].link || bare != h.frame.films[k].bare {
+        // Another film begins where the app says. The same one in a view that was made anew goes on where it was.
+        let goes_on = if h.frame.films[k].player == 0 && h.frame.films[k].link.len() == 0 { h.frame.films[k].at } else { 0.0 }
+        film_end(d, mut h.frame.films[k])
+        let box = h.frame.films[k].box
+        h.frame.films[k] = DroidFilm { slot, box, link: move link, wants, loops, quiet, bare, from: if goes_on > 0.0 { goes_on } else { from }, fit }
+        let fault = film_begin(d, mut h.frame.films[k])
+        if fault.len() > 0 {
+            film_end(d, mut h.frame.films[k])
+            view_says(mut h.replies, slot, "failed $fault")
+            return
+        }
+        h.frame_life()
+        if !h.frame.ticks {
+            h.frame.ticks = true
+            d.later(AT_FILM_TICK, 0, 500)
+        }
+        return
+    }
+    let player = h.frame.films[k].player
+    if player == 0 { return }
+    let ready = h.frame.films[k].ready
+    if quiet != h.frame.films[k].quiet {
+        h.frame.films[k].quiet = quiet
+        film_loud(d, player, quiet)
+        if !quiet && h.frame.films[k].told == FILM_PLAYS { h.film_speak() }
+        h.film_silence()
+    }
+    if loops != h.frame.films[k].loops {
+        h.frame.films[k].loops = loops
+        if ready { d.run(player, PLAYER_LOOPS, [jb(loops)]) }
+    }
+    if fit != h.frame.films[k].fit {
+        h.frame.films[k].fit = fit
+        film_fits(d, mut h.frame.films[k])
+    }
+    if wants == h.frame.films[k].wants { return }
+    h.frame.films[k].wants = wants
+    h.frame.films[k].asleep = false
+    h.frame.films[k].held = false
+    if !ready { return }
+    d.run(player, if wants { PLAYER_START } else { PLAYER_PAUSE }, [0])
+    // The app hears that it plays with the next look at it.
+    d.later(AT_FILM_CONTROL, h.frame.films[k].note, 0)
+}
+
+priv fn film_loud(d: Droid, player: u64, quiet: bool) needs { Vm, std.Unsafe } {
+    let v: f32 = if quiet { 0.0 } else { 1.0 }
+    d.run(player, PLAYER_LOUD, [jf(v), jf(v)])
+}
+
+/// 3: exactly there, not at the next whole picture.
+priv fn film_go(d: Droid, player: u64, seconds: f64) needs { Vm, std.Unsafe } { d.run(player, PLAYER_SEEK, [(seconds * 1000.0).to_u64(), ji(3)]) }
+
+/// What went wrong, or nothing.
+priv fn film_begin(d: Droid, mut f: DroidFilm) -> str needs { Vm, std.Unsafe } {
+    if f.link.len() == 0 { return "no address" }
+    let me = d.get(D_ACTIVITY)
+    f.note = Vm.room(NOTE_WORDS, 8)
+    let note = f.note
+    let film = d.hold(d.make(NEW_BOX, [me]))
+    f.film = film
+    d.run(film, SET_PLACE, [frame_whole(d)])
+    if !f.bare {
+        d.run(film, BACK_COLOR, [0xFF00_0000])
+        d.run(film, ON_CLICK, [d.listener(c"android/view/View$$OnClickListener", AT_FILM_TAP, note)])
+    }
+    d.run(film, ON_LAYOUT, [d.listener(c"android/view/View$$OnLayoutChangeListener", AT_FILM_LAID, note)])
+    let player = d.hold(d.make(NEW_PLAYER, [0]))
+    f.player = player
+    d.run(player, ON_READY, [d.listener(c"android/media/MediaPlayer$$OnPreparedListener", AT_FILM_READY, note)])
+    d.run(player, ON_END, [d.listener(c"android/media/MediaPlayer$$OnCompletionListener", AT_FILM_END, note)])
+    d.run(player, ON_BROKE, [d.listener(c"android/media/MediaPlayer$$OnErrorListener", AT_FILM_BROKE, note)])
+    d.run(player, ON_SIZE, [d.listener(c"android/media/MediaPlayer$$OnVideoSizeChangedListener", AT_FILM_SIZE, note)])
+    let link = f.link.clone()
+    let ok = false
+    if link.starts_with("asset:") {
+        let file = d.obj(d.obj(me, ASSETS, [0]), OPEN_ASSET, [d.words(link[6..link.len()])])
+        // Android packs unknown kinds of files, and a film in there cannot be read from the middle.
+        if file == 0 { return "no film at $link (in the assets Android can play .mp4, .m4v, .3gp, .webm and .mkv)" }
+        ok = frame_try(d, player, PLAYER_ASSET, [file])
+        d.run(file, CLOSE_ASSET, [0])
+    } else if link.starts_with("file:") || link.starts_with("/") {
+        ok = frame_try(d, player, PLAYER_FILE, [d.words(frame_file(d, link))])
+    } else {
+        ok = frame_try(d, player, PLAYER_FROM, [me, d.still(URI, [d.words(link)])])
+    }
+    if !ok || !frame_try(d, player, PLAYER_PREPARE, [0]) { return "no film at $link" }
+    let face = d.hold(d.make(NEW_FACE, [me]))
+    f.face = face
+    d.run(face, ON_FACE, [d.listener(c"android/view/TextureView$$SurfaceTextureListener", AT_FILM_FACE, note)])
+    d.run(film, ADD, [face])
+    d.run(f.box, ADD, [film])
+    ""
+}
+
+priv fn film_end(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
+    if f.note != 0 { frame_poke(f.note, 0, 0) }
+    if d.get(D_CONTROLS) == f.note { d.set(D_CONTROLS, 0) }
+    if f.control != 0 {
+        d.run(f.control, CONTROL_HIDE, [0])
+        d.let_go(f.control)
+    }
+    if f.full { film_small(d, mut f) }
+    if f.player != 0 {
+        d.run(f.player, PLAYER_END, [0])
+        d.let_go(f.player)
+    }
+    if f.surface != 0 {
+        d.run(f.surface, END_SURFACE, [0])
+        d.let_go(f.surface)
+    }
+    if f.film != 0 {
+        d.run(d.obj(f.film, PARENT, [0]), REMOVE, [f.film])
+        d.let_go(f.film)
+        d.let_go(f.face)
+    }
+    // The note itself stays: a listener may still come with it.
+    f.note = 0
+    f.control = 0
+    f.player = 0
+    f.surface = 0
+    f.film = 0
+    f.face = 0
+    f.ready = false
+}
+
+/// Gives the picture its size in the view.
+priv fn film_fits(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
+    let w = d.int(f.film, WIDTH, [0])
+    let t = d.int(f.film, HEIGHT, [0])
+    f.room_w = w
+    f.room_h = t
+    if f.face == 0 || w <= 0 || t <= 0 || f.wide <= 0 || f.high <= 0 { return }
+    let across = w.to_f64() / f.wide.to_f64()
+    let down = t.to_f64() / f.high.to_f64()
+    let by = if f.fit == S_COVER { std.f64.max(across, down) } else { std.f64.min(across, down) }
+    let wide = if f.fit == S_STRETCH { w } else { (f.wide.to_f64() * by).round().to_i32() }
+    let high = if f.fit == S_STRETCH { t } else { (f.high.to_f64() * by).round().to_i32() }
+    // 17: in the middle.
+    d.run(f.face, SET_PLACE, [d.make(NEW_PLACE, [ji(wide), ji(high), ji(17)])])
+}
+
+/// What the phone's controls ask, at once and without the app. Nothing asks a player that is not ready: it would break.
+priv fn film_answer(d: Droid, name: str, args: u64) -> u64 needs { Vm, std.Unsafe } {
+    let note = d.get(D_CONTROLS)
+    let player = if note == 0 { 0 } else { frame_peek(note, 0) }
+    match name {
+        "getDuration" => d.box_int(if player == 0 { 0 } else { std.num.max(d.int(player, PLAYER_LONG, [0]), 0) })
+        "getCurrentPosition" => d.box_int(if player == 0 { 0 } else { d.int(player, PLAYER_NOW, [0]) })
+        "getAudioSessionId" => d.box_int(if player == 0 { 0 } else { d.int(player, PLAYER_SESSION, [0]) })
+        "getBufferPercentage" => d.box_int(0)
+        "isPlaying" => d.box_bool(player != 0 && d.yes(player, PLAYER_PLAYS, [0]))
+        "canPause" => d.box_bool(true)
+        "canSeekBackward" => d.box_bool(true)
+        "canSeekForward" => d.box_bool(true)
+        "start" => {
+            d.run(player, PLAYER_START, [0])
+            0
+        }
+        "pause" => {
+            d.run(player, PLAYER_PAUSE, [0])
+            0
+        }
+        "seekTo" => {
+            film_go(d, player, d.int(d.item(args, 0), NUMBER, [0]).to_f64() / 1000.0)
+            0
+        }
+        _ => 0
+    }
+}
+
+pub fn DroidHost.film_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if what == AT_FILM_TICK {
+        for k in 0..h.frame.films.len() {
+            d.frame()
+            h.film_place(mut w, k)
+            d.end_frame()
+        }
+        h.frame.ticks = !h.frame.films.is_empty()
+        if h.frame.ticks { d.later(AT_FILM_TICK, 0, 500) }
+        return
+    }
+    if what == AT_FILM_SPEAKER {
+        h.film_speaker(mut w, d.int(d.item(args, 0), NUMBER, [0]))
+        return
+    }
+    let k: u64 = 0
+    while k < h.frame.films.len() && h.frame.films[k].note != about { k += 1 }
+    if about == 0 || k == h.frame.films.len() { return }
+    let slot = h.frame.films[k].slot
+    let player = h.frame.films[k].player
+    if what == AT_FILM_FACE {
+        let change = d.get(D_CALLED)
+        if change == 0 { return }
+        d.run(player, PLAYER_ON, [0])
+        if h.frame.films[k].surface != 0 {
+            d.run(h.frame.films[k].surface, END_SURFACE, [0])
+            d.let_go(h.frame.films[k].surface)
+            h.frame.films[k].surface = 0
+        }
+        if change == CALL_BEGINS {
+            let surface = d.hold(d.make(NEW_SURFACE, [d.item(args, 0)]))
+            h.frame.films[k].surface = surface
+            d.run(player, PLAYER_ON, [surface])
+        }
+    } else if what == AT_FILM_READY {
+        frame_poke(about, 0, player)
+        h.frame.films[k].ready = true
+        d.run(player, PLAYER_LOOPS, [jb(h.frame.films[k].loops)])
+        film_loud(d, player, h.frame.films[k].quiet)
+        view_says(mut w, slot, "ready ${std.num.max(d.int(player, PLAYER_LONG, [0]), 0).to_f64() / 1000.0}")
+        // An app may ask for a place before the film is there.
+        let from = if h.frame.films[k].at > 0.0 { h.frame.films[k].at } else { h.frame.films[k].from }
+        if from > 0.0 { film_go(d, player, from) }
+        if h.frame.films[k].wants {
+            d.run(player, PLAYER_START, [0])
+            h.film_look(mut w, k)
+        }
+    } else if what == AT_FILM_SIZE {
+        h.frame.films[k].wide = d.int(d.item(args, 1), NUMBER, [0])
+        h.frame.films[k].high = d.int(d.item(args, 2), NUMBER, [0])
+        film_fits(d, mut h.frame.films[k])
+    } else if what == AT_FILM_LAID {
+        // Views must not change while Android lays them out.
+        let film = h.frame.films[k].film
+        if d.int(film, WIDTH, [0]) != h.frame.films[k].room_w || d.int(film, HEIGHT, [0]) != h.frame.films[k].room_h { d.later(AT_FILM_FIT, about, 0) }
+    } else if what == AT_FILM_FIT {
+        film_fits(d, mut h.frame.films[k])
+        // Turning the phone brought the bars back.
+        if h.frame.films[k].full { d.run(d.get(D_ROOT), SYSTEM_UI, [ji(0x1706)]) }
+    } else if what == AT_FILM_CONTROL {
+        h.film_look(mut w, k)
+    } else if what == AT_FILM_END {
+        h.frame.films[k].told = FILM_RESTS
+        view_says(mut w, slot, "ended")
+        h.film_silence()
+    } else if what == AT_FILM_BROKE {
+        frame_poke(about, 0, 0)
+        h.frame.films[k].ready = false
+        h.frame.films[k].told = FILM_RESTS
+        if !h.frame.films[k].failed { view_says(mut w, slot, "failed ${film_fault(d.int(d.item(args, 1), NUMBER, [0]), d.int(d.item(args, 2), NUMBER, [0]))}") }
+        h.frame.films[k].failed = true
+        h.film_silence()
+    } else if what == AT_FILM_TAP {
+        h.film_controls(k)
+    } else if what == AT_FILM_CLOSE && h.frame.films[k].full {
+        film_small(d, mut h.frame.films[k])
+        h.film_bars()
+        view_says(mut w, slot, "full 0")
+    }
+}
+
+/// Android's numbers in words.
+priv fn film_fault(what: i32, more: i32) -> str {
+    match more {
+        -1004 => "the film cannot be reached"
+        -1007 => "the film is damaged"
+        -1010 => "this phone cannot play this kind of film"
+        -110 => "the film takes too long"
+        _ => "the film broke off ($what, $more)"
+    }
+}
+
+/// Tells the app when it plays or rests by now.
+pub fn DroidHost.film_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if !h.frame.films[k].ready { return }
+    let player = h.frame.films[k].player
+    let slot = h.frame.films[k].slot
+    let plays = d.yes(player, PLAYER_PLAYS, [0])
+    let told = h.frame.films[k].told
+    if plays && told != FILM_PLAYS {
+        h.frame.films[k].told = FILM_PLAYS
+        h.frame.films[k].asleep = false
+        h.frame.films[k].held = false
+        view_says(mut w, slot, "playing")
+        if !h.frame.films[k].quiet { h.film_speak() }
+    }
+    if !plays && told == FILM_PLAYS && !h.frame.films[k].asleep {
+        h.frame.films[k].told = FILM_RESTS
+        let long = d.int(player, PLAYER_LONG, [0])
+        // At its end it did not pause: that news is `ended`.
+        if long <= 0 || d.int(player, PLAYER_NOW, [0]) < long - 100 { view_says(mut w, slot, "paused") }
+        h.film_silence()
+    }
+}
+
+pub fn DroidHost.film_place<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64) needs { Vm, std.Unsafe } {
+    h.film_look(mut w, k)
+    if !h.frame.films[k].ready { return }
+    let at = h.d.int(h.frame.films[k].player, PLAYER_NOW, [0]).to_f64() / 1000.0
+    if (at - h.frame.films[k].at).abs() < 0.05 { return }
+    h.frame.films[k].at = at
+    view_says(mut w, h.frame.films[k].slot, "at $at")
+}
+
+// The speaker. A film with sound asks for it, as every player does, and other apps fall silent. A film without sound leaves them alone. While the
+// app's own sound plays it has the speaker already.
+
+pub fn DroidHost.film_speak<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.frame.speaks || h.sound.playing { return }
+    let d = h.d
+    if h.frame.ear == 0 { h.frame.ear = d.hold(d.listener(c"android/media/AudioManager$$OnAudioFocusChangeListener", AT_FILM_SPEAKER, 0)) }
+    // 3: music and films. 1: for as long as it takes.
+    h.frame.speaks = d.int(d.system("audio"), TAKE_SPEAKER, [h.frame.ear, ji(3), ji(1)]) == 1
+}
+
+/// Gives the speaker back when no film with sound plays or waits for it.
+pub fn DroidHost.film_silence<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if !h.frame.speaks { return }
+    for f in h.frame.films { if !f.quiet && (f.told == FILM_PLAYS || f.held) { return } }
+    h.frame.speaks = false
+    let _ = h.d.int(h.d.system("audio"), GIVE_SPEAKER, [h.frame.ear])
+}
+
+/// Another app wants the speaker, for good (-1) or for a while (-2), or gives it back (1). -3: it only wants us to be softer, which Android does.
+pub fn DroidHost.film_speaker<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, change: i32) needs { Vm, std.Unsafe } {
+    let d = h.d
+    for k in 0..h.frame.films.len() {
+        if h.frame.films[k].quiet || !h.frame.films[k].ready { continue }
+        if change == -1 || change == -2 {
+            if h.frame.films[k].told != FILM_PLAYS { continue }
+            h.frame.films[k].held = change == -2
+            d.run(h.frame.films[k].player, PLAYER_PAUSE, [0])
+            h.film_look(mut w, k)
+        } else if change == 1 && h.frame.films[k].held {
+            h.frame.films[k].held = false
+            d.run(h.frame.films[k].player, PLAYER_START, [0])
+            h.film_look(mut w, k)
+        }
+    }
+    if change == -1 { h.film_silence() }
+}
+
+// The whole screen, and the phone's controls.
+
+pub fn DroidHost.film_controls<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if !h.frame.films[k].ready { return }
+    if h.frame.films[k].control == 0 {
+        let control = d.hold(d.make(NEW_CONTROL, [d.get(D_ACTIVITY), 0]))
+        h.frame.films[k].control = control
+        d.run(control, CONTROL_OF, [d.listener(c"android/widget/MediaController$$MediaPlayerControl", AT_FILM_CONTROL, h.frame.films[k].note)])
+        d.run(control, CONTROL_AT, [h.frame.films[k].film])
+    }
+    let shows = d.yes(h.frame.films[k].control, CONTROL_SHOWS, [0])
+    // There is one place for the film whose controls show, so the others go.
+    for f in h.frame.films { if f.control != 0 { d.run(f.control, CONTROL_HIDE, [0]) } }
+    if shows { return }
+    d.set(D_CONTROLS, h.frame.films[k].note)
+    d.run(h.frame.films[k].control, CONTROL_SHOW, [ji(3000)])
+}
+
+/// Lifts the film out of its box and lays it over the page. It plays on: only its surface is made anew.
+pub fn DroidHost.film_whole<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if on == h.frame.films[k].full { return }
+    let slot = h.frame.films[k].slot
+    let note = h.frame.films[k].note
+    if !on {
+        film_small(d, mut h.frame.films[k])
+        h.film_bars()
+        view_says(mut h.replies, slot, "full 0")
+        return
+    }
+    let film = h.frame.films[k].film
+    let root = d.get(D_ROOT)
+    if h.frame.films[k].control != 0 { d.run(h.frame.films[k].control, CONTROL_HIDE, [0]) }
+    d.run(h.frame.films[k].box, REMOVE, [film])
+    d.run(film, BACK_COLOR, [0xFF00_0000])
+    // Nothing below it may be touched. On the whole screen a bare film has controls too, as on the iPhone.
+    if h.frame.films[k].bare { d.run(film, ON_CLICK, [d.listener(c"android/view/View$$OnClickListener", AT_FILM_TAP, note)]) }
+    d.run(root, ADD, [film])
+    let size = 44.0 * h.env.scale
+    let close = d.hold(d.make(NEW_TEXT, [d.get(D_ACTIVITY)]))
+    d.run(close, SET_TEXT, [d.words("\u{2715}")])
+    d.run(close, SET_LABEL, [d.words("Close")])
+    d.run(close, TEXT_SIZE, [ji(1), jf(20.0)])
+    d.run(close, TEXT_COLOR, [0xFFFF_FFFF])
+    d.run(close, TEXT_ALIGN, [ji(17)])
+    // In the top left corner, below the camera.
+    let place = d.make(NEW_PLACE, [ji(size.round().to_i32()), ji(size.round().to_i32()), ji(51)])
+    d.run(place, SET_MARGINS, [ji((h.env.left * h.env.scale).to_i32()), ji((h.env.top * h.env.scale).to_i32()), 0, 0])
+    d.run(close, SET_PLACE, [place])
+    d.run(close, ON_CLICK, [d.listener(c"android/view/View$$OnClickListener", AT_FILM_CLOSE, note)])
+    d.run(film, ADD, [close])
+    h.frame.films[k].close = close
+    if d.get(D_SDK) >= 33 {
+        // Above the app's own way back.
+        let back = d.hold(d.listener(c"android/window/OnBackInvokedCallback", AT_FILM_CLOSE, note))
+        d.run(d.obj(d.get(D_ACTIVITY), BACK_CALLS, [0]), ON_BACK, [ji(1_000_000), back])
+        h.frame.films[k].back = back
+    }
+    h.frame.films[k].full = true
+    // No bars at the edges until a finger pulls them in.
+    d.run(root, SYSTEM_UI, [ji(0x1706)])
+    view_says(mut h.replies, slot, "full 1")
+}
+
+priv fn film_small(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
+    if f.control != 0 { d.run(f.control, CONTROL_HIDE, [0]) }
+    d.run(d.obj(f.film, PARENT, [0]), REMOVE, [f.film])
+    d.run(f.film, REMOVE, [f.close])
+    d.let_go(f.close)
+    if f.back != 0 {
+        d.run(d.obj(d.get(D_ACTIVITY), BACK_CALLS, [0]), OFF_BACK, [f.back])
+        d.let_go(f.back)
+    }
+    if f.bare {
+        d.run(f.film, BACK_COLOR, [0])
+        d.run(f.film, ON_CLICK, [0])
+        d.run(f.film, SET_CLICKABLE, [0])
+    }
+    d.run(f.box, ADD, [f.film])
+    f.close = 0
+    f.back = 0
+    f.full = false
+}
+
+/// The bars at the edges as they were: see AT_LAYOUT in droid.blood.
+pub fn DroidHost.film_bars<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } { h.d.run(h.d.get(D_ROOT), SYSTEM_UI, [ji(if h.env.dark { 0x700 } else { 0x2710 })]) }
+
+/// The app goes out of sight, or comes back. Films, pages and the search for the person rest meanwhile.
+pub fn DroidHost.frame_sleeps<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, asleep: bool) needs { Vm, std.Unsafe } {
+    let d = h.d
+    for k in 0..h.frame.films.len() {
+        if !h.frame.films[k].ready { continue }
+        if asleep && h.frame.films[k].told == FILM_PLAYS {
+            h.frame.films[k].asleep = true
+            d.run(h.frame.films[k].player, PLAYER_PAUSE, [0])
+        } else if !asleep && h.frame.films[k].asleep {
+            h.frame.films[k].asleep = false
+            d.run(h.frame.films[k].player, PLAYER_START, [0])
+        }
+    }
+    for f in h.frame.webs { if f.web != 0 { d.run(f.web, if asleep { WEB_SLEEP } else { WEB_WAKE }, [0]) } }
+    for k in 0..h.frame.maps.len() {
+        if h.frame.maps[k].person { if asleep { map_lose(d, mut h.frame.maps[k]) } else { h.map_seek(mut w, k, false) } }
+    }
+}

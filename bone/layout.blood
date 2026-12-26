@@ -28,6 +28,27 @@ pub struct Layout {
     pub pieces: Vec<u64> = []
     placed: Vec<Sizing> = []
     asked: Vec<Sizing> = []
+    /// How large each text was, by its slot. To ask the phone takes far longer than everything else here, and most texts stay the same.
+    texts: Vec<Letters> = []
+}
+
+/// The last two answers for one text: a row often asks once without a limit and once with one.
+@derive(Copy)
+priv struct Letters { room: f32 = -1.0, w: f32 = 0.0, h: f32 = 0.0, room2: f32 = -1.0, w2: f32 = 0.0, h2: f32 = 0.0 }
+
+/// The text in this slot is another one now, or looks different.
+pub fn Layout.forget(mut l: Layout, slot: u64) { if slot < l.texts.len() { l.texts[slot] = Letters {} } }
+
+pub fn Layout.forget_all(mut l: Layout) { l.texts.clear() }
+
+priv fn Layout.text_size(mut l: Layout, slot: u64, piece: u64, room: f32) -> (f32, f32) needs { Ruler } {
+    while l.texts.len() <= slot { l.texts.push(Letters {}) }
+    let m = l.texts[slot]
+    if m.room == room { return (m.w, m.h) }
+    if m.room2 == room { return (m.w2, m.h2) }
+    let (w, h) = Ruler.size(piece, room)
+    l.texts[slot] = Letters { room, w, h, room2: m.room, w2: m.w, h2: m.h }
+    (w, h)
 }
 
 @derive(Copy)
@@ -101,7 +122,9 @@ priv fn Layout.fit(mut l: Layout, t: Tree, i: u64, w: f32, h: f32, exact_w: bool
     let bottom = pick(s.padding_bottom, s.padding_y, s.padding) + pick(s.border_bottom, UNSET, s.border_width)
     let room_w = less(w, left + right)
     let room_h = less(h, top + bottom)
-    let (inner_w, inner_h) = if is_measured(t.nodes[i].view) {
+    let (inner_w, inner_h) = if t.nodes[i].view == V_TEXT && t.nodes[i].slot != NONE {
+        l.text_size(t.nodes[i].slot.to_u64(), l.pieces[i], room_w)
+    } else if is_measured(t.nodes[i].view) {
         Ruler.size(l.pieces[i], room_w)
     } else {
         l.flow(t, i, s, Frame { x: left, y: top, w: room_w, h: room_h }, exact_w, exact_h, place)

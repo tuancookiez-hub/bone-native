@@ -10,7 +10,7 @@ pub fn letter_scale(root: Obj) -> f32 needs { Kit } {
 pub fn zone_word() -> u32 needs { Kit } { offset_word(Kit.zone_seconds(Kit.zone(Kit.class(c"NSTimeZone")))) }
 
 /// News that belongs to this file. False when the app need not hear of it.
-pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u64) -> bool needs { Kit, std.Unsafe } {
+pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u64) -> bool needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
     if what == AT_REFRESH {
         w.word(EV_NATIVE)
         w.word(E_REFRESH)
@@ -48,7 +48,8 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
         h.shine_rest()
         return false
     } else if what == AT_WORDS {
-        h.outside_news(mut w, Kit.utf8(Obj { raw: a }) ?? "")
+        let text = Kit.utf8(Obj { raw: a }) ?? ""
+        if !h.more_news(mut w, text) { h.outside_news(mut w, text) }
     } else if what == AT_NIGHT {
         return h.night_news(mut w, Kit.number_of(Obj { raw: a }))
     } else {

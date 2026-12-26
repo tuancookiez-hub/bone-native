@@ -47,6 +47,9 @@ pub extern service Kit {
     fn sel(name: std.ffi.CStr) -> Sel = "sel_registerName";
     fn new_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair";
     fn end_class(class: Obj) = "objc_registerClassPair";
+    /// Notes that hang on an object. The key is an address, here that of a name.
+    fn tie(o: Obj, key: Sel, value: u64, how: u64) = "objc_setAssociatedObject";
+    fn tied(o: Obj, key: Sel) -> u64 = "objc_getAssociatedObject";
     fn add_field(class: Obj, name: std.ffi.CStr, size: u64, align: u8, types: std.ffi.CStr) -> u8 = "class_addIvar";
     fn add_method(class: Obj, sel: Sel, call: u64, types: std.ffi.CStr) -> u8 = "class_addMethod";
     fn protocol(name: std.ffi.CStr) -> u64 = "objc_getProtocol";
