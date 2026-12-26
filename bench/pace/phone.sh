@@ -32,6 +32,11 @@ spent() {  # of the app alone, in ms
   else adb shell "cat /proc/$pid/stat" | awk '{print ($14 + $15) * 10}'; fi
 }
 
+lost() {  # the app did not start on Android: say why
+  echo "$1 did not start"; cat "$out/start.txt"; adb shell getprop ro.product.cpu.abilist
+  adb logcat -d -t 3000 | grep -E "$id|bone|AndroidRuntime|DEBUG  |linker|nativebridge|ndk_translation| F " | tail -80; exit 1
+}
+
 for round in $(seq "$rounds"); do
   for case in $cases; do
     for which in $([ $((round % 2)) = 1 ] && echo before after || echo after before); do
@@ -42,9 +47,11 @@ for round in $(seq "$rounds"); do
         pid=$(xcrun simctl launch booted $id | awk '{print $2}')
       else
         adb uninstall $id > /dev/null 2>&1 || true
-        adb install "$out/$name.apk" > /dev/null
-        adb shell am start -W -n $id/bone.Main > /dev/null
-        pid=$(adb shell pidof $id | tr -d '\r')
+        adb logcat -c || true
+        adb install "$out/$name.apk" > "$out/start.txt" 2>&1 || lost "$name"
+        adb shell am start -W -n $id/bone.Main >> "$out/start.txt" 2>&1 || lost "$name"
+        pid=; for _ in 1 2 3 4 5; do pid=$(adb shell pidof $id | tr -d '\r' || true); [ -n "$pid" ] && break; sleep 1; done
+        [ -n "$pid" ] || lost "$name"
       fi
       sleep 6
       [ "$kind" = iphone ] || adb shell dumpsys gfxinfo $id reset > /dev/null
