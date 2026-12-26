@@ -98,6 +98,14 @@ pub fn Cmds.sound_info<Msg>(mut c: Cmds<Msg>, title: str, line: str) {
     c.call("sound", "info", "[$t,$l]")
 }
 
+/// More for the lock screen's player: a picture, and how much of the sleep timer is left. The first of `pictures` fills the square, up to
+/// three others stand in front of it. They are files of the app's assets. 0 `seconds` means that there is no timer. iPhone only so far.
+pub fn Cmds.sound_card<Msg>(mut c: Cmds<Msg>, pictures: Vec<str>, seconds: f32, left: f32) {
+    let list = ""
+    for p in pictures { list.push(",${quoted(p)}") }
+    c.call("sound", "card", "[$seconds,$left$list]")
+}
+
 /// Plays together with the music or podcast of another app instead of ending it.
 pub fn Cmds.sound_beside<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("sound", "beside", "[$on]") }
 

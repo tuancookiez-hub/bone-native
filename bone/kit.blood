@@ -104,6 +104,12 @@ pub extern service Kit {
     @objc("numberWithUnsignedInt:") fn number(class: Obj, n: u32) -> Obj;
     @objc("unsignedIntValue") fn number_of(o: Obj) -> u32;
     @objc("count") fn count(o: Obj) -> u64;
+    @objc("size") fn image_size(o: Obj) -> Pair;
+    @objc("drawInRect:") fn draw_image(o: Obj, move r: Four);
+    @objc("initWithImage:") fn artwork(o: Obj, image: Obj) -> Obj;
+    fn begin_picture(move size: Pair, solid: bool, scale: f64) = "UIGraphicsBeginImageContextWithOptions";
+    fn picture() -> u64 = "UIGraphicsGetImageFromCurrentImageContext";
+    fn end_picture() = "UIGraphicsEndImageContext";
     @objc("objectAtIndex:") fn item(o: Obj, i: u64) -> Obj;
     @objc("anyObject") fn any(o: Obj) -> u64;
     @objc("arrayWithObjects:count:") fn array(class: Obj, @ptr items: [Obj], n: u64) -> Obj;

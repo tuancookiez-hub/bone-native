@@ -25,6 +25,13 @@ priv const TOGGLE: u32 = 7
 pub struct Night {
     title: str = ""
     line: str = ""
+    /// The picture of the player: what it is made of, and the object that iOS wants.
+    pictures: Vec<str> = []
+    art: u64 = 0
+    /// The whole sleep timer and what is left of it, in seconds, and since when that is running. 0 while it stands still.
+    long: f64 = 0.0
+    left: f64 = 0.0
+    since: f64 = 0.0
     beside: bool = false
     /// Whether iOS knows whom to tell.
     wired: bool = false
@@ -76,6 +83,23 @@ pub fn Host.sound_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> b
         if t.len() != 2 { return false }
         h.night.title = t[0].clone()
         h.night.line = t[1].clone()
+        h.show_sound()
+        return true
+    }
+    if method == "card" {
+        let end: u64 = 0
+        while end < args.len() && args.byte(end) != '"' { end += 1 }
+        let n = list_numbers(args[0..end])
+        if n.len() != 2 { return false }
+        h.night.long = n[0]
+        h.night.left = std.num.max(n[1], 0.0)
+        h.night.since = if h.sound.playing { Kit.seconds() } else { 0.0 }
+        let pictures = list_words(args)
+        if pictures != h.night.pictures {
+            if h.night.art != 0 { Kit.release(Obj { raw: h.night.art }) }
+            h.night.art = artwork(pictures)
+            h.night.pictures = move pictures
+        }
         h.show_sound()
         return true
     }
@@ -287,17 +311,59 @@ pub fn Host.wake_sound<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) -> bool needs {
 }
 
 /// The title on the lock screen. Without one from the app it is the app's own name.
-priv fn Host.show_sound<S, Msg>(h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+priv fn Host.show_sound<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     if !h.night.wired { return }
     let d = Kit.make(Kit.class(c"NSMutableDictionary"))
     let name = Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words("CFBundleName"))
     if h.night.title.len() > 0 || name == 0 { put_fact(d, c"MPMediaItemPropertyTitle", words(h.night.title)) } else { put_fact(d, c"MPMediaItemPropertyTitle", Obj { raw: name }) }
     if h.night.line.len() > 0 { put_fact(d, c"MPMediaItemPropertyArtist", words(h.night.line)) }
     put_fact(d, c"MPNowPlayingInfoPropertyPlaybackRate", Kit.real(Kit.class(c"NSNumber"), if h.sound.playing { 1.0 } else { 0.0 }))
-    // It has no length, so the lock screen should show no bar for one.
-    put_fact(d, c"MPNowPlayingInfoPropertyIsLiveStream", Kit.number(Kit.class(c"NSNumber"), 1))
+    if h.night.long > 0.0 {
+        // The sleep timer is the length, so the player counts it down.
+        let now = Kit.seconds()
+        if h.night.since > 0.0 { h.night.left = std.num.max(h.night.left - (now - h.night.since), 0.0) }
+        h.night.since = if h.sound.playing { now } else { 0.0 }
+        put_fact(d, c"MPMediaItemPropertyPlaybackDuration", Kit.real(Kit.class(c"NSNumber"), h.night.long))
+        put_fact(d, c"MPNowPlayingInfoPropertyElapsedPlaybackTime", Kit.real(Kit.class(c"NSNumber"), std.num.max(h.night.long - h.night.left, 0.0)))
+    } else {
+        // It has no length, so the lock screen should show no bar for one.
+        put_fact(d, c"MPNowPlayingInfoPropertyIsLiveStream", Kit.number(Kit.class(c"NSNumber"), 1))
+    }
+    if h.night.art != 0 { put_fact(d, c"MPMediaItemPropertyArtwork", Obj { raw: h.night.art }) }
     Kit.set_now_playing(Kit.now_playing(Kit.class(c"MPNowPlayingInfoCenter")), d)
     Kit.release(d)
+}
+
+priv const ART: f64 = 600.0
+
+/// One square picture out of several, as iOS wants it for its player. 0 without any.
+priv fn artwork(pictures: Vec<str>) -> u64 needs { Kit } {
+    let images: Vec<Obj> = []
+    for name in pictures {
+        let found = Kit.image_named(Kit.class(c"UIImage"), words(name))
+        if found != 0 && images.len() < 4 { images.push(Obj { raw: found }) }
+    }
+    if images.is_empty() { return 0 }
+    Kit.begin_picture(Pair { x: ART, y: ART }, true, 1.0)
+    let wide = ART * 0.9 / std.num.max(images.len() - 1, 1).to_f64()
+    for i in 0..images.len() {
+        let size = Kit.image_size(images[i])
+        if size.x <= 0.0 || size.y <= 0.0 { continue }
+        if i == 0 {
+            let k = std.num.max(ART / size.x, ART / size.y)
+            Kit.draw_image(images[i], Four { a: (ART - size.x * k) / 2.0, b: (ART - size.y * k) / 2.0, c: size.x * k, d: size.y * k })
+        } else {
+            // In a row, all with their feet on one line.
+            let room = std.num.min(wide, ART * 0.6)
+            let k = std.num.min(room / size.x, room / size.y)
+            let middle = ART * 0.05 + wide * ((i - 1).to_f64() + 0.5)
+            Kit.draw_image(images[i], Four { a: middle - size.x * k / 2.0, b: ART * 0.9 - size.y * k, c: size.x * k, d: size.y * k })
+        }
+    }
+    let whole = Kit.picture()
+    Kit.end_picture()
+    let class = Kit.class_if(c"MPMediaItemArtwork")
+    if whole == 0 || class == 0 { 0 } else { Kit.artwork(Kit.alloc(Obj { raw: class }), Obj { raw: whole }).raw }
 }
 
 priv fn put_fact(d: Obj, name: std.ffi.CStr, value: Obj) needs { Kit, std.Unsafe } {
