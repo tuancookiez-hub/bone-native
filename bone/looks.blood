@@ -120,7 +120,8 @@ pub fn View.arriving<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
             let x = at[n]
             n += 1
             let seen = std.num.max(0.0f32, std.num.min(1.0f32, x * 1.4))
-            v.text("$k", words[w][k], Style { opacity: seen, move_y: (1.0 - x) * size * 0.5, scale: 0.7 + 0.3 * x, ..letters })
+            // The phones leave out a space at the end of a text, but not one that keeps words together.
+            v.text("$k", words[w][k].replace(" ", "\u{A0}"), Style { opacity: seen, move_y: (1.0 - x) * size * 0.5, scale: 0.7 + 0.3 * x, ..letters })
         }
         v.close()
     }
