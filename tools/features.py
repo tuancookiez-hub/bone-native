@@ -1,5 +1,6 @@
 """What an app may use, from its Info.plist.
 
+    python tools/features.py begin INFO.plist MANIFEST.xml CODE VERSION   writes the manifest from tools/AndroidManifest.xml, with the app's id and name
     python tools/features.py android INFO.plist MANIFEST.xml RES   takes out of the manifest what the app does not ask for, puts its links in, and
                                                               writes the keys of BonePins into the folder RES
     python tools/features.py iphone INFO.plist                 prints the frameworks to link
@@ -13,6 +14,7 @@ An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMap
 BoneMail, BoneReview, BoneSave, BonePhotos, BoneAddress, BoneScreenshots, BoneTrack, BoneSmallVideo, BoneNoBackup. BoneIconMenu and BoneReceive are lists, see bone/icon_menu.blood and bone/drop.blood. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import base64, os, pathlib, plistlib, re, sys
+from xml.sax.saxutils import escape, quoteattr
 
 import addon_more
 import addons
@@ -77,6 +79,17 @@ phone, info = sys.argv[1], plistlib.loads(pathlib.Path(sys.argv[2]).read_bytes()
 if phone == "iphone":
     names = sorted({f for key, list_ in FRAMES.items() if info.get(key) for f in list_})
     print(" ".join(f"-framework {n}" for n in names))
+    sys.exit()
+
+if phone == "begin":
+    id_, name = str(info.get("CFBundleIdentifier", "")), str(info.get("CFBundleDisplayName") or info["CFBundleName"])
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+", id_):
+        sys.exit(f"CFBundleIdentifier in Info.plist is {id_}. Android wants parts of letters, digits and _ with dots between them, such as com.me.myapp.")
+    # For Android a backslash begins a sign of its own, and @ or ? at the beginning the name of something else.
+    name = name.replace("\\", "\\\\")
+    said = {"id": id_, "name": escape("\\" + name if name[:1] in ("@", "?") else name, {'"': "&quot;", "\n": " "}), "code": sys.argv[4], "version": escape(sys.argv[5], {'"': "&quot;"})}
+    text = (pathlib.Path(__file__).resolve().parent / "AndroidManifest.xml").read_text("utf-8")
+    pathlib.Path(sys.argv[3]).write_bytes(re.sub(r"\{(id|name|code|version)\}", lambda found: said[found[1]], text).encode())
     sys.exit()
 
 if phone == "plist":
@@ -152,10 +165,9 @@ def link(data, sure=""):
             f'<category android:name="android.intent.category.BROWSABLE"/>{data}</intent-filter>\n')
 
 
-from xml.sax.saxutils import escape, quoteattr
-links = "".join(link(f'<data android:scheme="{s}"/>') for kind in info.get("CFBundleURLTypes", []) for s in kind.get("CFBundleURLSchemes", []))
+links = "".join(link(f'<data android:scheme={quoteattr(str(s))}/>') for kind in info.get("CFBundleURLTypes", []) for s in kind.get("CFBundleURLSchemes", []))
 if info.get("BoneDomain"):
-    links += link(f'<data android:scheme="https" android:host="{info["BoneDomain"]}"/>', ' android:autoVerify="true"')
+    links += link(f'<data android:scheme="https" android:host={quoteattr(str(info["BoneDomain"]))}/>', ' android:autoVerify="true"')
 kinds = sorted({{"text": "text/plain", "link": "text/plain", "image": "image/*", "file": "*/*"}[word] for word in receives(info)})
 if kinds:
     links += "".join(f'      <intent-filter><action android:name="android.intent.action.{act}"/><category android:name="android.intent.category.DEFAULT"/>'

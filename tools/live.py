@@ -406,7 +406,10 @@ def sense(path):
     """What of a file can change the app: without comments, empty lines and spaces at the ends. Tests change nothing in it."""
     if path.name.endswith("_tests.blood"):
         return ""
-    data = path.read_bytes()
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None                             # an editor is just writing it, or it is gone again
     if path.suffix != ".blood":
         return data
     text = data.decode("utf-8", "replace").replace("\r", "")
@@ -471,7 +474,10 @@ class Build:
         for path in files(self.app):
             name = path.relative_to(self.app)
             here.add(name)
-            data = path.read_bytes()
+            try:
+                data = path.read_bytes()
+            except OSError as error:
+                raise Broken(f"{name.as_posix()} cannot be read: {error.strerror}. Save it once more.")
             if name.as_posix() == "package.blood":
                 data = re.sub(rb'(name: "bone", source: \.Path \{ path: ")[^"]*', rb"\1../bone", data)
             put(TREE / "app" / name, data)
@@ -543,14 +549,13 @@ def run(words, **more):
 
 
 def bash():
-    """Git's own on Windows. The one on the PATH there may be that of WSL."""
+    """The one that `bone build` takes, see tools/doctor.py."""
     if not WINDOWS:
         return "bash"
-    git = shutil.which("git")
-    for up in pathlib.Path(git).resolve().parents if git else []:
-        if (up / "bin/bash.exe").is_file():
-            return str(up / "bin/bash.exe")
-    raise RuntimeError("Git for Windows is needed: its bash runs tools/android.sh")
+    found = doctor.bash()
+    if not found:
+        raise RuntimeError("Git for Windows is needed: its bash runs tools/android.sh")
+    return found
 
 
 def send(port, key, kind, data=b"", patient=False):
