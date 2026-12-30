@@ -274,7 +274,8 @@ def manifest(info_file):
     text = re.sub(r"<uses-sdk [^>]*>", '<uses-sdk android:minSdkVersion="28"/>', text, count=1)
     text = re.sub(r"<application [^>]*>", "<application>", text, count=1)
     page = re.search(r'<activity android:name="bone\.Main".*?</activity>', text, re.S)
-    ours = re.sub(r"\s*<intent-filter.*?</intent-filter>", "", page[0], flags=re.S).replace('android:launchMode="singleTask" android:exported="true"',
+    # So is the menu on the icon, whose files are not in the library.
+    ours = re.sub(r"\s*<intent-filter.*?</intent-filter>|\s*<meta-data android:name=\"android\.app\.shortcuts\"[^>]*/>", "", page[0], flags=re.S).replace('android:launchMode="singleTask" android:exported="true"',
         'android:launchMode="singleTop" android:exported="false" android:enableOnBackInvokedCallback="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"')
     at.write_bytes(text.replace(page[0], ours).encode())
     return at

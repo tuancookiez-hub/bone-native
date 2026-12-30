@@ -37,7 +37,8 @@ else:
         other = (source / found[2]).resolve()
         if found[1] == "bone":
             other = root / "bone"
-        return found[0].replace(found[2], pathlib.PurePath(os.path.relpath(other, root / app)).as_posix()) if other.is_relative_to(root) else found[0]
+        # Only the path at the end: the package may have the same name.
+        return found[0][:len(found[0]) - len(found[2])] + pathlib.PurePath(os.path.relpath(other, root / app)).as_posix() if other.is_relative_to(root) else found[0]
 
     # Wherever the app says bone is, from here it is two folders up. So is what else it names in this folder.
     package = root / app / "package.blood"

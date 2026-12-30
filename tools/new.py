@@ -52,8 +52,8 @@ def main():
     print(f"{info['CFBundleName']} is in {app}. Your code is app.blood, and AGENTS.md tells a coding agent how to work on it.")
 
     lacks = doctor.missing()
-    if not shutil.which(os.environ.get("BLOOD", "blood").split()[0]):
-        sys.exit("To run it you need Blood 0.0.25: bash tools/get-blood.sh, or https://github.com/anomalyco/blood/releases/tag/v0.0.25")
+    if not doctor.blood():
+        sys.exit(f"To run it you need Blood {doctor.BLOOD}: bash tools/get-blood.sh, or https://github.com/anomalyco/blood/releases/tag/v{doctor.BLOOD}")
     if all(lacks.values()):
         print("To see it on a phone you need one of these:")
         for phone, what in lacks.items():
