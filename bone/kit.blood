@@ -965,6 +965,7 @@ pub extern service Kit {
     @objc("selectionChanged") fn tick(o: Obj);
     @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj;
     @objc("setObject:forKey:") fn save(o: Obj, value: Obj, key: Obj);
+    @objc("synchronize") fn save_now(o: Obj) -> bool;
     @objc("removeObjectForKey:") fn forget(o: Obj, key: Obj);
     @objc("setNeedsLayout") fn lay_again(o: Obj);
     @objc("stringForKey:") fn load(o: Obj, key: Obj) -> u64;

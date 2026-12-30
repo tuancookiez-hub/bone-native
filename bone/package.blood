@@ -1215,6 +1215,7 @@ Package {
             "superlayer"
             "superview"
             "symbolicTraits"
+            "synchronize"
             "sysctlbyname"
             "systemBackgroundColor"
             "systemFontOfSize:weight:"
