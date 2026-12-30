@@ -53,6 +53,9 @@ def pom(group, name, version):
         if (field("scope") or "compile") in ("compile", "runtime") and field("optional") != "true":
             found = re.sub(r"[\[\]() ]", "", field("version") or "").split(",")[0]
             if found and "$" not in found:
+                # These become paths below, and whoever put the library into the shop chose them.
+                if not all(re.fullmatch(r"[\w.+-]+", one or "") for one in (field("groupId"), field("artifactId"), found)):
+                    sys.exit(f"{group}:{name}:{version} needs {field('groupId')}:{field('artifactId')}:{found}, which is no name of a library")
                 needs.append((field("groupId"), field("artifactId"), found))
     known[key] = (shop, path, tree.findtext("m:packaging", "jar", NS), needs)
     return known[key]
