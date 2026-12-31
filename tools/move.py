@@ -284,7 +284,19 @@ def point(app, folder, version, before):
 
 
 def tried(app, folder, version):
-    """Runs the check and the tests of that version on the app. It works on a copy, so the app stays as it is. True when all is well."""
+    """Runs the check and the tests of that version on the app, which stays as it is. True when all is well."""
+    if not app.is_relative_to(folder):
+        return run(app, folder, version)        # tools/names.py makes a copy that fits
+    # An app inside the folder of Bone Native is built where it is, so a copy beside it gets the new way already now.
+    with tempfile.TemporaryDirectory(dir=app.parent, prefix="bone-trying-") as there:
+        there = pathlib.Path(there)
+        shutil.copytree(app, there, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".*", "build", "recordings"))
+        for file, data in pointed(app, folder).items():
+            (there / file.name).write_bytes(data)
+        return run(there, folder, version)
+
+
+def run(app, folder, version):
     tool = folder / "tools/bone.py"
     jobs = [("check", "It compiles for both phones, and has what it needs"), ("test", "Its tests")]
     if '"check"' not in tool.read_text("utf-8"):

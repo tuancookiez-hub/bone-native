@@ -5,7 +5,7 @@
     bone publish android [APP]     the same for the internal test of Google Play
     bone publish pictures [APP]    pictures for both stores, from the browser preview. See: bone publish pictures --help
 
-    --quick                only the first one: without compiling, which takes a minute
+    --quick                only the first one: without compiling, which takes the most time
     --json                 only the first one: one line for a script
     --yes                  does not ask, for scripts
     --google-may-review    for an app where Google looks at every change by itself, see docs/guide/publishing.md
@@ -156,10 +156,13 @@ def reasons(app, info):
     import words
     b = words.Book(app)
     asks = [k for k in info if re.fullmatch(r"NS\w+UsageDescription", k)]
+    lacks = {}
     for tag in b.tags[1:] if not b.wrong else ():
-        lacks = [k for k in asks if k not in b.phone[tag]]
-        if lacks:
-            out.append(finding(LOOK, "questions", f"words/{tag}.txt lacks {', '.join(lacks)}", "The iPhone asks in the main language there", ("ios",)))
+        lacks.setdefault(tuple(k for k in asks if k not in b.phone[tag]), []).append(f"words/{tag}.txt")
+    for keys, where in lacks.items():
+        if keys:
+            more = f" and {len(keys) - 3} more" if len(keys) > 3 else ""
+            out.append(finding(LOOK, "questions", f"Not translated: {', '.join(keys[:3])}{more}. In {', '.join(where)}", "The iPhone asks in the main language there", ("ios",)))
     return out
 
 
@@ -397,7 +400,7 @@ def main(words, take_app, kept):
         import bone
         bone.need(doctor.code()[1], "This check")
         if not flags["--json"]:
-            print("Looking at the app and compiling it for both phones. This takes about a minute.", flush=True)
+            print("Looking at the app and compiling it for both phones. This takes a minute or more.", flush=True)
     found = look(app, flags["--quick"] and not store)
     ready = {s: not stops(found, s) for s in STORES}
     if flags["--json"] and not store:

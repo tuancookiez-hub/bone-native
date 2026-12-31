@@ -235,7 +235,7 @@ def main():
     if what in ("move", "publish"):
         import addons, publish
         try:
-            return move.main(words, take_app) if what == "move" else publish.main(words, take_app, kept)
+            return move.main(words, which_app) if what == "move" else publish.main(words, take_app, kept)
         except addons.Wrong as error:
             sys.exit(str(error))
     if what == "replay":

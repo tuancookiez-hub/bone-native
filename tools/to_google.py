@@ -110,7 +110,8 @@ class Google:
             with WEB.open(urllib.request.Request(url, data=data, method=method, headers=head), timeout=900) as answer:
                 text = answer.read()
         except urllib.error.HTTPError as error:
-            said = error.read(100_000).decode("utf-8", "replace")
+            with error:
+                said = error.read(100_000).decode("utf-8", "replace")
             try:
                 table = json.loads(said)["error"]
                 said = table["message"] if isinstance(table, dict) else f"{table}: {json.loads(said).get('error_description', '')}"
