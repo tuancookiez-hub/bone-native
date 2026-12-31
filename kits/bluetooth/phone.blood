@@ -368,6 +368,7 @@ pub fn hear_gone(this: u64, cmd: u64, center: u64, thing: u64, error: u64) { pro
 @c_fn("bluetooth_services")
 pub fn hear_services(this: u64, cmd: u64, thing: u64, error: u64) {
     provide { std.Unsafe } { provide { bone.Kit, Core } {
+        if error != 0 { return tell(CLOSED, word_text(thing_id(thing))) }
         let list = Core.services(bone.obj(thing))
         let n = if list == 0 { 0u64 } else { bone.Kit.count(bone.obj(list)) }
         for k in 0..n { Core.look_in(bone.obj(thing), 0, bone.Kit.item(bone.obj(list), k)) }

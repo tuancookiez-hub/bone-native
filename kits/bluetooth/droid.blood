@@ -37,7 +37,8 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
         return .Yes("[]")
     }
     if ask.what == "search" || ask.what == "connect" {
-        let lack = it.lacks(a)
+        // Before Android 12 only a search needs the place, so nobody is asked for it to connect.
+        let lack: Vec<str> = if ask.what == "connect" && a.sdk() < 31 { [] } else { it.lacks(a) }
         if !lack.is_empty() {
             if it.asked && !it.asking { return .No("The person does not want this app to use Bluetooth.") }
             it.early.push(bone.AddonAsk { id: ask.id, addon: ask.addon.clone(), what: ask.what.clone(), args: ask.args.clone() })
@@ -56,7 +57,7 @@ priv fn has_low_energy(a: bone.AddonDroid) -> bool needs { bone.Vm, std.Unsafe }
     d.yes(shop, bone.java(c"android/content/pm/PackageManager", c"hasSystemFeature", c"(Ljava/lang/String;)Z"), [d.words("android.hardware.bluetooth_le")])
 }
 
-/// What the person must still allow. Before Android 12 a search needs the exact place, and connecting nothing at all; to keep it simple both are asked for.
+/// What the person must still allow. Before Android 12 a search needs the exact place, and connecting nothing at all.
 priv fn Addon.lacks(it: Addon, a: bone.AddonDroid) -> Vec<str> needs { bone.Vm, std.Unsafe } {
     let out: Vec<str> = []
     if a.sdk() >= 31 {
