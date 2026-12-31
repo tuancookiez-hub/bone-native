@@ -22,12 +22,17 @@ h2 { font-size: 12px; margin: 16px 0 4px }
 #case { flex: none; margin-bottom: 16px }
 #screen { position: relative; overflow: hidden; transform-origin: 0 0; background: #fff; color: #000; color-scheme: light; border-radius: 44px; box-shadow: 0 0 0 10px #111, 0 0 0 11px #555; user-select: none; touch-action: none; isolation: isolate }
 #screen.dark { background: #000; color: #fff; color-scheme: dark }
-#root { position: absolute; inset: 0; font-family: -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif }
-#screen.android #root { font-family: Roboto, "Segoe UI", system-ui, sans-serif }
-#bar { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: 0 24px; font: 600 17px/1 -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif; pointer-events: none; z-index: 2 }
+/* The letters of the phones. Apple does not allow its own font outside its systems, so Inter stands in, with each letter as wide as
+   Apple's, see fonts/fit.py. Android's font is free, so that one is the real one. */
+@font-face { font-family: "Bone iPhone"; src: url("inter.woff2"); font-weight: 100 900; ascent-override: 95.218%; descent-override: 24.124%; line-gap-override: 0.000% }
+@font-face { font-family: "Bone Android"; src: url("roboto.ttf"); font-weight: 100 900; font-stretch: 75% 100% }
+@font-face { font-family: "Bone Android Narrow"; src: url("roboto.ttf"); font-weight: 100 900; font-variation-settings: "wdth" 75 }
+#root { position: absolute; inset: 0; font-family: "Bone iPhone", system-ui, sans-serif }
+#screen.android #root { font-family: "Bone Android", system-ui, sans-serif }
+#bar { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: 0 24px; font: 600 17px/1 "Bone iPhone", system-ui, sans-serif; pointer-events: none; z-index: 2 }
 #bar.island span, #bar.notch span { width: var(--ear); display: grid; place-items: center }
 #bar.island, #bar.notch { padding: 0 }
-#bar.plain { font-size: 12px; padding: 0 8px } .android #bar { font: 500 14px/1 Roboto, "Segoe UI", system-ui, sans-serif; padding: 0 24px }
+#bar.plain { font-size: 12px; padding: 0 8px } .android #bar { font: 500 14px/1 "Bone Android", system-ui, sans-serif; padding: 0 24px }
 #signs svg { display: block; height: 13px; fill: currentColor }
 #cut { position: absolute; background: #000; z-index: 2; pointer-events: none; border-radius: 99px }
 #cut.notch { border-radius: 0 0 20px 20px } #cut.notch.turned { border-radius: 0 20px 20px 0 }
@@ -38,8 +43,6 @@ nav > b { background: Canvas; box-shadow: 0 0 0 1px var(--line) } nav > a:hover 
 .inside main { padding: 12px; overflow: hidden; background: none } .inside #case { margin: 0 }
 .inside #wrong { position: absolute; inset: 12px; z-index: 9; overflow: auto; font-size: 11px }
 #home { position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: currentColor; pointer-events: none; z-index: 2 }
-#board { position: absolute; inset: auto 0 0; z-index: 3; background: #d2d5db; color: #333; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; font-size: 13px }
-#screen.dark #board { background: #2b2b2d; color: #ddd }
 #over { position: absolute; inset: 0; z-index: 4; pointer-events: none }
 
 /* One box for each view. The numbers come from the framework's own layout. */
@@ -48,20 +51,49 @@ nav > b { background: Canvas; box-shadow: 0 0 0 1px var(--line) } nav > a:hover 
 .dead, .dead * { pointer-events: none !important }
 .only > * { pointer-events: none !important }
 .slop::before { content: ""; position: absolute; inset: var(--slop); z-index: -1 }
-.text { white-space: pre-wrap; overflow-wrap: break-word; unicode-bidi: plaintext; line-height: 1.2 }
+.text { white-space: pre-wrap; overflow-wrap: break-word; unicode-bidi: plaintext; line-height: normal; font-optical-sizing: none }
 .text.few { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden }
 .marks { user-select: text }
 .scroll { overflow: auto; scrollbar-width: none; overscroll-behavior: contain }
 .across { overflow: auto hidden } .down { overflow: hidden auto }
-input.field, textarea.field { border: 0; background: none; color: inherit; outline: none; resize: none; appearance: none; line-height: 1.2; user-select: text }
+input.field, textarea.field { border: 0; background: none; color: inherit; outline: none; resize: none; appearance: none; line-height: normal; user-select: text }
 .field::placeholder { color: var(--hint); opacity: 1 }
-.switch { border: 0; border-radius: 99px; background: #78788052; cursor: pointer; padding: 0 }
-.switch::after { content: ""; position: absolute; top: 2px; left: 2px; height: calc(100% - 4px); aspect-ratio: 1; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0005; transition: left .2s }
-.switch[aria-checked=true] { background: var(--on, #34c759) }
-.switch[aria-checked=true]::after { left: auto; right: 2px }
-.switch:disabled { opacity: .4 }
-.slider { accent-color: var(--on, #007aff) }
-.spinner, .pull.busy::after { border-radius: 50%; border: 2.5px solid; border-right-color: transparent !important; animation: spin 1s linear infinite }
+/* Controls. The iPhone's as measured on iOS 26.5, see controls.js. */
+.switch { border: 0; border-radius: 99px; background: #c5c5c7; cursor: pointer; padding: 0; transition: background .2s }
+.dark .switch { background: #464649 }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(100% - 26px); height: calc(100% - 4px); border-radius: 99px; background: #fff; transition: left .2s }
+.switch[aria-checked=true] { background: var(--on, #34c759) } .dark .switch[aria-checked=true] { background: var(--on, #30d158) }
+.switch[aria-checked=true]::after { left: 24px }
+.switch:disabled { opacity: .5 }
+.android .switch { background: #e0e2ec; box-shadow: inset 0 0 0 2px #74777f } .android.dark .switch { background: #44474e; box-shadow: inset 0 0 0 2px #8e9099 }
+.android .switch::after { width: 16px; height: 16px; top: 8px; left: 8px; background: #74777f } .android .switch[aria-checked=true]::after { width: 24px; height: 24px; top: 4px; left: 24px; background: #fff }
+.android .switch[aria-checked=true] { background: var(--on, #435e91); box-shadow: none }
+.slider { appearance: none; background: none; cursor: pointer; --track: #e6e6e6; --fill: var(--on, #0088ff) } .dark .slider { --track: #2b2b2e; --fill: var(--on, #0091ff) }
+.slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(var(--fill) 0 0) 0 / calc(var(--part, 0) * 100%) 100% no-repeat var(--track) }
+.slider::-webkit-slider-thumb { appearance: none; width: 37px; height: 24px; margin-top: -9px; border-radius: 12px; background: #fff; box-shadow: 0 2px 9px #0000001f, 0 0 1px #0002 }
+.slider::-moz-range-track { height: 6px; border-radius: 3px; background: var(--track) } .slider::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--fill) } .slider::-moz-range-thumb { width: 37px; height: 24px; border: 0; border-radius: 12px; background: #fff; box-shadow: 0 2px 9px #0000001f }
+.android .slider { --track: #c4c6d0; --fill: var(--on, #435e91) } .android .slider::-webkit-slider-runnable-track { height: 4px } .android .slider::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: var(--fill); box-shadow: none }
+.slider:disabled { opacity: .5 }
+.spinner, .pull.busy::after { background: currentColor; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-10%20-10%2020%2020%22%3E%3Crect%20x%3D%22-1.1%22%20y%3D%22-10%22%20width%3D%222.2%22%20height%3D%225.6%22%20rx%3D%221.1%22%20transform%3D%22rotate%280%29%22%20opacity%3D%221%22%2F%3E%3Crect%20x%3D%22-1.1%22%20y%3D%22-10%22%20width%3D%222.2%22%20height%3D%225.6%22%20rx%3D%221.1%22%20transform%3D%22rotate%2845%29%22%20opacity%3D%220.36%22%2F%3E%3Crect%20x%3D%22-1.1%22%20y%3D%22-10%22%20width%3D%222.2%22%20height%3D%225.6%22%20rx%3D%221.1%22%20transform%3D%22rotate%2890%29%22%20opacity%3D%220.36%22%2F%3E%3Crect%20x%3D%22-1.1%22%20y%3D%22-10%22%20width%3D%222.2%22%20height%3D%225.6%22%20rx%3D%221.1%22%20transform%3D%22rotate%28135%29%22%20opacity%3D%220.36%22%2F%3E%3Crect%20x%3D%22-1.1%22%20y%3D%22-10%22%20width%3D%222.2%22%20height%3D%225.6%22%20rx%3D%221.1%22%20transform%3D%22rotate%28180%29%22%20opacity%3D%220.45%22%2F%3E%3Crect%20x%3D%22-1.1%22%20y%3D%22-10%22%20width%3D%222.2%22%20height%3D%225.6%22%20rx%3D%221.1%22%20transform%3D%22rotate%28225%29%22%20opacity%3D%220.6%22%2F%3E%3Crect%20x%3D%22-1.1%22%20y%3D%22-10%22%20width%3D%222.2%22%20height%3D%225.6%22%20rx%3D%221.1%22%20transform%3D%22rotate%28270%29%22%20opacity%3D%220.75%22%2F%3E%3Crect%20x%3D%22-1.1%22%20y%3D%22-10%22%20width%3D%222.2%22%20height%3D%225.6%22%20rx%3D%221.1%22%20transform%3D%22rotate%28315%29%22%20opacity%3D%220.9%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat; animation: spin 1s steps(8) infinite }
+.android .spinner, .android .pull.busy::after { background: none; mask: none; border-radius: 50%; border: 4px solid; border-color: currentColor currentColor transparent; animation: spin 1s linear infinite; scale: .8 }
+.own { user-select: none; font-family: inherit; font-size: 17px } .own.off { opacity: .4; pointer-events: none } .own button, .ask button, #board button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer }
+.own, .float { --tint: var(--on, #0088ff); --quiet: #efeff0; --band: #f3f3f3 } .dark .own, .dark .float { --tint: var(--on, #0091ff); --quiet: #1c1c1f; --band: #1c1c1f }
+.pills { position: absolute; inset: 0; display: flex; gap: 4px; justify-content: flex-end; align-items: center } .own .pill { height: 34px; padding: 0 12px; border-radius: 17px; background: var(--quiet); white-space: nowrap; font-size: 17px }
+.android .pills { justify-content: flex-start } .android .own .pill { border-radius: 8px; font-size: 16px }
+.month { position: relative; padding: 13px 0 0; width: 100%; box-sizing: border-box } .month .top { display: flex; align-items: center; height: 44px; padding: 0 0 0 11px } .month .name { font-weight: 600; font-size: 17px; margin-right: auto }
+.month .name::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 0 2px 5px; border: solid var(--tint); border-width: 2.4px 2.4px 0 0; rotate: 45deg } .android .month .name::after { content: none }
+.month .before, .month .after { width: 45px; height: 44px; display: grid; place-items: center } .month .before::after, .month .after::after { content: ""; width: 11px; height: 11px; border: solid var(--tint); border-width: 2.6px 2.6px 0 0; rotate: 45deg } .month .before::after { rotate: -135deg }
+.grid { display: grid; grid-template-columns: repeat(7, 1fr) } .week { text-align: center; font: 600 13px/40px inherit; font-size: 13px; font-weight: 600; line-height: 40px; height: 32px; color: #3c3c4399; text-transform: uppercase } .dark .week { color: #ebebf599 } .android .week { font-weight: 400 }
+.own .day, .float .day { height: 45.5px; font-size: 20px; position: relative; isolation: isolate } .day:disabled { opacity: .3 } .day.chosen { color: var(--tint) !important; font-weight: 600 }
+.day.chosen::before { content: ""; position: absolute; z-index: -1; width: 44px; height: 44px; left: 50%; top: 50%; translate: -50% -50%; border-radius: 50%; background: var(--tint); opacity: .12 }
+.android .own .day, .android .float .day { font-size: 14px; height: 40px } .android .day.chosen { color: #fff !important } .android .day.chosen::before { opacity: 1; width: 38px; height: 38px }
+.clockrow { display: flex; justify-content: space-between; align-items: center; padding: 6px 0 0 11px }
+.wheels { position: absolute; inset: 0; min-height: 200px; display: flex; justify-content: center; align-items: stretch; overflow: hidden } .float .wheels { position: relative; width: 280px; height: 216px }
+.band { position: absolute; left: 9px; right: 9px; top: calc(50% - 17px); height: 34px; border-radius: 17px; background: var(--band) } .android .band { height: 48px; top: calc(50% - 24px); border-radius: 0; background: none; border: solid #8886; border-width: 1px 0; left: 25%; right: 25% }
+.drum { position: relative; width: 60px; touch-action: none; cursor: grab } .drum.long { width: 130px } .drum.year { width: 74px } .drum.half { width: 58px }
+.tooth { position: absolute; inset: calc(50% - 16px) 6px auto; height: 32px; line-height: 32px; font-size: 23px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none } .half .tooth, .android .tooth { text-align: center }
+.unit { position: relative; align-self: center; font-weight: 600; margin: 2px 6px 0 2px }
+
 .pull { pointer-events: none } .pull:not(.around):not(.busy) { visibility: hidden }
 .pull.around { pointer-events: auto }
 .pull.busy::after { content: ""; position: absolute; top: 14px; left: calc(50% - 11px); width: 22px; height: 22px; z-index: 2; color: var(--on, #888); pointer-events: none }
@@ -69,12 +101,32 @@ input.field, textarea.field { border: 0; background: none; color: inherit; outli
 .stand { display: grid; place-items: center; text-align: center; padding: 8px; background: repeating-linear-gradient(45deg, #8883 0 8px, #8881 8px 16px); font-size: 12px }
 
 /* What the phone itself shows above the app. */
-.veil { position: absolute; inset: 0; background: #0006; display: grid; place-items: center; pointer-events: auto; border-radius: inherit }
-.veil.low { align-items: end } .ask { width: 270px; max-width: 90%; max-height: 90%; overflow: auto; border-radius: 14px; background: #f5f5f7; color: #000; text-align: center; padding: 16px 0 0 }
-.veil.low .ask { width: calc(100% - 16px); margin-bottom: 24px }
-.dark .ask { background: #2c2c2e; color: #fff }
-.ask b, .ask p { display: block; margin: 0 16px 6px } .ask button { display: block; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--line); background: none; color: #0a7aff; font-size: 16px; cursor: pointer }
-.ask button.danger { color: #e5342b } .ask button.cancel { font-weight: 600 } .ask button:disabled { opacity: .4 }
+#over { font: 17px/1.2 "Bone iPhone", system-ui, sans-serif } .android #over { font: 14px/1.43 "Bone Android", system-ui, sans-serif }
+.veil { position: absolute; inset: 0; background: #0003; display: grid; place-items: center; pointer-events: auto; border-radius: inherit } .dark .veil { background: #0007 } .veil.menu, .veil.bare, .veil.sheet { background: none }
+.ask { width: 320px; max-width: calc(100% - 24px); max-height: 90%; overflow: auto; box-sizing: border-box; border-radius: 34px; background: #efefeef2; color: #000; padding: 22px 16px 16px; box-shadow: 0 8px 40px #0003, inset 0 0 0 .5px #fff; backdrop-filter: blur(24px) saturate(1.6) }
+.dark .ask { background: #111111f0; color: #fff; box-shadow: 0 8px 40px #0008, inset 0 0 0 .5px #ffffff26 }
+.ask b, .ask p { display: block; margin: 0 14px } .ask b { font-weight: 600; line-height: 22px } .ask p { margin-top: 5px; font-size: 15px; line-height: 20px; color: #6b6b6b } .dark .ask p { color: #a0a0a4 } .ask b + .rows, .ask p + .rows { margin-top: 20px }
+.rows { display: grid; gap: 8px } .rows.two { grid-template-columns: 1fr 1fr } .rows button { height: 48px; border-radius: 24px; background: #d2d2d1; font-weight: 500 } .dark .rows button { background: #2b2b2b }
+.ask button.danger { color: #ff383c } .dark .ask button.danger { color: #ff4245 } .ask button:disabled { opacity: .35 } .ask button:focus-visible { outline: 2px solid var(--mark) }
+.veil.sheet { align-items: end } .ask.sheet { width: 240px; margin-bottom: 44px } .ask.sheet .rows button { height: 44px }
+.ask.menu { width: 250px; padding: 10px 0; border-radius: 30px } .ask.menu .rows { gap: 0; margin: 0 } .ask.menu .rows button { height: 42px; border-radius: 0; background: none; font-weight: 400; text-align: left; padding: 0 22px } .ask.menu b { font-size: 13px; opacity: .6; margin: 4px 22px }
+.ask.float { width: auto; min-width: 200px; padding: 6px 12px 12px; overflow: visible } .ask.float .month { width: 320px }
+.android .veil { background: #0007 } .android .veil.menu { background: none } .android .ask { width: 312px; border-radius: 28px; background: #ebedf8; color: #1a1b20; padding: 24px 24px 18px; box-shadow: 0 6px 20px #0003; backdrop-filter: none } .android.dark .ask { background: #292a2f; color: #e3e2e9 }
+.android .ask b { margin: 0; font-size: 24px; font-weight: 400; line-height: 32px } .android .ask p { margin: 16px 0 0; font-size: 14px; color: #44464f } .android.dark .ask p { color: #c5c6d0 }
+.android .ask .rows, .android .ask .rows.two { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap } .android .rows button, .android.dark .rows button { background: none; height: 40px; padding: 0 12px; color: #435e91; border-radius: 20px } .android.dark .rows button { color: #adc6ff }
+.android .ask.menu { width: 200px; padding: 8px 0; border-radius: 12px } .android .ask.menu .rows, .android .ask.sheet .rows { display: grid; margin: 0 } .android .ask.menu .rows button, .android .ask.sheet .rows button { height: 48px; border-radius: 0; color: inherit; text-align: left; font-size: 16px; justify-self: stretch } .android .veil.sheet { align-items: center } .android .ask.sheet { width: 312px; margin: 0 } .android .ask.float { padding: 12px }
+
+/* The keyboard. */
+#board { position: absolute; inset: auto 0 0; z-index: 3; box-sizing: border-box; background: #e2e4e8; color: #000; border-radius: 28px 28px 0 0; display: flex; flex-direction: column; padding: 0 6.5px; font: 23px/1 "Bone iPhone", system-ui, sans-serif } #board[hidden] { display: none }
+#screen.dark #board { background: #151517; color: #fff }
+.words { flex: 0 0 51px; display: grid; grid-template-columns: repeat(3, 1fr); align-items: center } .words i { height: 24px } .words i + i { border-left: 1px solid #0002 } .dark .words i + i { border-color: #fff3 }
+.keys { flex: 0 0 43px; display: flex; justify-content: center; gap: 6px; margin-bottom: 11px } #board .key { flex: 1 1 0; min-width: 0; border-radius: 9px; background: #fff; position: relative } .dark #board .key { background: #434346 } #board .key:active { background: #c9ccd2 }
+.row1 { padding: 0 5% } #board .shift, #board .erase { flex: 0 0 45px } #board .shift { margin-right: 7.5px; font-size: 16px } #board .row2 .erase { margin-left: 7.5px } #board .turn { flex: 0 0 23.8%; font-size: 18px } #board .less { flex: 0 0 11% } #board .enter { flex: 0 0 23.8% }
+.key::after { position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; background: currentColor } .shift:empty::after { content: ""; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%203%203%2012h5v8h8v-8h5z%22%2F%3E%3C%2Fsvg%3E") } .shift.on::after { mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%203%203%2012h5v8h8v-8h5z%22%20fill%3D%22%23000%22%2F%3E%3C%2Fsvg%3E") !important }
+.erase::after { content: ""; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M8%205h12a2%202%200%200%201%202%202v10a2%202%200%200%201-2%202H8l-6-7zM11%209l6%206m0-6-6%206%22%2F%3E%3C%2Fsvg%3E") } .enter::after { content: ""; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M14%205h5a2%202%200%200%201%202%202v5a2%202%200%200%201-2%202H4m5-5-5%205%205%205%22%2F%3E%3C%2Fsvg%3E") }
+.under { flex: 1; display: flex; justify-content: space-between; padding: 0 22px; align-items: flex-start } .under i { width: 28px; height: 28px; margin-top: 3px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%2F%3E%3Cpath%20d%3D%22M7%2013c1%207%209%207%2010%200zM9%208v1m6-1v1%22%2F%3E%3C%2Fsvg%3E") } .under i + i { mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%229%22%20y%3D%222%22%20width%3D%226%22%20height%3D%2212%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22M5%2011a7%207%200%200%200%2014%200m-7%207v4m-4%200h8%22%2F%3E%3C%2Fsvg%3E") }
+#board.pad { padding: 24px 6.5px 0 } .pad .keys { flex-basis: 48px; margin-bottom: 6px } #board.pad .key { font-size: 25px } #board.pad .key small { display: block; font-size: 10px; font-weight: 600; letter-spacing: 2px; line-height: 1.2 } #board .key.none, #board .key.plain { background: none }
+.android #board { background: #eceef7; border-radius: 0; font-family: "Bone Android", system-ui, sans-serif; padding: 0 4px } .android.dark #board { background: #1d1e22 } .android .keys { flex-basis: 46px; margin-bottom: 8px } .android #board .key { border-radius: 7px } .android #board .turn, .android #board .shift, .android #board .erase { background: #d5e0f5 } .android.dark #board .turn, .android.dark #board .shift, .android.dark #board .erase { background: #3b4559 } .android #board .enter { background: #435e91; color: #fff; flex-basis: 14% } .android #board .turn { flex-basis: 14%; font-size: 15px } .android .words { flex-basis: 44px }
 
 /* Many phones side by side, see wall.js. */
 body.wall { grid-template-columns: 1fr } body.wall.sided { grid-template-columns: 1fr minmax(260px, 320px) }

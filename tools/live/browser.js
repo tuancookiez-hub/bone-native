@@ -17,13 +17,14 @@ const list = text => { try { const all = JSON.parse(text); return Array.isArray(
 // On the page with many phones (wall.js) each of them is this page in a frame. Then that one says which phone it is, brings the code and hears the calls.
 const WALL = location.hash === "#inside" && parent !== window ? parent.wall : null;
 const set = { phone: "iphone-17", turned: false, dark: false, letters: 1, tongue: "", keys: true, zoom: 0, ...(WALL ? WALL.settings(window) : JSON.parse(sessionStorage.getItem("set") || "{}")) };
-let bare = false, typing = false;
+// `typing` is the field that has the keyboard.
+let bare = false, typing = null;
 if (WALL) document.body.classList.add("inside");
 
 function phone() {
   const p = phoneOf(set.phone), wide = set.turned, flat = wide && !p.android && p.w < 700, ears = flat && p.cut;
   return { android: p.android, scale: p.scale, width: wide ? p.h : p.w, height: wide ? p.w : p.h, top: flat ? 0 : p.top, bottom: ears ? 20 : p.bottom, side: ears ? p.top : 0,
-    round: p.round, cut: p.cut, wide, keyboard: typing && set.keys ? Math.round((wide ? p.w : p.h) * (wide ? 0.5 : 0.38)) : 0 };
+    round: p.round, cut: p.cut, wide, keyboard: typing && set.keys ? boardHigh(p, wide) : 0 };
 }
 
 // ---------------------------------------------------------------- the module
@@ -149,13 +150,11 @@ function born(slot, kind) {
     v.el.onclick = () => { const on = v.el.getAttribute("aria-checked") !== "true"; v.el.setAttribute("aria-checked", on); count(v, on ? 1 : 0); };
   } else if (kind === N.V_SLIDER) {
     box("input", "slider"); Object.assign(v.el, { type: "range", min: 0, max: 1, step: "any" });
-    v.el.oninput = () => count(v, +v.el.value);
+    v.el.oninput = () => { v.el.style.setProperty("--part", v.el.value); count(v, +v.el.value); };
   } else if (WHEEL.has(kind)) {
-    box("input"); v.el.type = "time";
-    v.el.oninput = () => { const [h, m] = v.el.value.split(":").map(Number); if (m >= 0) count(v, h * 60 + m); };
+    box("div", "own");
   } else if (kind === N.V_DATE) {
-    box("input");
-    v.el.oninput = () => { if (v.el.value) says(v, dayText(v.el.value)); };
+    box("div", "own date");
   } else if (SPIN.has(kind)) box("div", "spinner");
   else if (PULL.has(kind)) box("div", kind === N.V_REFRESH ? "pull" : "pull around");
   else if (STAND[kind]) { box("div", "stand"); v.el.textContent = STAND[kind]; }
@@ -171,8 +170,8 @@ function field(v) {
   v.el.className = "v field"; v.el.bone = v;
   v.el.value = str(v, N.K_TEXT);
   v.el.oninput = () => says(v, v.el.value);
-  v.el.onfocus = () => { typing = true; again = true; did(v, N.E_FOCUS); };
-  v.el.onblur = () => { typing = false; again = true; did(v, N.E_BLUR); };
+  v.el.onfocus = () => { typing = v; again = true; did(v, N.E_FOCUS); };
+  v.el.onblur = () => { typing = null; again = true; did(v, N.E_BLUR); };
   v.el.onselect = v.el.onkeyup = () => { if (yes(v, N.K_MARKS)) moved(v, N.E_MARKED, v.el.selectionStart, v.el.selectionEnd); };
   v.el.onkeydown = e => { if (e.key === "Enter" && !many && !e.isComposing) { did(v, N.E_SUBMIT_EDITING); } };
 }
@@ -196,7 +195,7 @@ const pass = (v, kind, more) => { if (!leads()) return; const name = v && app ? 
 function hear(m) {
   if (!app) return;
   if (m.kind === "back") return goBack();
-  if (m.kind === "pick") return void [...at("over").querySelectorAll(".veil:last-child button")][m.row]?.click();
+  if (m.kind === "pick") return void at("over").querySelector(`.veil:last-child [data-row="${m.row}"]`)?.click();
   if (m.kind === "away") return void at("over").querySelector(".veil:last-child")?.click();
   const v = views[app.call(N.BROWSER_FIND, new Words().word(...m.name))[0] ?? NONE];
   if (!v) return;
@@ -206,7 +205,7 @@ function hear(m) {
     if (m.event === N.E_TOUCH_START) { cancelAnimationFrame(rolling); ours = false; hear.x = (r.left - o.left + m.part[0] * r.width) / k; hear.y = (r.top - o.top + m.part[1] * r.height) / k; }
     moved(v, m.event, m.down, 1, hear.x + m.way[0] * phone().width, hear.y + m.way[1] * phone().width);
   } else if (m.kind === "did") {
-    if (m.event === N.E_FOCUS || m.event === N.E_BLUR) { typing = m.event === N.E_FOCUS; again = true; }
+    if (m.event === N.E_FOCUS || m.event === N.E_BLUR) { typing = m.event === N.E_FOCUS ? v : null; again = true; }
     did(v, m.event);
   } else if (m.kind === "count") {
     if (SWITCH.has(v.kind)) v.el.setAttribute("aria-checked", m.x === 1); else if (v.kind === N.V_SLIDER) v.el.value = m.x;
@@ -361,10 +360,10 @@ function sizes(r, asks) {
 function natural(v, room) {
   const android = phone().android;
   if (v.kind === N.V_TEXT) { const s = getComputedStyle(v.el); return [parseFloat(s.width) || 0, parseFloat(s.height) || 0]; }
-  if (SWITCH.has(v.kind)) return android ? [52, 32] : [51, 31];
-  if (SPIN.has(v.kind)) return [20, 20];
-  if (v.kind === N.V_SLIDER) return [Math.min(room, 160), android ? 24 : 31];
-  if (WHEEL.has(v.kind)) return [Math.min(room, 320), 180];
+  if (SWITCH.has(v.kind)) return android ? [52, 32] : (set.system || 26) >= 26 ? [63, 28] : [51, 31];
+  if (SPIN.has(v.kind)) return android ? [48, 48] : [20, 20];
+  if (v.kind === N.V_SLIDER) return [Math.min(room, 160), android ? 24 : 34];
+  if (WHEEL.has(v.kind)) return [Math.min(room, 320), android ? 180 : 216];
   if (FIELD.has(v.kind)) return [Math.min(room, 160), Math.ceil(lineHigh(v)) * (yes(v, N.K_MULTILINE) ? Math.max(1, v.el.value.split("\n").length) : 1)];
   return [Math.min(room, 100), 40];
 }
@@ -379,7 +378,7 @@ function measured(v) {
 
 const WEIGHT = { [N.S_W300]: 300, [N.S_W400]: 400, [N.S_W500]: 500, [N.S_W600]: 600, [N.S_W700]: 700, [N.S_W800]: 800, [N.S_W900]: 900 };
 const FONT = { [N.S_UI_MONOSPACE]: "ui-monospace, Consolas, monospace", [N.S_MONOSPACE]: "ui-monospace, Consolas, monospace", [N.S_UI_SERIF]: "ui-serif, Georgia, serif", [N.S_SERIF]: "ui-serif, Georgia, serif",
-  [N.S_UI_ROUNDED]: "ui-rounded, 'SF Pro Rounded', system-ui", [N.S_SYSTEM_CONDENSED]: "'Arial Narrow', 'Roboto Condensed', sans-serif", [N.S_SANS_SERIF_CONDENSED]: "'Roboto Condensed', 'Arial Narrow', sans-serif" };
+  [N.S_UI_ROUNDED]: "ui-rounded, 'SF Pro Rounded', system-ui", [N.S_SYSTEM_CONDENSED]: "'Arial Narrow', 'Roboto Condensed', sans-serif", [N.S_SANS_SERIF_CONDENSED]: "'Bone Android Narrow', 'Roboto Condensed', sans-serif" };
 const SIDE = { [N.S_LEFT]: "left", [N.S_CENTER]: "center", [N.S_RIGHT]: "right" };
 const FIT = { [N.S_COVER]: "cover", [N.S_CONTAIN]: "contain", [N.S_STRETCH]: "fill", [N.S_CENTER]: "none" };
 const KEYBOARD = { [N.S_EMAIL_ADDRESS]: "email", [N.S_URL]: "url", [N.S_NUMBER_PAD]: "numeric", [N.S_DECIMAL_PAD]: "decimal", [N.S_PHONE_PAD]: "tel", [N.S_WEB_SEARCH]: "search" };
@@ -391,7 +390,7 @@ function grown(v) {
   for (let e = v.el; e && e !== at("root"); e = e.parentNode) if (e.bone && has(e.bone, N.K_LETTER_MOST)) most = Math.min(most, val(e.bone, N.K_LETTER_MOST));
   return Math.min(set.letters, most);
 }
-const lineHigh = v => val(v, N.K_LINE_HEIGHT, val(v, N.K_FONT_SIZE, 14) * 1.2) * grown(v);
+const lineHigh = v => val(v, N.K_LINE_HEIGHT, val(v, N.K_FONT_SIZE, 14) * (phone().android ? 1.171875 : 1.19336)) * grown(v);
 
 function flow(text) {
   const n = list(text), stops = [];
@@ -399,14 +398,25 @@ function flow(text) {
   return n[0] === 1 ? `radial-gradient(circle ${n[3]}px at ${n[1] * 100}% ${n[2] * 100}%, ${stops})` : `linear-gradient(${n[1]}deg, ${stops})`;
 }
 
+/** Apple's letters change with their size: up to 17 points one drawing, from 28 on another one, a blend between them, and at each size some room more or less
+ *  between the letters. Size, the part of the way to the large drawing, and that room, as measured on iOS 26.5, see tools/live/fonts/fit.py. */
+const ROOM = [[9,0,0.04441],[10,0,0.03757],[11,0,0.03171],[12,0,0.02585],[13,0,0.01999],[14,0,0.01511],[15,0,0.01023],[16,0,0.00632],[17,0,0.00046],[18,0,-0.00112],[19,0.04,-0.00202],[20,0.18,-0.00687],[21,0.34,-0.00699],[22,0.48,-0.00744],[23,0.64,-0.0056],[24,0.78,-0.0041],[26,0.88,-0.00216],[28,1,0.00013],[30,1,-0.00036],[32,1,-0.00085],[34,1,-0.00231],[36,1,-0.00329],[40,1,-0.00427],[44,1,-0.00524],[48,1,-0.00622],[56,1,-0.00817],[64,1,-0.01013],[72,1,-0.01208],[96,1,-0.01354]];
+function apple(size) {
+  const i = ROOM.findIndex(r => r[0] >= size), b = ROOM[i < 0 ? ROOM.length - 1 : i], a = ROOM[Math.max(0, i < 0 ? ROOM.length - 1 : i - 1)], k = b[0] === a[0] ? 0 : (size - a[0]) / (b[0] - a[0]);
+  return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
 function letters(v, s) {
   const k = grown(v), size = v.p.get(N.K_FONT_SIZE);
   if (size || v.kind !== N.V_SPAN) s.fontSize = val(v, N.K_FONT_SIZE, 14) * k + "px";
   if (has(v, N.K_LINE_HEIGHT)) s.lineHeight = val(v, N.K_LINE_HEIGHT) * k + "px";
-  if (has(v, N.K_LETTER_SPACING)) s.letterSpacing = val(v, N.K_LETTER_SPACING) + "px";
   if (has(v, N.K_FONT_WEIGHT)) s.fontWeight = WEIGHT[val(v, N.K_FONT_WEIGHT)] || "";
   const face = val(v, N.K_FONT_FAMILY);
   if (face !== undefined) s.fontFamily = face >= N.NAME_COUNT ? JSON.stringify(fonts[face] || "") + ", system-ui" : FONT[face] || "";
+  // The room between the letters belongs to the phone's own font only.
+  const high = val(v, N.K_FONT_SIZE, 14) * k, own = !phone().android && (face === undefined || !(face in FONT) && face < N.NAME_COUNT);
+  if (own && (size || v.kind !== N.V_SPAN)) { const [way, room] = apple(high); s.fontVariationSettings = `"opsz" ${14 + 18 * way}`; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + room * high + "px"; }
+  else if (has(v, N.K_LETTER_SPACING)) s.letterSpacing = val(v, N.K_LETTER_SPACING) + "px";
   if (has(v, N.K_FONT_STYLE)) s.fontStyle = "italic";
   if (has(v, N.K_FONT_VARIANT)) s.fontVariantNumeric = "tabular-nums";
   const line = val(v, N.K_TEXT_DECORATION_LINE);
@@ -502,12 +512,14 @@ function dress(v) {
     e.classList.toggle("across", across); e.classList.toggle("down", !across);
     if (no(v, N.K_SCROLL_ENABLED)) s.overflow = "hidden";
   } else if (SWITCH.has(v.kind)) { e.setAttribute("aria-checked", yes(v, N.K_VALUE) || yes(v, N.K_ON)); e.disabled = no(v, N.K_ENABLED); }
-  else if (v.kind === N.V_SLIDER) { if (Math.abs(e.value - val(v, N.K_VALUE, 0)) > 0.0005) e.value = val(v, N.K_VALUE, 0); e.disabled = no(v, N.K_ENABLED); }
-  else if (WHEEL.has(v.kind)) { const m = Math.round(val(v, N.K_VALUE, 0)), two = x => String(x).padStart(2, "0"); e.value = two(Math.floor(m / 60)) + ":" + two(m % 60); e.disabled = no(v, N.K_ENABLED); s.fontSize = "22px"; s.textAlign = "center"; }
-  else if (v.kind === N.V_DATE) {
-    const time = val(v, N.K_MODE_MORE, 0) >= 4;
-    e.type = time ? "datetime-local" : "date";
-    e.value = dayValue(str(v, N.K_VALUE), time); e.min = dayValue(str(v, N.K_LEAST), time); e.max = dayValue(str(v, N.K_MOST), time);
+  else if (v.kind === N.V_SLIDER) { if (Math.abs(e.value - val(v, N.K_VALUE, 0)) > 0.0005) e.value = val(v, N.K_VALUE, 0); s.setProperty("--part", e.value); e.disabled = no(v, N.K_ENABLED); }
+  else if (WHEEL.has(v.kind)) {
+    const m = Math.round(val(v, N.K_VALUE, 0)), key = [m, spoken(), phone().android].join();
+    e.classList.toggle("off", no(v, N.K_ENABLED));
+    if (v.drawn !== key) { v.drawn = key; e.replaceChildren(); timeWheels(e, m, v.kind === N.V_LENGTH, x => { v.drawn = [x, spoken(), phone().android].join(); count(v, x); }); }
+  } else if (v.kind === N.V_DATE) {
+    if (on) s.setProperty("--tint", on);
+    datePicker(v);
   } else if (SPIN.has(v.kind)) s.color = css(val(v, N.K_COLOR)) || "#888";
   else if (PULL.has(v.kind)) e.classList.toggle("busy", yes(v, N.K_REFRESHING));
   else if (DRAWING.has(v.kind)) {
@@ -531,9 +543,6 @@ function picture(v, s) {
     s.backgroundColor = css(val(v, N.K_TINT_COLOR)); s.objectPosition = "-10000px 0";
   }
 }
-
-const dayValue = (text, time) => { const n = text.match(/\d+/g); if (!n || n.length < 3) return ""; const [y, m, d, h = "0", min = "0"] = n, two = x => x.padStart(2, "0"); return `${y.padStart(4, "0")}-${two(m)}-${two(d)}` + (time ? `T${two(h)}:${two(min)}` : ""); };
-const dayText = value => value.replace("T", " ");
 
 /** Views that follow a page move with it at once, without asking the app. */
 function follow(page) {
@@ -563,7 +572,7 @@ function command(v, name, n) {
 
 let hand = null;
 const zoom = () => at("root").getBoundingClientRect().width / phone().width || 1;
-const own = e => e.closest?.(".field, .switch, .slider, input");
+const own = e => e.closest?.(".field, .switch, .slider, .own, input");
 function spot(e) { const r = at("root").getBoundingClientRect(), k = zoom(); return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; }
 function nearest(e) { while (e && e !== at("root")) { if (e.bone && e.bone.kind !== N.V_RAW_TEXT) return e.bone; e = e.parentNode; } return null; }
 const numbers = v => [v.el.scrollLeft, v.el.scrollTop, v.el.clientWidth, v.el.clientHeight, v.el.scrollHeight, v.el.scrollWidth];
@@ -739,32 +748,39 @@ async function fetchFor(token, t) {
   } catch { if (waits.has(token)) reply(token, false, 0, ""); }
 }
 
-/** A question over the app. `rows` are label, look, what it answers, and whether it can be chosen. */
-function over(token, title, message, rows, low, away) {
-  const veil = make("div", undefined, at("over"), low ? "veil low" : "veil"), box = make("div", undefined, veil, "ask");
+/** A question over the app. `rows` are label, look, what it answers, and whether it can be chosen. `look` is alert, sheet or menu. */
+function over(token, title, message, rows, look, away) {
+  const p = phone(), veil = make("div", undefined, at("over"), "veil " + look), box = make("div", undefined, veil, "ask " + look);
   waits.set(token, { stop: { abort: () => veil.remove() } });
-  box.setAttribute("role", "dialog");
+  box.setAttribute("role", look === "menu" ? "menu" : "alertdialog");
   if (title) make("b", title, box);
   if (message) make("p", message, box);
-  rows.forEach(([label, look, pick, can], row) => { const b = make("button", label, box, look); b.disabled = can === false; b.onclick = () => { pass(null, "pick", { row }); reply(token, true, pick, ""); }; });
+  const list = make("div", undefined, box, "rows");
+  rows.forEach(([label, kind, pick, can]) => { if (kind === "gone") return; const b = make("button", label, list, kind); b.disabled = can === false; b.onclick = () => { pass(null, "pick", { row: pick }); reply(token, true, pick, ""); }; b.dataset.row = pick; });
+  // Two short answers stand side by side on an iPhone, and three do not.
+  if (look === "alert" && !p.android) list.classList.toggle("two", rows.length === 2 && [...list.children].every(b => b.scrollWidth <= b.clientWidth && b.textContent.length < 14));
   veil.onclick = e => { if (e.target === veil && away) { pass(null, "away"); away(); } };
-  if (!WALL || leads()) box.querySelector("button:not(:disabled)")?.focus();
+  if (!WALL || leads()) box.querySelector("button:not(:disabled)")?.focus({ focusVisible: false });
+  return box;
 }
 
 function ask(token, t, low) {
-  const rows = (t[2] || []).map(([label, kind], i) => [label, kind === "cancel" ? "cancel" : kind === "destructive" ? "danger" : "", i]);
-  const cancel = rows.find(r => r[1] === "cancel");
-  over(token, t[0], t[1], rows, low, low && cancel ? () => reply(token, true, cancel[2], "") : null);
+  const p = phone(), rows = (t[2] || []).map(([label, kind], i) => [label, kind === "cancel" ? "cancel" : kind === "destructive" ? "danger" : "", i]), cancel = rows.find(r => r[1] === "cancel");
+  // iOS puts Cancel first of two and last of more. Since iOS 26 a choice from below has no Cancel, because a press beside it does the same.
+  if (!p.android && !low && cancel) { rows.splice(rows.indexOf(cancel), 1); if (rows.length === 1) rows.unshift(cancel); else rows.push(cancel); }
+  if (low && cancel && !p.android) cancel[1] = "gone";
+  over(token, t[0], t[1], rows, low ? "sheet" : "alert", low && cancel ? () => reply(token, true, cancel[2], "") : null);
 }
 
 function menu(token, t) {
   // The slot of its view, the title, then three texts for each line: "DEEP PICK LETTERS", the label and the drawing.
-  const rows = [];
+  const rows = [], v = views[+t[0]];
   for (let i = 2; i + 2 < t.length; i += 3) {
     const [deep, pick, look = ""] = t[i].split(" ");
     rows.push(["\u2003".repeat(+deep) + (look.includes("c") ? "\u2713 " : "") + t[i + 1], look.includes("r") ? "danger" : "", +pick, !look.includes("o") && !look.includes("s")]);
   }
-  over(token, t[1], "", rows, false, () => drop(token));
+  const box = over(token, t[1], "", rows, "menu", () => drop(token));
+  if (v?.el.getBoundingClientRect) { const r = v.el.getBoundingClientRect(), o = at("root").getBoundingClientRect(), k = zoom(); beside(box, { x: (r.left - o.left) / k, y: (r.top - o.top) / k, w: r.width / k, h: r.height / k }, phone()); }
 }
 
 // ---------------------------------------------------------------- the frame around it, and new code
@@ -784,7 +800,7 @@ function frame(p) {
   if (kind) Object.assign(cut.style, p.wide ? { width: h + "px", height: w + "px", left: from + "px", top: (p.height - w) / 2 + "px" } : { width: w + "px", height: h + "px", left: (p.width - w) / 2 + "px", top: from + "px" });
   cut.classList.toggle("turned", p.wide);
   at("home").hidden = p.bottom === 0 || p.keyboard > 0;
-  at("board").hidden = !p.keyboard; at("board").style.height = p.keyboard + "px";
+  at("board").hidden = !p.keyboard; at("board").style.height = p.keyboard + "px"; if (p.keyboard) keyboard(p); else { large = true; layer = "abc"; }
   at("clock").textContent = new Date().toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" }).replace(/ .*/, "").replace("\u202fAM", "").replace("\u202fPM", "");
 }
 
@@ -801,7 +817,6 @@ choices("zoom", [["fits", 0], ["50 %", 0.5], ["75 %", 0.75], ["100 %", 1], ["125
 for (const id of ["dark", "keys"]) { at(id).checked = set[id]; at(id).onchange = () => { set[id] = at(id).checked; changed(); }; }
 at("turn").onclick = () => { set.turned = !set.turned; changed(); };
 at("back").onclick = goBack;
-at("hide").onclick = () => document.activeElement?.blur();
 at("board").addEventListener("pointerdown", e => e.preventDefault());
 at("fresh").onclick = () => load(true);
 at("away").onchange = () => tell(w => w.word(N.EV_SIGHT, at("away").checked ? 1 : 0));
@@ -818,7 +833,7 @@ async function load(fresh, code, given) {
   const typed = document.activeElement?.bone ? [...document.querySelectorAll("#root .field")].indexOf(document.activeElement) : -1;
   if (!state || given) { for (const t of timers.values()) clearTimeout(t); timers.clear(); for (const token of [...waits.keys()]) drop(token); }
   cancelAnimationFrame(framing); framing = 0;
-  views = []; fonts = []; later = []; follows = []; news = new Words(); hand = null; typing = false; canBack = false; at("back").disabled = true;
+  views = []; fonts = []; later = []; follows = []; news = new Words(); hand = null; typing = null; canBack = false; at("back").disabled = true;
   app = null; at("root").replaceChildren(); app = next;
   tellWrong("");
   try {

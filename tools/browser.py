@@ -124,7 +124,8 @@ class Now:
 
 
 FILES = {"": ("wall.html", "text/html; charset=utf-8"), "one": ("browser.html", "text/html; charset=utf-8"), "wall.js": ("wall.js", "text/javascript; charset=utf-8"),
-         "phones.js": ("phones.js", "text/javascript; charset=utf-8"), "check.js": ("check.js", "text/javascript; charset=utf-8"), "browser.css": ("browser.css", "text/css; charset=utf-8"), "browser.js": ("browser.js", "text/javascript; charset=utf-8")}
+         "phones.js": ("phones.js", "text/javascript; charset=utf-8"), "check.js": ("check.js", "text/javascript; charset=utf-8"), "controls.js": ("controls.js", "text/javascript; charset=utf-8"), "inter.woff2": ("fonts/inter.woff2", "font/woff2"), "roboto.ttf": ("fonts/roboto.ttf", "font/ttf"),
+         "browser.css": ("browser.css", "text/css; charset=utf-8"), "browser.js": ("browser.js", "text/javascript; charset=utf-8")}
 # Pictures may come from anywhere, as in the app. Everything else comes from here, and only our own page with many phones may put the one with a single phone into itself.
 RULES = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' http: https: data:; "
          "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
