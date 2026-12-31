@@ -28,8 +28,9 @@ if [ -z "$library" ]; then rm -rf "$out"; fi
 mkdir -p "$out"
 step "Blood"
 # Built for size. Code that calculates a lot, such as the sound of the rain, takes about 40% longer than with BONE_OPT=3.
-# --symbols: names and lines for crash reports. They end up in NAME.app.dSYM and not in the app, see below.
-blood build entry ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full --symbols} --emit staticlib --target $target -o build/$kind/libapp.a
+# The names of the functions end up in NAME.app.dSYM and not in the app, see below. Not with --symbols, which would add the lines: Blood 0.0.28 refuses it
+# together with --lto=full for Apple, and without --lto=full the app is larger.
+blood build entry ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full} --emit staticlib --target $target -o build/$kind/libapp.a
 frameworks=(-framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework CoreText
   -framework AudioToolbox -framework AVFAudio -framework MediaPlayer -lobjc)
 # Only an app that shows notifications says BoneNotify in its Info.plist.

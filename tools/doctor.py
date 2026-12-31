@@ -3,7 +3,7 @@ import os, pathlib, re, shlex, shutil, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
-BLOOD = "0.0.25"
+BLOOD = "0.0.28"
 # Of Bone Native itself. tools/names.py writes it into the packages, and a release has the same as its tag.
 VERSION = "0.1.0"
 

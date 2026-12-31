@@ -245,7 +245,7 @@ from the build of 25 December.
 
 ## Build it
 
-Both need Blood 0.0.25 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.25), Clang, Python 3.9 or later and, on Windows, Git.
+Both need Blood 0.0.28 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang, Python 3.9 or later and, on Windows, Git.
 
 ```sh
 git clone https://github.com/tuancookiez-hub/bone-native.git
