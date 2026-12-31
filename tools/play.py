@@ -197,5 +197,5 @@ def main(app, words):
             there = later
         was, before = there, meant
         meant = {n: live.sense(app / n) for n in there if (app / n).is_file()}
-        if wrong or before != meant:
+        if wrong or any(before.get(n, "") != meant.get(n, "") for n in {*before, *meant}):
             wrong = build()

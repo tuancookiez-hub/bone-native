@@ -227,5 +227,5 @@ def main(app, words):
         was, before = there, meant
         meant = {name: live.sense(app / name) for name in there if (app / name).is_file()}
         # A comment or a test changes nothing. After a mistake it is built all the same.
-        if key == "b" or wrong or before != meant:
+        if key == "b" or wrong or any(before.get(n, "") != meant.get(n, "") for n in {*before, *meant}):
             wrong = make()
