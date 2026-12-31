@@ -1,5 +1,28 @@
 # Changes
 
+## 0.3.0 - 1 January 2027
+
+See your app on many phones without having one, begin with one command, and what comes after the app is finished. Needs Blood 0.0.28.
+
+- **`bone dev --browser` shows many phones side by side:** 24 models with their own sizes, edges and corners. One is large enough to read, and a click makes another one large. Compare phones, light and dark, text sizes, languages, or upright and turned. What you do on one phone happens on all, and a save changes all of them.
+- **Can it work on that phone?** `bone check` compiles the app for both phones, without a Mac or the Android SDK, and compares what it uses with what each of 24 models has. The button Check in the browser also presses through the whole app on each phone, and says where it stops, what is cut off and what cannot be reached.
+- **The preview looks like the phones:** letters as wide as the iPhone's, Android's own font, and switches, sliders, wheels, calendars, questions, menus and a keyboard drawn after the real ones. `tools/match.py` and the workflow Match compare 13 pages with a real simulator and emulator: 92 of 100 for an iPhone 17 and for a Pixel.
+- **One command to begin:** it fetches Blood, Clang and what a test needs into one folder that can be deleted, without an administrator. `bone setup` adds what is missing later, with `--android` also what builds Android apps.
+- **Four starters:** `bone new --starter list`, `signin`, `tabs` or `shop`, each with sample data, light and dark, and tests.
+- **Building without a Mac:** a new app has a workflow with which GitHub builds it for Android and the iPhone simulator, and sends it to TestFlight when you start that by hand. `bone github` brings it to older apps.
+- **Into the stores:** `bone publish` says what would stop the app in the App Store or in Google Play, and what to do about it. `bone publish ios` and `bone publish android` build it and send it to a test there, after a question. Sending it to review stays your own click. Tried against a stand-in for Google, not yet with a real account.
+- **Pictures for the stores:** `bone publish pictures` makes them from the browser preview, in the sizes of Apple and Google, in every language of the app, with a headline if you like.
+- **New versions, and back:** `bone move` shows what a newer Bone Native changes for your app, tries the app with it, and only then takes it there. `bone move back` returns.
+- **Crash reports from all users:** an app with `BoneCrashURL` sends what stopped it at the next start, to your own address. Off without it. `bone crashes` receives them and puts the same fault in one line, by version and phone. Seen on an emulator and a simulator.
+- **Clearer messages:** `bone dev`, `bone check` and `bone test` say in plain words how to mend the mistakes that beginners make most.
+- **`bone slow`** says what makes an app slow, page by page, without a phone.
+- **A web site** with the guide, a search, and examples that run in the browser, built by `tools/site.py`. Questions go to GitHub Discussions.
+
+- `v.label_of` names a switch or a slider for a screen reader.
+
+**Mended**
+- The preview made large letters larger twice, and an app could not empty a field in it.
+
 ## 0.2.0 - 31 December 2026
 
 The parts that other mobile frameworks have and 0.1.0 lacked, as a small core and twelve kits that an app takes only when it needs them. Needs Blood 0.0.28.

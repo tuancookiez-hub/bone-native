@@ -14,20 +14,17 @@ const list = text => { try { const all = JSON.parse(text); return Array.isArray(
 
 // ---------------------------------------------------------------- phones
 
-// Width, height, density, what the system covers at the top and at the bottom, and Android or not. Points, as the app sees them.
-const PHONES = [
-  ["iPhone, 393 x 852", 393, 852, 3, 59, 34, false], ["iPhone, large, 440 x 956", 440, 956, 3, 62, 34, false], ["iPhone, small, 375 x 667", 375, 667, 2, 20, 0, false],
-  ["iPad, 820 x 1180", 820, 1180, 2, 24, 20, false],
-  ["Android, 412 x 915", 412, 915, 2.625, 36, 24, true], ["Android, small, 360 x 640", 360, 640, 2, 24, 48, true], ["Android tablet, 800 x 1280", 800, 1280, 2, 24, 24, true],
-];
-const set = { size: 0, turned: false, dark: false, letters: 1, tongue: "en", keys: true, zoom: 0, ...JSON.parse(sessionStorage.getItem("set") || "{}") };
-let bare = false, typing = false;
+// On the page with many phones (wall.js) each of them is this page in a frame. Then that one says which phone it is, brings the code and hears the calls.
+const WALL = location.hash === "#inside" && parent !== window ? parent.wall : null;
+const set = { phone: "iphone-17", turned: false, dark: false, letters: 1, tongue: "", keys: true, zoom: 0, ...(WALL ? WALL.settings(window) : JSON.parse(sessionStorage.getItem("set") || "{}")) };
+// `typing` is the field that has the keyboard.
+let bare = false, typing = null;
+if (WALL) document.body.classList.add("inside");
 
 function phone() {
-  const [, w, h, scale, top, bottom, android] = PHONES[set.size];
-  const wide = set.turned, notch = wide && !android && top > 40;
-  return { android, scale, width: wide ? h : w, height: wide ? w : h, top: wide && !android && top <= 62 && w < 700 ? 0 : top, bottom: notch ? 21 : bottom, side: notch ? top : 0,
-    keyboard: typing && set.keys ? Math.round((wide ? w : h) * (wide ? 0.5 : 0.38)) : 0 };
+  const p = phoneOf(set.phone), wide = set.turned, flat = wide && !p.android && p.w < 700, ears = flat && p.cut;
+  return { android: p.android, scale: p.scale, width: wide ? p.h : p.w, height: wide ? p.w : p.h, top: flat ? 0 : p.top, bottom: ears ? 20 : p.bottom, side: ears ? p.top : 0,
+    round: p.round, cut: p.cut, wide, keyboard: typing && set.keys ? boardHigh(p, wide) : 0 };
 }
 
 // ---------------------------------------------------------------- the module
@@ -111,7 +108,7 @@ function work() {
 function begin() {
   const p = phone();
   const w = new Words().now().word(p.android ? 1 : 0).num(p.width, p.height, p.scale, set.letters, p.top, p.side, p.bottom, p.side, p.keyboard)
-    .word(p.android ? 36 : 26, (set.dark ? 1 : 0) | (matchMedia("(prefers-reduced-motion: reduce)").matches ? 2 : 0) | (/^(ar|he|fa|ur)/.test(set.tongue) ? 8 : 0)).str(set.tongue);
+    .word(set.system || (p.android ? 36 : 26), (set.dark ? 1 : 0) | (matchMedia("(prefers-reduced-motion: reduce)").matches ? 2 : 0) | (/^(ar|he|fa|ur)/.test(set.tongue) ? 8 : 0)).str(set.tongue || "en");
   frame(p);
   apply(app.call(N.BROWSER_ENV, w));
   for (const v of views) if (v) dress(v);
@@ -145,21 +142,19 @@ function born(slot, kind) {
   else if (kind === N.V_IMAGE) {
     box("img");
     v.el.alt = ""; v.el.draggable = false;
-    v.el.onload = () => { if (yes(v, N.K_TELLS)) count(v, 1); };
-    v.el.onerror = () => { const other = v.p.get(N.K_FAILED); if (other && v.el.src !== asset(other[1])) v.el.src = asset(other[1]); if (yes(v, N.K_TELLS)) count(v, 0); };
-  } else if (SCROLL.has(kind)) { box("div", "scroll"); v.el.addEventListener("scroll", () => { scrolled(v, N.E_SCROLL); follow(v); }); }
+    v.el.onload = () => { if (yes(v, N.K_TELLS)) loaded(v, 1); };
+    v.el.onerror = () => { const other = v.p.get(N.K_FAILED); if (other && v.el.src !== asset(other[1])) v.el.src = asset(other[1]); if (yes(v, N.K_TELLS)) loaded(v, 0); };
+  } else if (SCROLL.has(kind)) { box("div", "scroll"); v.el.addEventListener("scroll", () => { rolls(v); scrolled(v, N.E_SCROLL); follow(v); }); }
   else if (SWITCH.has(kind)) {
     box("button", "switch"); v.el.type = "button"; v.el.setAttribute("role", "switch");
     v.el.onclick = () => { const on = v.el.getAttribute("aria-checked") !== "true"; v.el.setAttribute("aria-checked", on); count(v, on ? 1 : 0); };
   } else if (kind === N.V_SLIDER) {
     box("input", "slider"); Object.assign(v.el, { type: "range", min: 0, max: 1, step: "any" });
-    v.el.oninput = () => count(v, +v.el.value);
+    v.el.oninput = () => { v.el.style.setProperty("--part", v.el.value); count(v, +v.el.value); };
   } else if (WHEEL.has(kind)) {
-    box("input"); v.el.type = "time";
-    v.el.oninput = () => { const [h, m] = v.el.value.split(":").map(Number); if (m >= 0) count(v, h * 60 + m); };
+    box("div", "own");
   } else if (kind === N.V_DATE) {
-    box("input");
-    v.el.oninput = () => { if (v.el.value) says(v, dayText(v.el.value)); };
+    box("div", "own date");
   } else if (SPIN.has(kind)) box("div", "spinner");
   else if (PULL.has(kind)) box("div", kind === N.V_REFRESH ? "pull" : "pull around");
   else if (STAND[kind]) { box("div", "stand"); v.el.textContent = STAND[kind]; }
@@ -175,8 +170,8 @@ function field(v) {
   v.el.className = "v field"; v.el.bone = v;
   v.el.value = str(v, N.K_TEXT);
   v.el.oninput = () => says(v, v.el.value);
-  v.el.onfocus = () => { typing = true; again = true; did(v, N.E_FOCUS); };
-  v.el.onblur = () => { typing = false; again = true; did(v, N.E_BLUR); };
+  v.el.onfocus = () => { typing = v; again = true; did(v, N.E_FOCUS); };
+  v.el.onblur = () => { typing = null; again = true; did(v, N.E_BLUR); };
   v.el.onselect = v.el.onkeyup = () => { if (yes(v, N.K_MARKS)) moved(v, N.E_MARKED, v.el.selectionStart, v.el.selectionEnd); };
   v.el.onkeydown = e => { if (e.key === "Enter" && !many && !e.isComposing) { did(v, N.E_SUBMIT_EDITING); } };
 }
@@ -190,10 +185,43 @@ const css = c => c === undefined ? "" : `rgb(${c >>> 16 & 255} ${c >>> 8 & 255} 
 const asset = name => "asset/" + name.split("/").map(encodeURIComponent).join("/");
 const side = (v, one, axis, all, other = 0) => val(v, one, val(v, axis, val(v, all, other)));
 
-const did = (v, event) => tell(w => w.word(N.EV_NATIVE, event, v.slot, 0));
+// ---- many phones that move together: only the one that the person uses passes on what happens there
+const leads = () => WALL && WALL.leads(window);
+/** In a phone of the check nothing leaves the page: no request, no saved value, nothing on the clipboard. */
+const TRIAL = !!WALL?.trial(window);
+const pass = (v, kind, more) => { if (!leads()) return; const name = v && app ? [...app.call(N.BROWSER_NAME, new Words().word(v.slot))] : []; if (!v || name.length) WALL.pass(window, { kind, name, ...more }); };
+
+/** What the person did on another phone. */
+function hear(m) {
+  if (!app) return;
+  if (m.kind === "back") return goBack();
+  if (m.kind === "pick") return void at("over").querySelector(`.veil:last-child [data-row="${m.row}"]`)?.click();
+  if (m.kind === "away") return void at("over").querySelector(".veil:last-child")?.click();
+  const v = views[app.call(N.BROWSER_FIND, new Words().word(...m.name))[0] ?? NONE];
+  if (!v) return;
+  if (m.kind === "touch") {
+    const r = v.el.getBoundingClientRect?.(), o = at("root").getBoundingClientRect(), k = zoom();
+    if (!r) return;
+    if (m.event === N.E_TOUCH_START) { cancelAnimationFrame(rolling); ours = false; hear.x = (r.left - o.left + m.part[0] * r.width) / k; hear.y = (r.top - o.top + m.part[1] * r.height) / k; }
+    moved(v, m.event, m.down, 1, hear.x + m.way[0] * phone().width, hear.y + m.way[1] * phone().width);
+  } else if (m.kind === "did") {
+    if (m.event === N.E_FOCUS || m.event === N.E_BLUR) { typing = m.event === N.E_FOCUS ? v : null; again = true; }
+    did(v, m.event);
+  } else if (m.kind === "count") {
+    if (SWITCH.has(v.kind)) v.el.setAttribute("aria-checked", m.x === 1); else if (v.kind === N.V_SLIDER) v.el.value = m.x;
+    count(v, m.x);
+  } else if (m.kind === "says") { if (FIELD.has(v.kind)) v.el.value = m.text; says(v, m.text); }
+  else if (m.kind === "scroll") {
+    const e = v.el, far = [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight];
+    e.scrollTo({ left: m.end[0] ? far[0] : m.at[0], top: m.end[1] ? far[1] : m.at[1], behavior: "instant" });
+  }
+}
+
+const did = (v, event) => { pass(v, "did", { event }); tell(w => w.word(N.EV_NATIVE, event, v.slot, 0)); };
+const loaded = (v, x) => tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 0, 1).num(x));
 const moved = (v, event, ...n) => tell(w => { w.word(N.EV_NATIVE, event, v.slot, n.length); for (const x of n) w.word(1).num(x); });
-const count = (v, x) => tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 0, 1).num(x));
-const says = (v, text) => tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 1).num(++v.count).word(2).str(text));
+const count = (v, x) => { pass(v, "count", { x }); tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 0, 1).num(x)); };
+const says = (v, text) => { pass(v, "says", { text }); tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 1).num(++v.count).word(2).str(text)); };
 
 function props(r, v) {
   for (let n = r.word(); n > 0; n--) {
@@ -286,6 +314,7 @@ function place() {
       s.transition = slide && !v.first ? ["left", "top", "width", "height"].map(k => `${k} ${slide.ms}ms ${slide.bouncy ? "cubic-bezier(.3,1.5,.6,1)" : "ease"}`).join() : "";
       [s.left, s.top, s.width, s.height] = f.map(x => x + "px");
       v.f = f; v.first = false;
+      if (v.kind === N.V_DATE) { v.drawn = ""; datePicker(v); }
     }
     if (redraw) news.word(N.EV_REDRAW);
     break;
@@ -300,7 +329,8 @@ function place() {
   for (const run of later.splice(0)) run();
 }
 
-const up = x => Math.ceil(x * 3 - 0.001) / 3;
+/** Up to the next whole dot of this phone. */
+const up = x => Math.ceil(x * phone().scale - 0.01) / phone().scale;
 
 function sizes(r, asks) {
   const all = new Map();
@@ -314,6 +344,7 @@ function sizes(r, asks) {
     for (const job of jobs) {
       const v = job[0];
       if (v?.kind !== N.V_TEXT) continue;
+      if (phone().android) { v.gap = gap(v); letters(v, v.el.style); }
       job[3] = v.el.style.cssText;
       v.el.style.cssText += `;padding:0;transition:none;transform:none;width:max-content;height:auto;max-width:${Math.max(0, Math.min(job[2], 100000))}px`;
     }
@@ -331,12 +362,21 @@ function sizes(r, asks) {
 
 function natural(v, room) {
   const android = phone().android;
-  if (v.kind === N.V_TEXT) { const s = getComputedStyle(v.el); return [parseFloat(s.width) || 0, parseFloat(s.height) || 0]; }
-  if (SWITCH.has(v.kind)) return android ? [52, 32] : [51, 31];
+  if (v.kind === N.V_TEXT) {
+    const s = getComputedStyle(v.el), wide = parseFloat(s.width) || 0, high = parseFloat(s.height) || 0;
+    if (android || wide < room - 0.5 || !v.el.firstChild) return [wide, high];
+    // An iPhone makes a text of several lines only as wide as the longest of them.
+    const r = document.createRange(), k = zoom(); r.selectNodeContents(v.el);
+    let from = Infinity, to = -Infinity;
+    for (const b of r.getClientRects()) { from = Math.min(from, b.left); to = Math.max(to, b.right); }
+    const beside = side(v, N.K_PADDING_LEFT, N.K_PADDING_HORIZONTAL, N.K_PADDING) + side(v, N.K_PADDING_RIGHT, N.K_PADDING_HORIZONTAL, N.K_PADDING);
+    return [to > from ? Math.min(wide, (to - from) / k + beside) : wide, high];
+  }
+  if (SWITCH.has(v.kind)) return android ? [46.48, 27.05] : (set.system || 26) >= 26 ? [63, 28] : [51, 31];
   if (SPIN.has(v.kind)) return [20, 20];
-  if (v.kind === N.V_SLIDER) return [Math.min(room, 160), android ? 24 : 31];
-  if (WHEEL.has(v.kind)) return [Math.min(room, 320), 180];
-  if (FIELD.has(v.kind)) return [Math.min(room, 160), Math.ceil(lineHigh(v)) * (yes(v, N.K_MULTILINE) ? Math.max(1, v.el.value.split("\n").length) : 1)];
+  if (v.kind === N.V_SLIDER) return [Math.min(room, 160), android ? 17.9 : 34];
+  if (WHEEL.has(v.kind)) return [Math.min(room, 320), android ? 180 : 216];
+  if (FIELD.has(v.kind)) return [Math.min(room, 160), (Math.ceil(lineHigh(v)) + (android ? 0 : 1)) * (yes(v, N.K_MULTILINE) ? Math.max(1, v.el.value.split("\n").length) : 1)];
   return [Math.min(room, 100), 40];
 }
 
@@ -350,19 +390,17 @@ function measured(v) {
 
 const WEIGHT = { [N.S_W300]: 300, [N.S_W400]: 400, [N.S_W500]: 500, [N.S_W600]: 600, [N.S_W700]: 700, [N.S_W800]: 800, [N.S_W900]: 900 };
 const FONT = { [N.S_UI_MONOSPACE]: "ui-monospace, Consolas, monospace", [N.S_MONOSPACE]: "ui-monospace, Consolas, monospace", [N.S_UI_SERIF]: "ui-serif, Georgia, serif", [N.S_SERIF]: "ui-serif, Georgia, serif",
-  [N.S_UI_ROUNDED]: "ui-rounded, 'SF Pro Rounded', system-ui", [N.S_SYSTEM_CONDENSED]: "'Arial Narrow', 'Roboto Condensed', sans-serif", [N.S_SANS_SERIF_CONDENSED]: "'Roboto Condensed', 'Arial Narrow', sans-serif" };
+  [N.S_UI_ROUNDED]: "ui-rounded, 'SF Pro Rounded', system-ui", [N.S_SYSTEM_CONDENSED]: "'Arial Narrow', 'Roboto Condensed', sans-serif", [N.S_SANS_SERIF_CONDENSED]: "'Bone Android Narrow', 'Roboto Condensed', sans-serif" };
 const SIDE = { [N.S_LEFT]: "left", [N.S_CENTER]: "center", [N.S_RIGHT]: "right" };
 const FIT = { [N.S_COVER]: "cover", [N.S_CONTAIN]: "contain", [N.S_STRETCH]: "fill", [N.S_CENTER]: "none" };
 const KEYBOARD = { [N.S_EMAIL_ADDRESS]: "email", [N.S_URL]: "url", [N.S_NUMBER_PAD]: "numeric", [N.S_DECIMAL_PAD]: "decimal", [N.S_PHONE_PAD]: "tel", [N.S_WEB_SEARCH]: "search" };
 const ROLE = { [N.S_BUTTON]: "button", [N.S_LINK]: "link", [N.S_HEADER]: "heading", [N.S_IMAGE]: "img", [N.S_SWITCH]: "switch", [N.S_CHECKBOX]: "checkbox", [N.S_PROGRESS]: "progressbar", [N.S_TAB]: "tab", [N.S_SLIDER]: "slider", [N.S_SEARCH]: "search", [N.S_ALERT]: "alert" };
 
-/** How much larger the letters are than the app says, because the person wants it so. A view around it may set an end to that. */
-function grown(v) {
-  let most = Infinity;
-  for (let e = v.el; e && e !== at("root"); e = e.parentNode) if (e.bone && has(e.bone, N.K_LETTER_MOST)) most = Math.min(most, val(e.bone, N.K_LETTER_MOST));
-  return Math.min(set.letters, most);
-}
-const lineHigh = v => val(v, N.K_LINE_HEIGHT, val(v, N.K_FONT_SIZE, 14) * 1.2) * grown(v);
+const lineHigh = v => {
+  const size = val(v, N.K_FONT_SIZE, 14), d = phone().scale;
+  // Android rounds what is above and below the line, each for itself.
+  return val(v, N.K_LINE_HEIGHT, phone().android ? (Math.round(size * d * 0.927734) + Math.round(size * d * 0.244141)) / d : size * 1.19336);
+};
 
 function flow(text) {
   const n = list(text), stops = [];
@@ -370,14 +408,47 @@ function flow(text) {
   return n[0] === 1 ? `radial-gradient(circle ${n[3]}px at ${n[1] * 100}% ${n[2] * 100}%, ${stops})` : `linear-gradient(${n[1]}deg, ${stops})`;
 }
 
+/** Apple's letters change with their size: up to 17 points one drawing, from 28 on another one, a blend between them, and at each size some room more or less
+ *  between the letters. Size, the part of the way to the large drawing, and that room, as measured on iOS 26.5, see tools/live/fonts/fit.py. */
+const ROOM = [[9,0,0.04441],[10,0,0.03757],[11,0,0.03171],[12,0,0.02585],[13,0,0.01999],[14,0,0.01511],[15,0,0.01023],[16,0,0.00632],[17,0,0.00046],[18,0,-0.00112],[19,0.04,-0.00202],[20,0.18,-0.00687],[21,0.34,-0.00699],[22,0.48,-0.00744],[23,0.64,-0.0056],[24,0.78,-0.0041],[26,0.88,-0.00216],[28,1,0.00013],[30,1,-0.00036],[32,1,-0.00085],[34,1,-0.00231],[36,1,-0.00329],[40,1,-0.00427],[44,1,-0.00524],[48,1,-0.00622],[56,1,-0.00817],[64,1,-0.01013],[72,1,-0.01208],[96,1,-0.01354]];
+function apple(size) {
+  const i = ROOM.findIndex(r => r[0] >= size), b = ROOM[i < 0 ? ROOM.length - 1 : i], a = ROOM[Math.max(0, i < 0 ? ROOM.length - 1 : i - 1)], k = b[0] === a[0] ? 0 : (size - a[0]) / (b[0] - a[0]);
+  return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+}
+
+/** Android draws its letters in whole dots: the size is cut to one, and each letter is as wide as so many. Small text comes out a little narrower for that.
+ *  Seen on Android 15: eleven texts, all but one right to a dot or two. Returns what to add behind each letter. */
+const dots = new Map(), pen = document.createElement("canvas").getContext("2d");
+function gap(v) {
+  const d = phone().scale, size = Math.trunc(val(v, N.K_FONT_SIZE, 14) * d), weight = WEIGHT[val(v, N.K_FONT_WEIGHT)] || 400, font = `${weight} ${size}px "Bone Android"`, text = [...v.el.textContent];
+  let wide = dots.get(font);
+  if (!wide) dots.set(font, wide = new Map());
+  let off = 0;
+  for (const c of text) {
+    if (!wide.has(c)) { pen.font = font; const w = pen.measureText(c).width; wide.set(c, Math.round(w) - w); }
+    off += wide.get(c);
+  }
+  return text.length ? off / text.length / d : 0;
+}
+
 function letters(v, s) {
-  const k = grown(v), size = v.p.get(N.K_FONT_SIZE);
-  if (size || v.kind !== N.V_SPAN) s.fontSize = val(v, N.K_FONT_SIZE, 14) * k + "px";
-  if (has(v, N.K_LINE_HEIGHT)) s.lineHeight = val(v, N.K_LINE_HEIGHT) * k + "px";
-  if (has(v, N.K_LETTER_SPACING)) s.letterSpacing = val(v, N.K_LETTER_SPACING) + "px";
+  // The framework has made them as large as the person wants already, as on the phones.
+  const size = v.p.get(N.K_FONT_SIZE);
+  if (size || v.kind !== N.V_SPAN) s.fontSize = val(v, N.K_FONT_SIZE, 14) + "px";
+  if (has(v, N.K_LINE_HEIGHT)) s.lineHeight = val(v, N.K_LINE_HEIGHT) + "px";
+  else if (v.kind !== N.V_SPAN && !(val(v, N.K_FONT_FAMILY) >= N.NAME_COUNT)) s.lineHeight = lineHigh(v) + "px";
   if (has(v, N.K_FONT_WEIGHT)) s.fontWeight = WEIGHT[val(v, N.K_FONT_WEIGHT)] || "";
   const face = val(v, N.K_FONT_FAMILY);
   if (face !== undefined) s.fontFamily = face >= N.NAME_COUNT ? JSON.stringify(fonts[face] || "") + ", system-ui" : FONT[face] || "";
+  // The room between the letters belongs to the phone's own font only.
+  const high = val(v, N.K_FONT_SIZE, 14), own = !phone().android && (face === undefined || !(face in FONT) && face < N.NAME_COUNT);
+  if (own && (size || v.kind !== N.V_SPAN)) { const [way, room] = apple(high); s.fontVariationSettings = `"opsz" ${14 + 18 * way}`; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + room * high + "px"; }
+  else if (phone().android && v.kind === N.V_TEXT && (face === undefined || !(face in FONT) && face < N.NAME_COUNT)) {
+    const d = phone().scale; s.fontSize = Math.trunc(high * d) / d + "px"; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + (v.gap || 0) + "px";
+  } else if (has(v, N.K_LETTER_SPACING)) s.letterSpacing = val(v, N.K_LETTER_SPACING) + "px";
+  if ((face === N.S_UI_MONOSPACE || face === N.S_MONOSPACE) && v.kind !== N.V_SPAN) { pen.font = `${high}px ${FONT[face]}`; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + high * (phone().android ? 0.583 : 0.618) - pen.measureText("0").width + "px"; }
+  // The same for letters with feet: Apple's New York and Android's Noto Serif are not here, so another one is spaced like them.
+  if ((face === N.S_UI_SERIF || face === N.S_SERIF) && v.kind !== N.V_SPAN) { const some = "A serif for a change"; pen.font = `${high}px ${FONT[face]}`; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + high * (phone().android ? 0.4572 : 0.4451) - pen.measureText(some).width / some.length + "px"; }
   if (has(v, N.K_FONT_STYLE)) s.fontStyle = "italic";
   if (has(v, N.K_FONT_VARIANT)) s.fontVariantNumeric = "tabular-nums";
   const line = val(v, N.K_TEXT_DECORATION_LINE);
@@ -473,12 +544,14 @@ function dress(v) {
     e.classList.toggle("across", across); e.classList.toggle("down", !across);
     if (no(v, N.K_SCROLL_ENABLED)) s.overflow = "hidden";
   } else if (SWITCH.has(v.kind)) { e.setAttribute("aria-checked", yes(v, N.K_VALUE) || yes(v, N.K_ON)); e.disabled = no(v, N.K_ENABLED); }
-  else if (v.kind === N.V_SLIDER) { if (Math.abs(e.value - val(v, N.K_VALUE, 0)) > 0.0005) e.value = val(v, N.K_VALUE, 0); e.disabled = no(v, N.K_ENABLED); }
-  else if (WHEEL.has(v.kind)) { const m = Math.round(val(v, N.K_VALUE, 0)), two = x => String(x).padStart(2, "0"); e.value = two(Math.floor(m / 60)) + ":" + two(m % 60); e.disabled = no(v, N.K_ENABLED); s.fontSize = "22px"; s.textAlign = "center"; }
-  else if (v.kind === N.V_DATE) {
-    const time = val(v, N.K_MODE_MORE, 0) >= 4;
-    e.type = time ? "datetime-local" : "date";
-    e.value = dayValue(str(v, N.K_VALUE), time); e.min = dayValue(str(v, N.K_LEAST), time); e.max = dayValue(str(v, N.K_MOST), time);
+  else if (v.kind === N.V_SLIDER) { if (Math.abs(e.value - val(v, N.K_VALUE, 0)) > 0.0005) e.value = val(v, N.K_VALUE, 0); s.setProperty("--part", e.value); e.disabled = no(v, N.K_ENABLED); }
+  else if (WHEEL.has(v.kind)) {
+    const m = Math.round(val(v, N.K_VALUE, 0)), key = [m, spoken(), phone().android].join();
+    e.classList.toggle("off", no(v, N.K_ENABLED));
+    if (v.drawn !== key) { v.drawn = key; e.replaceChildren(); timeWheels(e, m, v.kind === N.V_LENGTH, x => { v.drawn = [x, spoken(), phone().android].join(); count(v, x); }); }
+  } else if (v.kind === N.V_DATE) {
+    if (on) s.setProperty("--tint", on);
+    datePicker(v);
   } else if (SPIN.has(v.kind)) s.color = css(val(v, N.K_COLOR)) || "#888";
   else if (PULL.has(v.kind)) e.classList.toggle("busy", yes(v, N.K_REFRESHING));
   else if (DRAWING.has(v.kind)) {
@@ -503,9 +576,6 @@ function picture(v, s) {
   }
 }
 
-const dayValue = (text, time) => { const n = text.match(/\d+/g); if (!n || n.length < 3) return ""; const [y, m, d, h = "0", min = "0"] = n, two = x => x.padStart(2, "0"); return `${y.padStart(4, "0")}-${two(m)}-${two(d)}` + (time ? `T${two(h)}:${two(min)}` : ""); };
-const dayText = value => value.replace("T", " ");
-
 /** Views that follow a page move with it at once, without asking the app. */
 function follow(page) {
   for (const [v, over] of follows) {
@@ -525,7 +595,7 @@ function command(v, name, n) {
   if (name === N.C_SCROLL_TO && n.length >= 3) v.el[n[3] === true || n[3] === 1 ? "scrollBy" : "scrollTo"]({ left: n[0], top: n[1], behavior: n[2] === true || n[2] === 1 ? "smooth" : "instant" });
   else if (name === N.C_FOCUS) v.el.focus();
   else if (name === N.C_BLUR) v.el.blur();
-  else if (name === N.C_SET_TEXT_AND_SELECTION && n.length === 1) { if (v.el.value !== n[0]) v.el.value = n[0]; }
+  else if (name === N.C_SET_TEXT_AND_SELECTION) { const texts = n.filter(x => typeof x === "string"); if (texts.length === 1 && v.el.value !== texts[0]) v.el.value = texts[0]; }
   else if (name === N.C_SET_VALUE) v.el.setAttribute("aria-checked", n[0] === true || n[0] === 1);
   else if (name === N.C_MARK && n.length === 2) v.el.setSelectionRange?.(n[0], Math.min(n[1], v.el.value.length));
 }
@@ -534,11 +604,18 @@ function command(v, name, n) {
 
 let hand = null;
 const zoom = () => at("root").getBoundingClientRect().width / phone().width || 1;
-const own = e => e.closest?.(".field, .switch, .slider, input");
+const own = e => e.closest?.(".field, .switch, .slider, .own, input");
 function spot(e) { const r = at("root").getBoundingClientRect(), k = zoom(); return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; }
 function nearest(e) { while (e && e !== at("root")) { if (e.bone && e.bone.kind !== N.V_RAW_TEXT) return e.bone; e = e.parentNode; } return null; }
 const numbers = v => [v.el.scrollLeft, v.el.scrollTop, v.el.clientWidth, v.el.clientHeight, v.el.scrollHeight, v.el.scrollWidth];
 const scrolled = (v, event) => { if (views[v.slot] === v) moved(v, event, ...numbers(v)); };
+const rolls = v => { if (!leads()) return; const e = v.el; pass(v, "scroll", { at: [e.scrollLeft, e.scrollTop], end: [e.scrollLeft > 0 && e.scrollLeft + e.clientWidth >= e.scrollWidth - 1, e.scrollTop > 0 && e.scrollTop + e.clientHeight >= e.scrollHeight - 1] }); };
+/** A touch, for the app on this phone and for the others: where it began within its view, and how far it has come since, in widths of the screen. */
+function touch(h, event, down, x, y) {
+  if (event === N.E_TOUCH_START) { const r = h.v.el.getBoundingClientRect(), o = at("root").getBoundingClientRect(), k = zoom(); h.part = [(x * k + o.left - r.left) / (r.width || 1), (y * k + o.top - r.top) / (r.height || 1)]; }
+  pass(h.v, "touch", { event, down, part: h.part, way: [(x - h.x) / phone().width, (y - h.y) / phone().width] });
+  moved(h.v, event, down, 1, x, y);
+}
 const refresher = v => [...v.el.children].find(e => e.bone?.kind === N.V_REFRESH)?.bone || (v.el.parentNode?.bone?.kind === N.V_REFRESH_ANDROID ? v.el.parentNode.bone : null);
 
 at("root").addEventListener("pointerdown", e => {
@@ -552,14 +629,14 @@ at("root").addEventListener("pointerdown", e => {
   hand = { id: e.pointerId, v, x, y, lx: x, ly: y, page: null, speed: 0, at: e.timeStamp, edge: !phone().android && x < 22 };
   try { at("root").setPointerCapture(e.pointerId); } catch { /* It is gone already. */ }
   ours = false;
-  moved(v, N.E_TOUCH_START, 1, 1, x, y);
+  touch(hand, N.E_TOUCH_START, 1, x, y);
 });
 
 at("root").addEventListener("pointermove", e => {
   if (!hand || hand.id !== e.pointerId) return;
   const [x, y] = spot(e), h = hand;
   if (!h.page) {
-    if (views[h.v.slot] === h.v) moved(h.v, N.E_TOUCH_MOVE, 1, 1, x, y);
+    if (views[h.v.slot] === h.v) touch(h, N.E_TOUCH_MOVE, 1, x, y);
     const dx = x - h.x, dy = y - h.y;
     if (!ours && !h.still && Math.hypot(dx, dy) > 10) {
       if (h.edge && canBack && dx > Math.abs(dy)) { h.still = true; h.back = true; cancelTouch(); }
@@ -587,7 +664,7 @@ at("root").addEventListener("pointermove", e => {
   h.lx = x; h.ly = y; h.at = e.timeStamp;
 });
 
-const cancelTouch = () => { if (views[hand.v.slot] === hand.v) moved(hand.v, N.E_TOUCH_CANCEL, 0, 1, hand.lx, hand.ly); };
+const cancelTouch = () => { if (views[hand.v.slot] === hand.v) touch(hand, N.E_TOUCH_CANCEL, 0, hand.lx, hand.ly); };
 let rolling = 0;
 
 function lift(e) {
@@ -596,7 +673,7 @@ function lift(e) {
   if (e.type === "pointercancel") { if (!h.page && !h.back) cancelTouch(); hand = null; return; }
   hand = null;
   if (h.back) { if (x - h.x > 80) goBack(); return; }
-  if (!h.page) { if (views[h.v.slot] === h.v) moved(h.v, N.E_TOUCH_END, 0, 1, x, y); return; }
+  if (!h.page) { if (views[h.v.slot] === h.v) touch(h, N.E_TOUCH_END, 0, x, y); return; }
   const pull = refresher(h.page);
   if (h.pull > 70 && pull) { did(pull, N.E_REFRESH); return; }
   roll(h.page, h.across, e.timeStamp - h.at > 60 ? 0 : h.speed);
@@ -617,21 +694,22 @@ function roll(v, across, speed) {
   if (Math.abs(speed) > 0.05) rolling = requestAnimationFrame(go);
 }
 
-const goBack = () => { if (canBack) tell(w => w.word(N.EV_BACK)); };
+const goBack = () => { if (!canBack) return; pass(null, "back"); tell(w => w.word(N.EV_BACK)); };
 
 // ---------------------------------------------------------------- what the app asks of the phone
 
 let waits = new Map();
-const answers = JSON.parse(sessionStorage.getItem("answers") || "{}"), store = JSON.parse(sessionStorage.getItem("store") || "{}");
+const answers = JSON.parse(sessionStorage.getItem("answers") || "{}"), store = TRIAL ? {} : JSON.parse(sessionStorage.getItem("store") || "{}");
 const QUIET = new Set(["moves", "statusbar", "hold", "haptics", "reader", "pic", "console"]);
 const HERE = { haptics: "a knock that one feels", screen: "the screen", share: "would open the sheet for sharing", sound: "sound needs a phone", blip: "sound needs a phone", notify: "would show a notification", alarm: "would set an alarm", reader: "a screen reader says this" };
 // What the parts tell their app when they cannot do it, and one thing that they say when they can.
 const NEWS = { place: ["place denied", "place 1.3521 103.8198 10 - - - " + Date.now()], pick: ["pick closed", "pick denied"], unlock: ["unlock missing"], alarm: ["alarm set", "alarm denied"], notify: [] };
 
 const reply = (token, ok, status, body) => { drop(token); if (token) tell(w => w.word(N.EV_REPLY, token, ok ? 1 : 0, status).str(body)); };
-function drop(token) { const w = waits.get(token); if (!w) return; waits.delete(token); w.box?.remove(); w.stop?.abort(); at("waits").querySelector(".none").hidden = [...waits.values()].some(x => x.box); }
+function drop(token) { const w = waits.get(token); if (!w) return; waits.delete(token); w.box?.remove(); w.stop?.abort(); const none = at("waits").querySelector(".none"); if (none) none.hidden = [...waits.values()].some(x => x.box); }
 
 function note(module, method, args, how) {
+  if (WALL) return WALL.note(window, module, method, args, how);
   const li = make("li", `${module}.${method} ${args.length > 300 ? args.slice(0, 300) + "..." : args}${how ? "  (" + how + ")" : ""}`);
   at("calls").prepend(li);
   while (at("calls").children.length > 100) at("calls").lastChild.remove();
@@ -646,15 +724,15 @@ function call(token, module, method, args) {
   if (module === "alert") return ask(token, t, method === "sheet");
   if (module === "menu") return menu(token, t);
   if (module === "storage") {
-    if (method === "set") { store[t[0]] = t[1]; sessionStorage.setItem("store", JSON.stringify(store)); }
+    if (method === "set") { store[t[0]] = t[1]; if (!TRIAL) sessionStorage.setItem("store", JSON.stringify(store)); }
     note(module, method, args, "kept until this page is closed");
     const there = method === "set" || Object.hasOwn(store, t[0]);
     return void queueMicrotask(() => reply(token, there, there ? 200 : 0, method === "set" ? "" : store[t[0]] ?? ""));
   }
-  if (module === "http" && method === "fetch" && at("real").checked) { note(module, method, args); return fetchFor(token, t); }
-  if (module === "clipboard") navigator.clipboard?.writeText(String(t[0])).catch(() => {});
+  if (module === "http" && method === "fetch" && (WALL ? WALL.real() : at("real").checked)) { note(module, method, args); return fetchFor(token, t); }
+  if (module === "clipboard" && !TRIAL) navigator.clipboard?.writeText(String(t[0])).catch(() => {});
   if (module === "linking") { note(module, method, args, "opens nothing here"); return void queueMicrotask(() => reply(token, true, 200, "")); }
-  const known = answers[name];
+  const known = TRIAL ? undefined : answers[name];
   note(module, method, args, known ? "answered as before" : HERE[module] || (module === "clipboard" ? "copied" : "needs a phone"));
   const hints = NEWS[module];
   if (hints && !known) for (const text of hints) if (![...at("newsList").options].some(o => o.value === text)) at("newsList").append(new Option(text));
@@ -666,6 +744,7 @@ function call(token, module, method, args) {
 
 /** Nobody here knows the answer, so the person types it. */
 function wait(token, module, method, args) {
+  if (WALL) { waits.set(token, { stop: { abort: () => WALL.dropped(window, token) } }); return WALL.wait(window, token, module, method, args); }
   const name = module + "." + method, box = make("div", undefined, at("waits"), "wait");
   waits.set(token, { box });
   at("waits").querySelector(".none").hidden = true;
@@ -695,68 +774,81 @@ async function fetchFor(token, t) {
   const how = t[1] || {}, stop = new AbortController();
   waits.set(token, { stop });
   try {
-    const r = await fetch("http", { method: "POST", headers: { "X-Bone": "1" }, signal: stop.signal, body: JSON.stringify({ url: t[0], method: how.method || "GET", body: how.body || "", headers: how.headers || {}, timeout: +how.timeout || 0 }) });
-    const said = await r.json();
+    const body = JSON.stringify({ url: t[0], method: how.method || "GET", body: how.body || "", headers: how.headers || {}, timeout: +how.timeout || 0 });
+    const said = WALL ? await WALL.fetch(window, body) : await (await fetch("http", { method: "POST", headers: { "X-Bone": "1" }, signal: stop.signal, body })).json();
     if (waits.has(token)) reply(token, said.ok, said.status, said.body);
   } catch { if (waits.has(token)) reply(token, false, 0, ""); }
 }
 
-/** A question over the app. `rows` are label, look, what it answers, and whether it can be chosen. */
-function over(token, title, message, rows, low, away) {
-  const veil = make("div", undefined, at("over"), low ? "veil low" : "veil"), box = make("div", undefined, veil, "ask");
+/** A question over the app. `rows` are label, look, what it answers, and whether it can be chosen. `look` is alert, sheet or menu. */
+function over(token, title, message, rows, look, away) {
+  const p = phone(), veil = make("div", undefined, at("over"), "veil " + look), box = make("div", undefined, veil, "ask " + look);
   waits.set(token, { stop: { abort: () => veil.remove() } });
-  box.setAttribute("role", "dialog");
+  box.setAttribute("role", look === "menu" ? "menu" : "alertdialog");
   if (title) make("b", title, box);
   if (message) make("p", message, box);
-  for (const [label, look, pick, can] of rows) { const b = make("button", label, box, look); b.disabled = can === false; b.onclick = () => reply(token, true, pick, ""); }
-  veil.onclick = e => { if (e.target === veil && away) away(); };
-  box.querySelector("button:not(:disabled)")?.focus();
+  const list = make("div", undefined, box, "rows");
+  rows.forEach(([label, kind, pick, can]) => { if (kind === "gone") return; const b = make("button", label, list, kind); b.disabled = can === false; b.onclick = () => { pass(null, "pick", { row: pick }); reply(token, true, pick, ""); }; b.dataset.row = pick; });
+  // Two short answers stand side by side on an iPhone, and three do not.
+  if (look === "alert" && !p.android) list.classList.toggle("two", rows.length === 2 && [...list.children].every(b => b.scrollWidth <= b.clientWidth && b.textContent.length < 14));
+  veil.onclick = e => { if (e.target === veil && away) { pass(null, "away"); away(); } };
+  if (!WALL || leads()) box.querySelector("button:not(:disabled)")?.focus({ focusVisible: false });
+  return box;
 }
 
 function ask(token, t, low) {
-  const rows = (t[2] || []).map(([label, kind], i) => [label, kind === "cancel" ? "cancel" : kind === "destructive" ? "danger" : "", i]);
-  const cancel = rows.find(r => r[1] === "cancel");
-  over(token, t[0], t[1], rows, low, low && cancel ? () => reply(token, true, cancel[2], "") : null);
+  const p = phone(), rows = (t[2] || []).map(([label, kind], i) => [label, kind === "cancel" ? "cancel" : kind === "destructive" ? "danger" : "", i]), cancel = rows.find(r => r[1] === "cancel");
+  // iOS puts Cancel first of two and last of more. Since iOS 26 a choice from below has no Cancel, because a press beside it does the same.
+  if (!p.android && !low && cancel) { rows.splice(rows.indexOf(cancel), 1); if (rows.length === 1) rows.unshift(cancel); else rows.push(cancel); }
+  if (low && cancel && !p.android) cancel[1] = "gone";
+  over(token, t[0], t[1], rows, low ? "sheet" : "alert", low && cancel ? () => reply(token, true, cancel[2], "") : null);
 }
 
 function menu(token, t) {
   // The slot of its view, the title, then three texts for each line: "DEEP PICK LETTERS", the label and the drawing.
-  const rows = [];
+  const rows = [], v = views[+t[0]];
   for (let i = 2; i + 2 < t.length; i += 3) {
     const [deep, pick, look = ""] = t[i].split(" ");
     rows.push(["\u2003".repeat(+deep) + (look.includes("c") ? "\u2713 " : "") + t[i + 1], look.includes("r") ? "danger" : "", +pick, !look.includes("o") && !look.includes("s")]);
   }
-  over(token, t[1], "", rows, false, () => drop(token));
+  const box = over(token, t[1], "", rows, "menu", () => drop(token));
+  if (v?.el.getBoundingClientRect) { const r = v.el.getBoundingClientRect(), o = at("root").getBoundingClientRect(), k = zoom(); beside(box, { x: (r.left - o.left) / k, y: (r.top - o.top) / k, w: r.width / k, h: r.height / k }, phone()); }
 }
 
 // ---------------------------------------------------------------- the frame around it, and new code
 
 function frame(p) {
   const s = at("screen"), room = at("desk").clientHeight - 60;
-  const k = set.zoom || Math.min(1, Math.max(0.4, room / p.height));
-  s.style.width = p.width + "px"; s.style.height = p.height + "px"; s.style.transform = `scale(${k})`;
+  const k = WALL ? WALL.zoom(window) : set.zoom || Math.min(1, Math.max(0.4, room / p.height));
+  s.style.width = p.width + "px"; s.style.height = p.height + "px"; s.style.transform = `scale(${k})`; s.style.borderRadius = p.round + "px";
   at("case").style.width = p.width * k + "px"; at("case").style.height = p.height * k + "px";
-  s.classList.toggle("dark", set.dark); s.classList.toggle("android", p.android); s.classList.toggle("square", p.bottom === 0 || p.bottom === 48);
+  s.classList.toggle("dark", set.dark); s.classList.toggle("android", p.android);
   at("bar").style.height = Math.max(20, p.top) + "px"; at("bar").hidden = bare || p.top === 0;
+  // The clock and the signs stand in the middle of what is left beside the hole for the camera, as on the phone.
+  const cut = at("cut"), [kind, w, h, from] = p.cut || [""];
+  at("bar").className = kind || "plain";
+  if (kind === "island" || kind === "notch") at("bar").style.setProperty("--ear", (p.width - w) / 2 + "px");
+  cut.className = kind; cut.hidden = !kind;
+  if (kind) Object.assign(cut.style, p.wide ? { width: h + "px", height: w + "px", left: from + "px", top: (p.height - w) / 2 + "px" } : { width: w + "px", height: h + "px", left: (p.width - w) / 2 + "px", top: from + "px" });
+  cut.classList.toggle("turned", p.wide);
   at("home").hidden = p.bottom === 0 || p.keyboard > 0;
-  at("board").hidden = !p.keyboard; at("board").style.height = p.keyboard + "px";
-  at("clock").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  at("board").hidden = !p.keyboard; at("board").style.height = p.keyboard + "px"; if (p.keyboard) keyboard(p); else { large = true; layer = "abc"; }
+  at("clock").textContent = new Date().toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" }).replace(/ .*/, "").replace("\u202fAM", "").replace("\u202fPM", "");
 }
 
-function changed() { sessionStorage.setItem("set", JSON.stringify(set)); again = true; work(); }
+function changed() { if (!WALL) sessionStorage.setItem("set", JSON.stringify(set)); again = true; work(); }
 
 function choices(id, all, now, use) {
   const e = at(id); e.replaceChildren(...all.map(([label, value]) => new Option(label, value)));
   e.value = now; e.onchange = () => { use(e.value); changed(); };
 }
 
-choices("size", PHONES.map((p, i) => [p[0], i]), set.size, v => { set.size = +v; });
-choices("letters", [["small", 0.85], ["usual", 1], ["large", 1.3], ["larger", 1.6], ["largest", 2]], set.letters, v => { set.letters = +v; });
+choices("size", PHONES.map(p => [p.name, p.id]), set.phone, v => { set.phone = v; });
+choices("letters", LETTERS, set.letters, v => { set.letters = +v; });
 choices("zoom", [["fits", 0], ["50 %", 0.5], ["75 %", 0.75], ["100 %", 1], ["125 %", 1.25]], set.zoom, v => { set.zoom = +v; });
 for (const id of ["dark", "keys"]) { at(id).checked = set[id]; at(id).onchange = () => { set[id] = at(id).checked; changed(); }; }
 at("turn").onclick = () => { set.turned = !set.turned; changed(); };
 at("back").onclick = goBack;
-at("hide").onclick = () => document.activeElement?.blur();
 at("board").addEventListener("pointerdown", e => e.preventDefault());
 at("fresh").onclick = () => load(true);
 at("away").onchange = () => tell(w => w.word(N.EV_SIGHT, at("away").checked ? 1 : 0));
@@ -764,21 +856,25 @@ at("news").onsubmit = e => { e.preventDefault(); const text = at("newsText").val
 addEventListener("resize", () => { if (app) frame(phone()); });
 
 /** Takes the newest code. The state, the running timers and the open questions of the code before go over to it, unless all shall begin anew. */
-async function load(fresh) {
+/** The letters have to be here before the first text is measured, or lines break at the wrong place. One that is missing must not hurry the others. */
+const lettersHere = Promise.allSettled(["400 17px 'Bone iPhone'", "700 17px 'Bone iPhone'", "400 17px 'Bone Android'", "400 17px 'Bone Android Narrow'"].map(f => document.fonts.load(f)));
+
+async function load(fresh, code, given) {
+  await lettersHere;
   const first = !app && at("root").childNodes.length === 0;
   let next;
-  try { next = new Module(await WebAssembly.instantiate(await WebAssembly.compile(await (await fetch("app.wasm")).arrayBuffer()), {})); } catch (error) { tellWrong("The app does not load: " + error.message); return; }
-  let state = "";
-  if (app && !fresh) try { state = app.text(N.BROWSER_PACK); } catch { /* It begins anew then. */ }
+  try { next = new Module(await WebAssembly.instantiate(code || await WebAssembly.compile(await (await fetch("app.wasm")).arrayBuffer()), {})); } catch (error) { tellWrong("The app does not load: " + error.message); return; }
+  let state = given || "";
+  if (!state && app && !fresh) try { state = app.text(N.BROWSER_PACK); } catch { /* It begins anew then. */ }
   const typed = document.activeElement?.bone ? [...document.querySelectorAll("#root .field")].indexOf(document.activeElement) : -1;
-  if (!state) { for (const t of timers.values()) clearTimeout(t); timers.clear(); for (const token of [...waits.keys()]) drop(token); }
+  if (!state || given) { for (const t of timers.values()) clearTimeout(t); timers.clear(); for (const token of [...waits.keys()]) drop(token); }
   cancelAnimationFrame(framing); framing = 0;
-  views = []; fonts = []; later = []; follows = []; news = new Words(); hand = null; typing = false; canBack = false; at("back").disabled = true;
+  views = []; fonts = []; later = []; follows = []; news = new Words(); hand = null; typing = null; canBack = false; at("back").disabled = true;
   app = null; at("root").replaceChildren(); app = next;
   tellWrong("");
   try {
     if (state) {
-      const lost = app.text(N.BROWSER_WEAR, new Words().word(1).str(state));
+      const lost = app.text(N.BROWSER_WEAR, new Words().word(given ? 0 : 1).str(state));
       say(lost ? "New code. These fields of State began anew: " + lost : "New code, same state");
     } else say(first ? "" : "Begun anew");
     const tongues = app.text(N.BROWSER_TONGUES).split("\n").filter(Boolean).map(l => l.split("\t")).map(([tag, name]) => [name || tag, tag]);
@@ -800,12 +896,18 @@ async function watch() {
       at("app").textContent = it.app; document.title = it.app + ", preview";
       if (it.turn !== turn) {
         turn = it.turn;
-        if (it.wrong) tellWrong(it.wrong); else if (it.ready) { await load(!app); }
+        if (it.wrong) tellWrong(it.wrong); else if (it.ready) { const old = app ? "" : sessionStorage.getItem("carry"); sessionStorage.removeItem("carry"); await load(!app, null, old); }
       }
       if (!it.ready && !it.wrong) say("building");
     } catch { say("bone dev has ended"); await new Promise(done => setTimeout(done, 2000)); }
   }
 }
-showKept();
+/** The state as a text, for another phone or for the page with one phone. */
+const packed = () => { try { return app ? app.text(N.BROWSER_PACK) : ""; } catch { return ""; } };
+if (WALL) {
+  for (const kind of ["pointerdown", "wheel", "keydown"]) addEventListener(kind, () => WALL.lead(window), { capture: true, passive: true });
+  WALL.here(window, { load, hear, packed, tryOut: (...a) => tryOut(...a), reply, tellWrong, frame: () => frame(phone()), wear(more) { Object.assign(set, more); changed(); frame(phone()); },
+    news: text => tell(w => w.word(N.EV_NEWS).str(text)), away: on => tell(w => w.word(N.EV_SIGHT, on ? 1 : 0)), back: goBack, tongues: () => [...at("tongue").options].map(o => [o.text, o.value]),
+    answers: all => { for (const k of Object.keys(answers)) delete answers[k]; Object.assign(answers, all); } });
+} else { showKept(); watch(); }
 frame(phone());
-watch();

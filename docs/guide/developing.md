@@ -43,16 +43,31 @@ This needs a Mac, and `BONE_SIGN` and `BONE_PROFILE` for signing: see `python to
 bone dev --browser
 ```
 
-opens the app in a phone frame in the browser of this computer. It needs only Blood and Clang (on a Mac also `brew install llvm lld`), no Xcode and no Android SDK. The app is compiled to WebAssembly together with the framework's own drawing and layout, so rows, sizes, pages, sheets, tabs, long lists and gestures come from the same code as on the phones. The page only measures the letters and shows the boxes.
+shows the app on many phones side by side in the browser of this computer, from the iPhone 13 to the iPhone 18 Pro and some Android phones, each with its own size, edges and corners. It needs only Blood and Clang (on a Mac also `brew install llvm lld`), no Xcode and no Android SDK. The app is compiled to WebAssembly together with the framework's own drawing and layout, so rows, sizes, pages, sheets, tabs, long lists and gestures come from the same code as on the phones. The page only measures the letters and shows the boxes.
 
-- Above the phone you choose its size, iPhone or Android, turn it, and choose dark, larger letters and the language of the app.
+- **Compare** shows many phones, or one phone in light and dark, in five text sizes, in the languages of the app, or upright and turned.
+- What you tap, type and scroll on one phone happens on all of them. In "Settings" you can turn that off, and put all of them where the large one is.
+- One phone is large. Click a small one to change places. Dark, large letters, the language and turning are in "Settings" too.
 - The mouse is a finger: press, hold, drag to scroll, swipe from the left edge to go back, pull down to refresh. Your keyboard types.
 - A save shows the change, and the state stays. A mistake in the code shows over the page.
-- Questions, menus, `cmds.save` and requests to the internet work. Everything else that only a phone can do waits in the list at the right: type what the phone would answer, once or for always. News such as `place denied` can be sent from there too.
+- Questions, menus, `cmds.save` and requests to the internet work. Everything else that only a phone can do waits under "Phone calls", once for all phones: type what the phone would answer, once or for always. News such as `place denied` can be sent from there too.
+
+### Can it work on that phone?
+
+The button **Check** in the browser answers that for the phones you see, and `bone check` answers the first two parts in the terminal, for all 24 models or with `--phone iphone-13` for one:
+
+1. **The code:** it is compiled for iPhone and for Android. Neither a Mac nor the Android SDK is needed for that.
+2. **What your app uses:** compared with what each phone has. An alarm needs iOS 26, for example, and an iPhone 13 may still have an older one. A missing reason for the camera in `Info.plist` is found too, because iOS ends an app for that.
+3. **A run of the app:** on a hidden copy of each phone it presses, types and scrolls through the app like somebody who does not know it, with usual letters, with the largest ones, and turned. It says when the app stops and what was pressed before, and finds words that are cut off or outside the screen, buttons under the camera or on the line at the bottom, buttons that are too small, and those that a screen reader cannot name.
+
+The run can do no harm: nothing is sent, saved or copied, and every question to the phone is answered with no. That also shows whether your app copes with a no. It cannot say anything about speed, sound, the camera or what only the system does. For that, look at a simulator or a phone.
 
 What is different from a phone:
 
-- The letters are those of this computer, so a line may break elsewhere. Look at a simulator or a phone before you publish.
+- The figures of the iPhones were measured by others on Apple's simulator. Those of Android phones are the maker's size, and their edges are partly a guess.
+- The letters are not Apple's, which are allowed only on Apple's systems. A free font takes their place, with each letter as wide as Apple's, so lines break where they do on the phone. Android's own font is free and is the real one. An app's own fonts are the real ones too.
+- Switches, sliders, wheels, calendars, questions, menus and the keyboard are drawn after pictures of the real ones, iOS 26.5 and Android 15. Older systems look different.
+- How close it is can be measured: `python tools/match.py` compares 13 pages with a simulator and an emulator. On 1 January 2027 it gave 92 of 100 for an iPhone 17 and for a Pixel, with every line breaking at the same place and all but a few views within two points. What is left is mostly the fine shape of the letters.
 - Two fingers, sound, films, maps, web pages and the camera are not there. Views that come and go do so at once. Dates and money are written in the plain English way.
 - A mistake in a function that nothing calls does not show, as with `bone dev`. `bone test` finds it.
 

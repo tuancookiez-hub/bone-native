@@ -38,9 +38,17 @@ SOFTWARE.
 - `anton.blood` holds shapes of Anton, and `media/OpenMono-SemiBold.ttf` is a part of OpenMono. Both are under the SIL Open Font License 1.1:
   see `Anton-OFL.txt` and `media/OpenMono-OFL.txt`.
 
+## Fonts in `site`
+
+`anton.woff2` and `openmono.woff2` are the Latin letters of the two fonts above, for the web site, under the same licence. `name.webp` and `skull.png` are cut out of `docs/assets/banner.png`.
+
 ## Font in `examples/ink`
 
 `Anton-Regular.ttf` is Anton, under the SIL Open Font License 1.1: see `examples/ink/assets/fonts/Anton-OFL.txt`.
+
+## Fonts of the preview in the browser
+
+They are in `tools/live/fonts` and in no app. `inter.woff2` is Inter 4.1, Copyright 2016 The Inter Project Authors, changed by `fit.py` so that its letters are as wide as those of the iPhone. `roboto.woff2` and `roboto-italic.woff2` are Roboto 3.016, Copyright 2011 The Roboto Project Authors, with fewer letters. Both are under the SIL Open Font License 1.1: see `inter-license.txt` and `roboto-license.txt` there.
 
 ## wasm3
 

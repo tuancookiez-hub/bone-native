@@ -1,11 +1,16 @@
 """What this computer can do with Bone Native, and what it lacks, in plain words. tools/bone.py and tools/new.py ask here."""
-import os, pathlib, re, shlex, shutil, subprocess, sys
+import os, pathlib, re, shlex, shutil, subprocess, sys, tempfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import setup
+
+# What `bone setup` has fetched is found as if it were installed.
+setup.use()
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
 BLOOD = "0.0.28"
 # Of Bone Native itself. tools/names.py writes it into the packages, and a release has the same as its tag.
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def hear(*words, cwd=None):
@@ -46,12 +51,34 @@ def clang():
 
 
 def mac_wasm():
-    """The settings with which a Mac makes WebAssembly: Apple's clang cannot, Homebrew's can. None when that is not there."""
+    """The settings with which a Mac makes WebAssembly: Apple's clang cannot, that of `bone setup` and Homebrew's can. None when neither is there."""
+    ours = setup.there(setup.home()).get("clang") if setup.home() else None
+    if ours:
+        return {"BLOOD_CC": str(ours / "bin/clang"), "BLOOD_WASM_LD": str(ours / "bin/wasm-ld")}
     for brew in ("/opt/homebrew/opt", "/usr/local/opt"):
         clang_, linker = pathlib.Path(brew, "llvm/bin/clang"), pathlib.Path(brew, "lld/bin/wasm-ld")
         if clang_.exists() and linker.exists():
             return {"BLOOD_CC": str(clang_), "BLOOD_WASM_LD": str(linker)}
     return None
+
+
+def wasm():
+    """Whether this computer can make the preview in the browser."""
+    if MAC and "BLOOD_CC" not in os.environ:
+        return bool(mac_wasm())
+    here = clang()
+    linker = os.environ.get("BLOOD_WASM_LD") or "wasm-ld"
+    beside = here and shutil.which("wasm-ld", path=str(pathlib.Path(shutil.which(here) or here).resolve().parent))
+    return bool(here and "wasm32" in (hear(here, "--print-targets") or "") and (shutil.which(linker) or beside or WINDOWS and any((p / "LLVM/bin/wasm-ld.exe").is_file() for p in programs())))
+
+
+def links():
+    """Whether Clang can make a program that runs here. For that it needs the system's own libraries, which it does not bring. A test is such a program."""
+    with tempfile.TemporaryDirectory() as folder:
+        code_, out = pathlib.Path(folder) / "a.c", pathlib.Path(folder) / "a.exe"
+        code_.write_text("int main(void) { return 0; }\n")
+        more = ["-fuse-ld=lld", "-Xclang", "--dependent-lib=msvcrt", "-Wl,/NODEFAULTLIB:libcmt"] if WINDOWS else []
+        return hear(clang(), *more, code_, "-o", out) is not None and hear(out) is not None
 
 
 def bash():
@@ -140,12 +167,12 @@ def code():
     elif number:
         have.append(f"Blood {number[0]}. Bone Native is made with {BLOOD}, so another version may refuse it")
     else:
-        lack.append(f"Blood {BLOOD}, on the PATH or named by BLOOD: https://github.com/anomalyco/blood/releases/tag/v{BLOOD}")
+        lack.append(f"Blood {BLOOD}: bone setup fetches it. Or have it on the PATH or named by BLOOD: https://github.com/anomalyco/blood/releases/tag/v{BLOOD}")
     # Blood makes its programs with Clang, also for a test.
     if clang():
         have.append("Clang")
     else:
-        lack.append("Clang, on the PATH or named by BLOOD_CC. " + ("On Windows: winget install LLVM.LLVM, and Visual Studio Build Tools with C++" if WINDOWS else "On a Mac: xcode-select --install" if MAC else "On Ubuntu: sudo apt install clang"))
+        lack.append("Clang: bone setup fetches it. Or have it on the PATH or named by BLOOD_CC. " + ("On Windows: winget install LLVM.LLVM, and Visual Studio Build Tools with C++" if WINDOWS else "On a Mac: xcode-select --install" if MAC else "On Ubuntu: sudo apt install clang"))
     return have, lack
 
 
@@ -164,7 +191,7 @@ def android():
         have.append(name) if there else lack.append(missing)
 
     home = sdk()
-    one(home, f"Android SDK in {home}", "the Android SDK. Android Studio brings it, or set ANDROID_HOME to its folder")
+    one(home, f"Android SDK in {home}", "the Android SDK: bone setup --android fetches it and what else is missing here. Android Studio brings it too, or set ANDROID_HOME to its folder")
     if home:
         tools, platform = newest(home / "build-tools"), newest(home / "platforms")
         one(tools, f"build tools {tools and tools.name}", "the SDK's build tools: sdkmanager \"build-tools;36.0.0\"")
@@ -209,10 +236,22 @@ def settings():
     return env
 
 
+def writing():
+    """`code`, and whether Clang finds what a test is linked with. That takes a moment, so only `bone doctor` asks."""
+    have, lack = code()
+    if clang() and not links():
+        lack.append("the system's libraries for programs, which a test needs: " + ("bone setup fetches them. Or Visual Studio Build Tools with C++" if WINDOWS else "xcode-select --install" if MAC else "on Ubuntu: sudo apt install gcc"))
+    return have, lack
+
+
+def browser():
+    return (["Clang and a linker for WebAssembly"], []) if wasm() else ([], ["Clang and wasm-ld that make WebAssembly: bone setup fetches them" + (". Or: brew install llvm lld" if MAC else "")])
+
+
 def tell():
     """Prints everything. True when apps can be written and tested here."""
     ready = True
-    for title, (have, lack) in (("Writing and testing apps", code()), ("Building for the iPhone", iphone()), ("Building for Android", android())):
+    for title, (have, lack) in (("Writing and testing apps", writing()), ("Seeing them in the browser", browser()), ("Building for the iPhone", iphone()), ("Building for Android", android())):
         print(f"{title}: {'ready' if not lack else 'not possible here yet'}")
         for line in have:
             print(f"  there    {line}")

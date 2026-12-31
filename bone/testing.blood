@@ -34,6 +34,9 @@ pub struct Mirror {
     keys: Vec<(u32, bool)> = []
     /// Why no phone does something that the app asked for.
     strange: str = ""
+    /// Reports of crashes that went to the server, and what the phone keeps for that, see crash_send.blood.
+    letters: Vec<str> = []
+    letters_kept: str = ""
 }
 
 priv fn Mirror.value(m: Mirror, mut o: Cut, w: Vec<u32>, kind: u32) -> str {
@@ -238,6 +241,7 @@ pub fn Env.write(e: Env, mut w: Wire) {
 
 pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
     t.step(input)
+    if HAS_CRASH_SEND { t.crash_replies() }
     t.work_now()
     // Something that the app asked for with `cmds.call` or `v.call` does nothing on a phone.
     let strange = t.screen.strange.clone()

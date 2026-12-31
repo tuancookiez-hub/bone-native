@@ -1,0 +1,63 @@
+namespace app
+
+/// The app as after the first start, when nothing was saved. A button in a header is called `~bar-` and its name.
+fn begun() -> bone.Test<State, Msg> {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.reply("storage", 200, "")
+    t
+}
+
+test "a new note comes into the list and is saved" {
+    let t = begun()
+    t.tap("nav/home/~bar-new")
+    t.wait(1500.0)
+    t.type_text("nav/note4/page/title", "Tea")
+    t.tap("nav/note4/back")
+    assert t.app.state.notes[0].title == "Tea"
+    assert t.called("storage", "set").contains("Tea")
+}
+
+test "a note without words is not kept" {
+    let t = begun()
+    t.tap("nav/home/~bar-new")
+    t.wait(1500.0)
+    t.tap("nav/note4/back")
+    assert t.app.state.notes.len() == 3
+}
+
+test "searching shows what fits" {
+    let t = begun()
+    t.type_text("nav/home/find", "LEMON")
+    assert t.has("nav/home/notes/2")
+    assert !t.has("nav/home/notes/1")
+    t.type_text("nav/home/find", "zebra")
+    assert t.text("nav/home/none/head") == "Nothing found"
+}
+
+test "what was deleted can come back" {
+    let t = begun()
+    t.tap("nav/home/notes/2/row/line")
+    t.wait(1500.0)
+    t.tap("nav/note2/~bar-delete")
+    assert t.app.state.notes.len() == 2
+    t.tap("nav/gone/~do")
+    assert t.app.state.notes.len() == 3
+}
+
+test "saved notes are there again" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.reply("storage", 200, "[{\"id\":9,\"title\":\"Old\",\"text\":\"\"}]")
+    assert t.app.state.notes.len() == 1
+    assert t.app.state.next == 10
+}
+
+test "large letters, and every button has a name" {
+    let t = begun()
+    t.large_text(2.0)
+    for words in t.spoken() { assert !words.starts_with("(no name)") }
+}
+
+test "whoever presses everything finds no mistake" {
+    let t = begun()
+    t.wander(150)
+}

@@ -368,7 +368,7 @@ fn two_page(s: State, name: str, mut v: bone.View<Msg>) {
         v.segments("span", ["Day", "Week", "Month"], 1, bone.SegmentLook {}, bone.Style {}, { n => .Nothing })
         v.checkbox("agree", "I agree", true, bone.Style {}) { on => .Nothing }
         v.choices("size", "Size", ["Small", "Large"], .Some(1), bone.Style {}) { n => .Nothing }
-        v.dropdown("land", bone.Dropdown { label: "Country" }, ["Austria", "Malaysia"], .Some(1), bone.Style {}) { n => .Nothing }
+        v.dropdown("land", bone.Dropdown { label: "Country" }, ["Austria", "Norway"], .Some(1), bone.Style {}) { n => .Nothing }
         v.push_button("off", "Switched on", .Soft, .Nothing, bone.Style {})
     }
     if name == "days and times" {

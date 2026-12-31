@@ -136,7 +136,7 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
         if s.open == 1 {
             v.screen("more", bone.Screen { title: "A second page", tint: BLOOD, background: paper, title_color: ink }) { mut v =>
                 v.on_back(.Open(0))
-                v.list("list", 1000, 48.0, bone.Style { padding_left: 20.0 + v.env.left, padding_right: 20.0 }) { mut v, i => v.text("row", "Bone number $i of 1000", bone.Style { font_size: 16.0, color: ink }) }
+                v.list("list", 1000, 48.0 * std.num.max(1.0, v.env.font_scale), bone.Style { padding_left: 20.0 + v.env.left, padding_right: 20.0 }) { mut v, i => v.lines("row", "Bone number $i of 1000", 1, bone.Style { font_size: 16.0, color: ink }) }
             }
         }
         if s.open == 3 {
@@ -186,8 +186,11 @@ fn home(s: State, mut v: bone.View<Msg>) {
         v.field("secret", s.secret, bone.Field { placeholder: "A secret", secure: true }, field) { move t => .Secret(move t) }
         v.text("typed", "name ${s.name}, secret ${s.secret.len()} long, ${s.picked}", line)
         head(mut v, "h2", "CONTROLS")
-        v.row("row", bone.Style { gap: 14.0, align: .Center }) { mut v =>
-            v.switch("switch", s.on, BLOOD) { to => .Flip(to) }
+        v.row("row", bone.Style { gap: 14.0, align: .Center, wrap: true }) { mut v =>
+            v.col("loud", bone.Style {}) { mut v =>
+                v.label("A switch")
+                v.switch("switch", s.on, BLOOD) { to => .Flip(to) }
+            }
             v.text("state", if s.on { "on" } else { "off" }, line)
             v.spinner("spinner", BLOOD)
             button(mut v, "press", "Pressed ${s.presses}", .Press)

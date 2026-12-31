@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: A question
+    url: https://github.com/tuancookiez-hub/bone-native/discussions/new?category=q-a
+    about: How something is done, or why it does not work as you thought.
   - name: A security hole
     url: https://github.com/tuancookiez-hub/bone-native/security/advisories/new
     about: Please tell it in private, not in an issue.

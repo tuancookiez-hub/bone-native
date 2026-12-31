@@ -111,7 +111,45 @@ def ota_words(info):
             f'pub const OTA_WHEN: str = "{when}"', f"pub const OTA_AUTO_ON: bool = {'true' if auto else 'false'}"]
 
 
-def own(kind, code):
+def crash_words(info):
+    """Where the reports of crashes go, see bone/crash_send.blood: only with BoneCrashURL, and never from a build of `bone dev`. BONE_CRASH_LOCAL=http://10.0.2.2:8378
+    (localhost for the simulator) builds an app that sends to this computer instead, for trying it. Only such a one does without https."""
+    url, ask = info.get("BoneCrashURL", ""), info.get("BoneCrashAsk", False)
+    if url and not (isinstance(url, str) and re.fullmatch(r"https://[\w.-]+(:\d+)?(/[\w./~%-]*)?", url)):
+        sys.exit("BoneCrashURL in Info.plist is the address of your receiver for reports of crashes. It begins with https://")
+    if ask not in (True, False) or ask and not url:
+        sys.exit("BoneCrashAsk in Info.plist is true or false, and belongs to BoneCrashURL.")
+    local = os.environ.get("BONE_CRASH_LOCAL", "") if url else ""
+    if local and not re.fullmatch(r"http://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(/[\w./~-]*)?", local):
+        sys.exit(f"BONE_CRASH_LOCAL is for this computer, such as http://10.0.2.2:8378, and not {local}")
+    return "" if os.environ.get("BONE_DEVELOPS") == "1" or info.get("BonePlayer") else local or url, ask
+
+
+def crash_blood(info):
+    url, ask = crash_words(info)
+    name = info.get("CFBundleIdentifier", "") if url else ""
+    if url and not re.fullmatch(r"[\w.-]+", name):
+        sys.exit("Reports of crashes need a CFBundleIdentifier in Info.plist.")
+    # In an app that sends none this is empty, so that not even a number is kept for it.
+    book = ("@derive(Copy)", "pub struct CrashBook { box: u64 = 0 }", "pub fn CrashBook.post(mut b: CrashBook) -> u64 {", "    if b.box == 0 { b.box = std.hot.box_new<CrashPost>(CrashPost {}) }", "    b.box", "}") if url else \
+        ("@derive(Copy)", "pub struct CrashBook {}", "pub fn CrashBook.post(mut b: CrashBook) -> u64 { 0 }")
+    return [f'pub const CRASH_URL: str = "{url}"', flag("CRASH_ASK", url and ask), f'pub const CRASH_APP: str = "{name}"', f'pub const CRASH_BONE: str = "{VERSION if url else ""}"',
+            "/// What waits to be sent, see crash_send.blood.", *book]
+
+
+def own_on(sends):
+    """What the front doors give to the app as its `on` when it sends reports of crashes: first the name of the message is noted, never what is in it."""
+    arms = []
+    if sends:
+        from live import types
+        msg = types(source).get("app.Msg")
+        arms = [f'        .{name}{dict([("()", "(" + ", ".join("_" for _ in inside) + ")"), ("{}", " { .. }")]).get(shape, "")} => "{name}"' for name, shape, inside in msg.variants] if msg else []
+    note = "    cmds.crash_note(match msg {\n" + "\n".join(arms) + "\n    })\n" if arms else ""
+    return ("\n/// See bone/crash_send.blood.\n"
+            f"fn own_on(mut s: app.State, move msg: app.Msg, mut cmds: bone.Cmds<app.Msg>) {{\n{note}    app.on(mut s, move msg, mut cmds)\n}}\n")
+
+
+def own(kind, code, sends):
     """What the app may have besides `draw` and `on`, for the front doors: `work` runs beside the main thread, `away` runs without a page. An app without them has
     empty ones."""
     return (f"/// What the app has besides `draw` and `on`. Written by tools/names.py.\nnamespace {kind}\n\n"
@@ -122,7 +160,7 @@ def own(kind, code):
             f"fn own_away(mut a: bone.Away) {{ {'app.away(mut a)' if has_own('away', code) else ''} }}\n\n"
             "/// The same for the code without a page: see bone/away.blood.\n"
             '@c_fn("bone_away_guarded")\n'
-            "pub fn away_guarded(box: u64) -> u64 {\n    if !bone.HAS_AWAY { return 0 }\n    bone.away_does(box) { mut a => own_away(mut a) }\n}\n")
+            "pub fn away_guarded(box: u64) -> u64 {\n    if !bone.HAS_AWAY { return 0 }\n    bone.away_does(box) { mut a => own_away(mut a) }\n}\n" + own_on(sends))
 
 
 def has_own(name, code):
@@ -131,7 +169,7 @@ def has_own(name, code):
 
 
 # What Bone Player cannot lend to an app: shops, push, signing in and add-ons belong to the app itself, and work without the app to its Info.plist.
-NOT_PLAYED = ("SHOP", "SIGN", "LATER", "REFRESH", "AUDIO", "ADDON", "OWN_JAVA", "DEVICE_TRACK", "CRASH")
+NOT_PLAYED = ("SHOP", "SIGN", "LATER", "REFRESH", "AUDIO", "ADDON", "OWN_JAVA", "DEVICE_TRACK", "CRASH", "CRASH_SEND")
 
 
 def field(names):
@@ -143,7 +181,7 @@ def by_hand(info, out):
     """BoneParts: parts that the app uses and that cannot be seen in its code, such as those of an add-on. A development build names them, see bone/left_out.blood."""
     more = info.get("BoneParts", [])
     # What needs a permission or a function of the app has a key or a sign of its own.
-    own = ("LATER", "MIC", "AUDIO", "WORK", "AWAY", "ONLINE", "OTA", "PLAY", "OWN_JAVA", "INSIDE", "NO_BACKUP", "RECORD", "REFRESH", "SHARED")
+    own = ("LATER", "MIC", "AUDIO", "WORK", "AWAY", "ONLINE", "OTA", "PLAY", "OWN_JAVA", "INSIDE", "NO_BACKUP", "RECORD", "REFRESH", "SHARED", "CRASH_SEND")
     known = [name for line in out for name in re.findall(r"^pub const HAS_(\w+):", line) if name not in own]
     if not isinstance(more, list) or set(more) - set(known):
         sys.exit(f"BoneParts in Info.plist is a list with some of: {', '.join(sorted(known))}.")
@@ -238,6 +276,8 @@ def parts():
             if file.name == "package.blood":
                 # The framework itself is none of them, also when this is a copy of it and the app names the one it was copied from.
                 folders += [f for name, p in re.findall(r'(?:name: "(\w+)", source: )?\.Path \{ path: "([^"]+)"', text) if name != "bone" and (f := (file.parent / p).resolve()) != root / "bone" and f.is_dir() and f not in folders]
+    # Reports of crashes that go to an address: that part keeps them, and asks the internet.
+    sends = bool(crash_words(info)[0])
     out = ["/// Which of the larger parts this app uses. Written by tools/names.py.", "namespace bone", ""]
     for part, wants in keys.items():
         offers = (root / f"bone/{part}.blood").read_text("utf-8")
@@ -246,7 +286,7 @@ def parts():
         if part == "pick":
             # A day of the calendar is only a value, which `View.day_text` takes too.
             others = [name for name in others if name not in ("Day", "read_day")]
-        used = any(info.get(k) for k in wants) or re.search(r"\.(?:" + "|".join(calls) + r")\b", code) or re.search(r"\bbone\.(?:" + "|".join(others) + r")\b", code)
+        used = part == "crash" and sends or any(info.get(k) for k in wants) or re.search(r"\.(?:" + "|".join(calls) + r")\b", code) or re.search(r"\bbone\.(?:" + "|".join(others) + r")\b", code)
         out.append(flag(f"HAS_{part.upper()}", used))
     # Work without the app is a question of Info.plist, because Android gets a service for it. It serves transfers.
     out.append(flag("HAS_LATER", info.get('BoneBackground') and 'pub const HAS_NETSEND: bool = true' in out))
@@ -268,7 +308,7 @@ def parts():
     out.append(flag("HAS_WORK", has_own('work', code)))
     out.append(flag("HAS_AWAY", has_own('away', code)))
     for door in ("entry", "droid"):
-        write(f"{door}/own.blood", own(door, code))
+        write(f"{door}/own.blood", own(door, code, sends))
     # Whether there is internet needs a framework of the iPhone and a permission of Android.
     if re.search(r"\.on_net\(|\.net_look\(", code) and not info.get("BoneOnline"):
         sys.exit("v.on_net needs <key>BoneOnline</key><true/> in Info.plist.")
@@ -285,7 +325,8 @@ def parts():
     words = book(source, folders)
     write("bone/wordbook.blood", words.blood())
     for name, sign in SIGNS:
-        out.append(flag(f"HAS_{name}", re.search(sign, code) or signs and name == "NET"))
+        out.append(flag(f"HAS_{name}", re.search(sign, code) or (signs or sends) and name == "NET"))
+    out.append(flag("HAS_CRASH_SEND", sends))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
     sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?\s*:(?!\s*"asset:)|\.picture(?:_on)?\s*=(?!=)(?!\s*"asset:)|\.picture(?:_icon)?\((?!\s*"[^"]*"\s*,\s*"asset:)|\.pictures?_ahead\('
     out.append(flag("HAS_PIC", re.search(sign, code)))
@@ -307,6 +348,7 @@ def parts():
         out = [line if any(f"HAS_{name}:" in line for name in NOT_PLAYED) else re.sub(r"^(pub const HAS_\w+: bool = )false$", r"\1true", line) for line in out]
     out += ota_words(info if ota else None)
     out += Start(source, info).blood()
+    out += crash_blood(info)
     # What an update must have been made for. tools/ota_module.py makes the inside of an update, of a copy.
     has = [line for line in out if line.startswith("pub const HAS_")] + (["words"] if words.tags else [])
     out.append(f'pub const OTA_MARK: str = "{mark(root, source, has, info) if ota or play else ""}"')

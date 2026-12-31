@@ -1,0 +1,48 @@
+# What somebody new does, on a computer that has nothing yet: the one command, a new app from each starter, its check and its tests. Then the steps of the
+# workflow that a new app gets. By hand: gh workflow run newcomer.yml
+name: Newcomer
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  begin:
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: The package, as a release has it
+        shell: bash
+        run: bash tools/pack.sh "$(python3 tools/bone.py version | sed 's/.* //')"; mv build/release/*.zip "$RUNNER_TEMP/bone.zip"
+      - name: The one command, Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          & ([scriptblock]::Create((Get-Content -Raw tools/setup.ps1))) -Yes -From "$env:RUNNER_TEMP\bone.zip" -To "$env:RUNNER_TEMP\bn"
+          if (-not (Test-Path "$env:RUNNER_TEMP\bn\bone-native\bin\bone.cmd")) { throw "bone is not there" }
+      - name: The one command, Mac and Linux
+        if: runner.os != 'Windows'
+        run: cat tools/setup.sh | BONE_FROM="$RUNNER_TEMP/bone.zip" sh -s -- --yes --to "$RUNNER_TEMP/bn"
+      - name: An app from each starter, its check and its tests
+        shell: bash
+        run: |
+          bone="$RUNNER_TEMP/bn/bone-native/bin/bone"; [ "$RUNNER_OS" = Windows ] && bone="$bone.cmd"
+          cd "$RUNNER_TEMP"; "$bone" doctor || true
+          bad=
+          for s in "" list signin tabs shop; do
+            echo "::group::${s:-the small one}"
+            { "$bone" new "app-$s" --no-run ${s:+--starter $s} && "$bone" check "app-$s" --phone iphone-17 --phone pixel-10 && "$bone" test "app-$s"; } || bad="$bad ${s:-small}"
+            ls -a "app-$s" "app-$s/.github" || true
+            echo "::endgroup::"
+          done
+          [ -z "$bad" ] || { echo "Failed:$bad"; exit 1; }
+      - name: Built for the phones, as its own workflow does
+        if: runner.os != 'Windows'
+        run: |
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          cd "$RUNNER_TEMP"
+          for s in list signin tabs shop; do bn/bone-native/bin/bone build ${{ runner.os == 'macOS' && 'ios' || 'android' }} "app-$s"; done

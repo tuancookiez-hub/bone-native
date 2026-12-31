@@ -1,0 +1,277 @@
+/// Only for `bone slow`, see tools/slow.py: goes through an app on this computer and counts. It goes into a copy of the framework and never into an app.
+///
+/// In here run the same `Runtime` and the app's own `draw` and `on` as on the phones, and `Mirror` of testing.blood takes the place of the phone. Every question to the
+/// phone is answered with no, so nothing is sent, saved or loaded. Each line that is written is one fact, and tools/slow.py makes sentences of them.
+namespace bone
+
+/// So many presses at the most, and so many drawings to find out how long one takes.
+priv const SLOW_STEPS: u32 = 400
+priv const SLOW_TIMES: u32 = 15
+/// From so many like views on they are told.
+priv const SLOW_ROWS: u64 = 12
+
+/// A page that was found. `ways` are the presses that led from it to another one.
+priv struct SlowPage { key: str, left: bool = true, ways: Vec<(str, str)> = [], backs: u32 = 0 }
+
+priv struct Slow { pages: Vec<SlowPage> = [], pressed: Set<str>, typed: u32 = 0 }
+
+priv fn slow_say(words: Vec<str>) needs { std.sys.Stdio } {
+    let line = std.text.join(words, "\t").replace("\n", " ")
+    // Whatever stops the app afterwards, this was written.
+    std.sys.Stdio.write_out("$line\n") catch { _ => () }
+}
+
+/// The path of a view with # for each number, so that all rows of a list are one.
+priv fn slow_plain(path: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let digit = false
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        let is = c >= '0' && c <= '9'
+        if is && !digit { out.push_byte('#') } else if !is { out.push_byte(c) }
+        digit = is
+    }
+    out.into_str_lossy()
+}
+
+priv fn slow_path(t: Tree, i: u64) -> str {
+    let path = look_path(t, i.to_u32())
+    if !path.starts_with("id:") { return path }
+    // Not every view is found by its names alone. Then its own name with that of the one around it.
+    let up = t.nodes[i].parent
+    let own = if i < t.look.names.len() { t.look.names[i].clone() } else { "" }
+    if up == NONE || up == 0 || up.to_u64() >= t.look.names.len() { own } else { "${t.look.names[up.to_u64()]}/$own" }
+}
+
+/// Which views a person sees now: not those on a tab that sleeps, and not those of a page below another.
+priv fn slow_seen(t: Tree) -> Vec<bool> {
+    let seen = Vec.filled<bool>(t.nodes.len(), true)
+    for i in 0..t.nodes.len() {
+        let hides = t.nodes[i].flags & F_ASLEEP != 0 || t.nodes[i].style.opacity == 0.0
+        if !hides && t.nodes[i].flags & F_SCREEN != 0 {
+            let at = t.nodes[i].end.to_u64()
+            while at < t.nodes.len() && t.nodes[at].parent == t.nodes[i].parent {
+                if t.nodes[at].flags & F_SCREEN != 0 && !t.is_layer(at) { hides = true }
+                at = std.num.max(t.nodes[at].end.to_u64(), at + 1)
+            }
+        }
+        if hides { for k in i..t.nodes[i].end.to_u64() { seen[k] = false } }
+    }
+    seen
+}
+
+/// By what a page is known again: the pages and tabs that are open, or the views right below the root.
+priv fn slow_key(t: Tree) -> str {
+    let seen = slow_seen(t)
+    let parts: Vec<str> = []
+    for i in 0..t.nodes.len() { if seen[i] && t.nodes[i].flags & (F_SCREEN | F_TAB_ON) != 0 { parts.push(slow_plain(slow_path(t, i))) } }
+    if parts.is_empty() {
+        for i in 1..t.nodes.len() { if seen[i] && t.nodes[i].parent == 0 { parts.push(slow_plain(slow_path(t, i))) } }
+    }
+    std.text.join(parts, " + ")
+}
+
+/// The first words on it.
+priv fn slow_title(t: Tree) -> str {
+    let seen = slow_seen(t)
+    let from: u64 = 0
+    for i in 0..t.nodes.len() { if seen[i] && t.nodes[i].flags & F_SCREEN != 0 { from = i } }
+    for i in from..t.nodes.len() {
+        let words = if seen[i] && t.nodes[i].view == V_RAW_TEXT { t.attr_str(i.to_u32(), K_TEXT) } else { "" }
+        if words.trim().len() > 1 && words.len() <= 60 { return words }
+    }
+    ""
+}
+
+/// News for the app, and a no to all that it asks for.
+priv fn Test.slow_step<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, w: Wire) -> u64 {
+    t.step(w)
+    let sent = t.slow_sent()
+    for _ in 0..8 {
+        let news = Wire {}
+        for c in std.mem.take(mut t.screen.calls) {
+            if c.token == 0 { continue }
+            let words = if c.module == "alert" { list_words(c.args).len() } else { 0 }
+            // Of a question the last answer, which mostly changes least.
+            if words > 3 { say_reply(mut news, c.token, true, ((words - 2) / 2 - 1).to_u32(), "") } else { say_reply(mut news, c.token, false, 0, if c.module == "http" { "offline" } else { "" }) }
+        }
+        if news.words.is_empty() { break }
+        t.step(news)
+    }
+    sent
+}
+
+/// How many views the phone had to make or change for the last step.
+priv fn Test.slow_sent<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>) -> u64 {
+    let c = Cut {}
+    let n: u64 = 0
+    while c.change(t.app.out.words) is .Some(change) { if change is .Make { .. } || change is .Dress { .. } { n += 1 } }
+    n
+}
+
+/// Lets time pass, as a phone does with 60 pictures in a second. Gives how often the app drew for a frame and for a timer.
+priv fn Test.slow_wait<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, ms: f32) -> (u64, u64) {
+    let (frames, timers): (u64, u64) = (0, 0)
+    let left = ms
+    let turns: u32 = 0
+    while left > 0.0 && turns < 4000 {
+        turns += 1
+        let token: u32 = 0
+        let next = if t.screen.frames > 0 { std.num.min(16.67f32, left) } else { left }
+        for a in t.screen.alarms { if a.ms <= next && (token == 0 || a.ms < next) { next = std.num.max(a.ms, 0.0); token = a.token } }
+        for i in 0..t.screen.alarms.len() { t.screen.alarms[i].ms -= next }
+        t.now += next.to_i64()
+        left -= next
+        let w = Wire {}
+        if token != 0 {
+            t.screen.alarms.retain { a => a.token != token }
+            w.word(EV_TIMER)
+            w.word(token)
+            timers += 1
+        } else if t.screen.frames > 0 {
+            t.screen.frames = 0
+            w.word(EV_FRAME)
+            w.num(16.67)
+            frames += 1
+        } else { break }
+        let _ = t.slow_step(w)
+    }
+    (frames, timers)
+}
+
+priv fn slow_touch(name: u32, slot: u32) -> Wire {
+    let w = Wire {}
+    view_moved(mut w, name, slot, [if name == E_TOUCH_START { 1.0 } else { 0.0 }, 0.0, 1.0, 1.0])
+    w
+}
+
+/// All about a page that nobody has seen yet.
+priv fn Test.slow_page<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, key: str) needs { std.sys.Stdio, std.sys.Clock } {
+    // Nobody touches it.
+    let (frames, timers) = t.slow_wait(2000.0)
+    let seen = slow_seen(t.app.view.tree)
+    let hidden: u64 = 0
+    for s in seen { if !s { hidden += 1 } }
+    let kept: u64 = 0
+    for n in t.app.view.tree.nodes { if n.flags & F_KEPT != 0 { kept += 1 } }
+    // The same page again and again. The shortest time is the one in which nothing else came between.
+    let again = Wire {}
+    again.word(EV_REDRAW)
+    let best: u64 = 0xFFFF_FFFF_FFFF
+    for _ in 0u32..SLOW_TIMES {
+        let from = std.sys.Clock.now()
+        t.step(again)
+        best = std.num.min(best, std.sys.Clock.now() - from)
+    }
+    slow_say(["page", key.clone(), slow_title(t.app.view.tree), "${seen.len()}", "$hidden", "$kept", "$best", "$frames", "$timers"])
+    for task in t.app.view.tasks { if task.kind == TASK_EVERY && task.ms < 1000.0 { slow_say(["every", key.clone(), "${task.ms}"]) } }
+    slow_rows(t.app.view.tree, key)
+    for i in 0..t.app.view.tree.nodes.len() {
+        if t.app.view.tree.nodes[i].view != V_IMAGE { continue }
+        let at = t.app.view.tree.attr(i.to_u32(), K_SOURCE)
+        if at == NONE || t.app.view.tree.attrs[at.to_u64()].kind != T_ASSET { continue }
+        let s = t.app.view.tree.nodes[i].style
+        slow_say(["picture", key.clone(), slow_path(t.app.view.tree, i), t.app.view.tree.attr_str(i.to_u32(), K_SOURCE), if s.width == UNSET { "0" } else { "${s.width}" }, if s.height == UNSET { "0" } else { "${s.height}" }])
+    }
+}
+
+/// Many views of one kind beside each other that are in no list, so that all of them are made each time.
+priv fn slow_rows(t: Tree, key: str) needs { std.sys.Stdio } {
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].flags & F_LIST != 0 || t.nodes[i].end.to_u64() < i + SLOW_ROWS { continue }
+        let kinds: Vec<(str, u64)> = []
+        let at = i + 1
+        while at < t.nodes[i].end.to_u64() {
+            let name = if at < t.look.names.len() { slow_plain(t.look.names[at]) } else { "" }
+            if name.contains("#") {
+                let known = false
+                for k in 0..kinds.len() { if kinds[k].0 == name { kinds[k].1 += 1; known = true } }
+                if !known { kinds.push((name, 1)) }
+            }
+            at = std.num.max(t.nodes[at].end.to_u64(), at + 1)
+        }
+        let scrolls = false
+        let up = i.to_u32()
+        while up != NONE {
+            if t.nodes[up.to_u64()].flags & F_LIST != 0 { scrolls = false; break }
+            if t.nodes[up.to_u64()].flags & F_SCROLL != 0 { scrolls = true }
+            up = t.nodes[up.to_u64()].parent
+        }
+        for one in kinds { if one.1 >= SLOW_ROWS { slow_say(["rows", key.clone(), slow_path(t, i), one.0.clone(), "${one.1}", if scrolls { "1" } else { "0" }, "${t.nodes[i].end.to_u64() - i}"]) } }
+    }
+}
+
+/// Something on this page that nobody has pressed: its place, or that of a way to a page where there is more.
+priv fn Slow.next(s: Slow, t: Tree, key: str) -> Option<(u64, str)> {
+    let seen = slow_seen(t)
+    let way: Option<(u64, str)> = .None
+    for i in 0..t.nodes.len() {
+        if !seen[i] || t.nodes[i].slot == NONE || t.nodes[i].flags & F_OFF != 0 || t.nodes[i].flags & (F_PRESS | F_FIELD | F_SWITCH) == 0 { continue }
+        let name = slow_plain(slow_path(t, i))
+        if !s.pressed.contains("$key|$name") { return .Some((i, name)) }
+        if way is .Some(_) { continue }
+        for p in s.pages { if p.key == key { for w in p.ways { if w.0 == name && (s.pages.any { q => q.key == w.1 && q.left }) { way = .Some((i, name.clone())) } } } }
+    }
+    way
+}
+
+pub fn Test.slow_walk<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) needs { std.sys.Stdio, std.sys.Clock } {
+    let s = Slow { pressed: Set.new<str>() }
+    let steps: u32 = 0
+    let _ = t.slow_wait(1500.0)
+    while steps < SLOW_STEPS {
+        steps += 1
+        let key = slow_key(t.app.view.tree)
+        if !(s.pages.any { p => p.key == key }) {
+            s.pages.push(SlowPage { key: key.clone() })
+            t.slow_page(key)
+            // It may have gone on by itself meanwhile.
+            if slow_key(t.app.view.tree) != key { continue }
+        }
+        let here: u64 = 0
+        for i in 0..s.pages.len() { if s.pages[i].key == key { here = i } }
+        let .Some(it) = s.next(t.app.view.tree, key) else {
+            s.pages[here].left = false
+            s.pages[here].backs += 1
+            if !t.screen.back || s.pages[here].backs > 5 { break }
+            let w = Wire {}
+            w.word(EV_BACK)
+            let _ = t.slow_step(w)
+            let _ = t.slow_wait(1000.0)
+            continue
+        }
+        let _ = s.pressed.insert("$key|${it.1}")
+        let slot = t.app.view.tree.nodes[it.0].slot
+        let flags = t.app.view.tree.nodes[it.0].flags
+        let before = t.app.view.tree.nodes.len()
+        slow_say(["press", key.clone(), it.1.clone()])
+        let sent: u64 = 0
+        if flags & F_FIELD != 0 {
+            s.typed += 1
+            let w = Wire {}
+            w.word(EV_NATIVE)
+            w.word(E_CHANGE)
+            w.word(slot)
+            w.word(3)
+            w.word(1)
+            w.num(s.typed.to_f32())
+            w.word(0)
+            w.word(2)
+            w.str("Example ${s.typed}")
+            sent = t.slow_step(w)
+        } else if flags & F_SWITCH != 0 {
+            let on = t.app.view.tree.attr_true(it.0.to_u32(), K_VALUE) || t.app.view.tree.attr_true(it.0.to_u32(), K_ON)
+            let w = Wire {}
+            view_counts(mut w, slot, if on { 0.0 } else { 1.0 })
+            sent = t.slow_step(w)
+        } else {
+            let _ = t.slow_step(slow_touch(E_TOUCH_START, slot))
+            if t.app.view.tree.find_slot(slot) != NONE { sent = t.slow_step(slow_touch(E_TOUCH_END, slot)) }
+        }
+        let _ = t.slow_wait(1000.0)
+        let now = slow_key(t.app.view.tree)
+        slow_say(["did", key.clone(), it.1.clone(), "$sent", "$before", if now == key { "1" } else { "0" }])
+        if now != key { s.pages[here].ways.push((it.1.clone(), now)) }
+    }
+    slow_say(["end", "$steps", if steps >= SLOW_STEPS { "1" } else { "0" }])
+}

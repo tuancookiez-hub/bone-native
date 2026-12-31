@@ -1,0 +1,105 @@
+{
+ "python": {"folder": "python-3.14.11",
+  "windows-x86_64": [
+   {"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz", "size": 23771439, "sha256": "2f672c11688b2da2978d8cdad544ae6b8260e015a913f0890b57855da0d7a69d"}],
+  "macos-arm64": [
+   {"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz", "size": 24151264, "sha256": "31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c"}],
+  "linux-x86_64": [
+   {"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz", "size": 32766168, "sha256": "af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19"}],
+  "linux-arm64": [
+   {"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz", "size": 28284866, "sha256": "0d5e1d3b73331d78d11d2d8653f20fb6efb1ac2fac62845cd7fdd87dc2da2758"}]},
+ "blood": {"folder": "blood-0.0.28",
+  "windows-x86_64": [
+   {"url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-windows-x86_64.zip", "size": 129425723, "sha256": "096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b"}],
+  "macos-arm64": [
+   {"url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-macos-arm64.tar.gz", "size": 144471951, "sha256": "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1"}],
+  "linux-x86_64": [
+   {"url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz", "size": 149681457, "sha256": "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b"}],
+  "linux-arm64": [
+   {"url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-arm64.tar.gz", "size": 147749385, "sha256": "657610f36a2c0b04148a651f2f1308f58ef304e11f2991a4b7e0ad2207db1bce"}]},
+ "clang": {"folder": "clang-21.1.8",
+  "windows-x86_64": [
+   {"url": "https://conda.anaconda.org/conda-forge/win-64/zstd-1.6.0-h49982e4_0.conda", "size": 368181, "sha256": "695ba7625e42c1daf7d8bc1182ffa323c3792c56bda054bf29a2a4536b40b039"},
+   {"url": "https://conda.anaconda.org/conda-forge/win-64/libzlib-1.3.2-h6590445_4.conda", "size": 58893, "sha256": "49fabae8c6e54e79121eebd0e627f564c6680ae7b7c8bf8c49a604f3002a8a42"},
+   {"url": "https://conda.anaconda.org/conda-forge/win-64/libiconv-1.18-hc1393d2_3.conda", "size": 694899, "sha256": "35e04e3ddac7720fc7c550a1c9f998604299d6a7bd1f3ec9b2825d825061daa2"},
+   {"url": "https://conda.anaconda.org/conda-forge/win-64/liblzma-5.8.5-h6590445_0.conda", "size": 105727, "sha256": "c8704a72b5f515d1d952fcc0b9ded8c1b525b67443dd3968c7b382aecede0345"},
+   {"url": "https://conda.anaconda.org/conda-forge/win-64/vc14_runtime-14.44.35211-hb23f87c_46.conda", "size": 751897, "sha256": "b30991eb5d5142bb97f062f9d56b737f4b0d024b0623c5ae117ca985943ba0ef"},
+   {"url": "https://conda.anaconda.org/conda-forge/win-64/libxml2-16-2.15.4-h8bf55de_2.conda", "size": 514950, "sha256": "1af34cd664a9c51875f6abc39b8cf51131f90572f704260a0c50e9e49c3e256d"},
+   {"url": "https://conda.anaconda.org/conda-forge/win-64/clang-21-21.1.8-default_hc42216f_8.conda", "size": 73396528, "sha256": "c2491a4451713b3b4ba36cc5275be9b7fe9a0c0e6152e03728a00b71e93c3915"},
+   {"url": "https://conda.anaconda.org/conda-forge/win-64/lld-21.1.8-hc4fc2e6_3.conda", "size": 135538415, "sha256": "26a6748318498403377164b58ad1051cd04b88ad1f03b65c0dec65c5ec93274c"}],
+  "macos-arm64": [
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/clang-21-21.1.8-default_h42682e2_8.conda", "size": 825720, "sha256": "5af1df3b22baa835499be1cdf5923d180d0dcd771bdebfa16a065e74b75abbd4"},
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/libclang-cpp21.1-21.1.8-default_h42682e2_8.conda", "size": 13689162, "sha256": "3d0243525abcda9dc040239aec9c9a2f8ea4acf998e0e800a3cb1775aa6843d9"},
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/libllvm21-21.1.8-hddbdb6d_2.conda", "size": 29631055, "sha256": "1a309028fcc0ddb08f6b356ed84a4c77a042a7eda935a83331384bbf1ae93957"},
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/lld-21.1.8-hbf1f625_3.conda", "size": 2889385, "sha256": "a2f9a40acfca2e62a7914bf60b77be8e2cb39a9b60886a1215192bd2999968af"},
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/libcxx-22.1.8-h55c6f16_1.conda", "size": 573006, "sha256": "03966d2a3b8e314421fc775af491b8c844ae0288532191cd89d0603f7a22381b"},
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/libzlib-1.3.2-hd9a3630_4.conda", "size": 48796, "sha256": "0e4f1c06ab6a229b88e87ae0bb0359303cd6ee0d61e26bdeb93fd63e4c321d6e"},
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda", "size": 388749, "sha256": "b16003e36dbfc224fc06e0e789e70a8d17e97872d5b0f2dae9092d3a5394a875"},
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/libxml2-16-2.15.4-h01de95e_2.conda", "size": 469744, "sha256": "e218a354fe2f9887d595aa76b0c8a2ce9659a249fbc0d176f7291731526b8e18"},
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/liblzma-5.8.5-hd9a3630_0.conda", "size": 93368, "sha256": "f56c8d1f6e7ec1bc37642a5c9d00f161320130f0f496d9a552d8b4d3a548d601"},
+   {"url": "https://conda.anaconda.org/conda-forge/osx-arm64/libiconv-1.18-he4c29f2_3.conda", "size": 750816, "sha256": "689a14968267f2f97c07112fca5636e7d756036b9aee969911267c20bd3eea1f"}],
+  "linux-x86_64": [
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/clang-21-21.1.8-default_h6209e06_8.conda", "size": 844592, "sha256": "29c8c940e7e6f784e61882690418f56e3040c02ddbee06db9785d2ab467bc35e"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/libclang-cpp21.1-21.1.8-default_h6209e06_8.conda", "size": 21482142, "sha256": "1208a1f806144b30b1334e16a37413bdb257fef33143bb913ff3301d75d80df7"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/libllvm21-21.1.8-h1f54d52_2.conda", "size": 44796873, "sha256": "3d3ba8a0f12526f9f1a4ecc527a843f34f0df6ec1845f79bb92fb76efb30fb21"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/lld-21.1.8-h196c081_3.conda", "size": 12079828, "sha256": "50128392f85bcfa40a3acfdf804620e2eaab778cbfc8265b5dc34daf185f61cf"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/libgcc-15.3.0-h3363355_10.conda", "size": 1046369, "sha256": "6014bfcf44c48c11cc7fd03252a31270e6566e0b2453fad719df42fdff20d41f"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-15.3.0-h934c35e_10.conda", "size": 5840477, "sha256": "448a93957c2ed3c801ce64de3e865c03d4b2630f36fa7bf4db2b774c250968b0"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda", "size": 64244, "sha256": "0b0ff174da9faea7d76cbb844cc6bc566a1bb2ab7a03d1d4d2959ea984d247c3"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/zstd-1.6.0-h5c3369b_0.conda", "size": 507257, "sha256": "9be09472e95d66a2785b4cea74e7705b3da1e31202d5fcf6127aaa4d8557eb61"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/libxml2-16-2.15.4-h8e18bcb_2.conda", "size": 569555, "sha256": "3b856d9f0aebb61e94c5ad92796f176438f62e14054f2ce98674fabbab37adb3"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/liblzma-5.8.5-h7cc23a3_0.conda", "size": 115804, "sha256": "1c8eed71afb44eb91bb021853327bf9ae32d42087cb099a2af129000b1cebabb"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-64/libiconv-1.18-h0cb94f2_3.conda", "size": 789471, "sha256": "f943117edb9cd4d9c61cc972eee5a34291dc55ea7a6e9e38da104995841cbcb6"}],
+  "linux-arm64": [
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/clang-21-21.1.8-default_hd92c461_8.conda", "size": 842134, "sha256": "b8f5965fa4b09b2b36f36de6b0749abfb5451c1de44998338c9942d571194bba"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/libclang-cpp21.1-21.1.8-default_hd92c461_8.conda", "size": 21343473, "sha256": "a803f8bb1a4f21d851a171aba43fa096fdff479e6f74071857741c9f42584af5"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/libllvm21-21.1.8-haeebe5a_2.conda", "size": 45289776, "sha256": "dcc627df5282954a8471031815c9ce242ff335593138650716934ab34ff8f4ec"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/lld-21.1.8-hd2f86d1_3.conda", "size": 11840596, "sha256": "7fa53f0423028801b8462d381fe579ad65ad267b7652dd91eb84198216a08d04"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_10.conda", "size": 632304, "sha256": "38a4745c743e4bb6b3bf2aaa8f9945674326389199f51c15d1ee870ea9efc1a3"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/libstdcxx-16.2.0-hef695bb_10.conda", "size": 6247320, "sha256": "de463baacd0049a0f18818cddd40d3cedf5c2f979289284c5d67a87e7b3abbde"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/libzlib-1.3.2-hef77f89_4.conda", "size": 71996, "sha256": "faeb5886b73b781af423464b431bdcf30aa2c59cda04f9861a7c404b5d1769bf"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/zstd-1.6.0-hb4c5c4e_0.conda", "size": 570314, "sha256": "83e2fd368c85e72a3adf112eb048c1fca00c50596149e2b614ab8fa12a043f4c"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/libxml2-16-2.15.4-h1184b48_2.conda", "size": 631817, "sha256": "c6bb31369b235a3a5916cffb29ef2e1ced72be5429d4aa88a6bf51c9c4254459"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/liblzma-5.8.5-h5bc82ec_0.conda", "size": 131829, "sha256": "f7514ec0062c4515e503084d4bfdc9ce0e4d53ba12b2e4321ee7e700f70d4dcb"},
+   {"url": "https://conda.anaconda.org/conda-forge/linux-aarch64/libiconv-1.18-h1ea5142_3.conda", "size": 785924, "sha256": "d22c666eb887afd2119aac2110e23a0e817e9391bda99293421f7c46dab1564c"}]},
+ "windows": {"folder": "windows-10.0.26100",
+  "windows-x86_64": [
+   {"url": "https://download.visualstudio.microsoft.com/download/pr/67cf767c-5e71-47c2-a54a-cd5631e28942/9135b03c0df53c7a0aa9bef7230a1c2ff4263a0ee7baa7e419d034f484f6bb56/Microsoft.VC.14.44.17.14.CRT.x64.Store.base.vsix", "size": 28032384, "sha256": "9135b03c0df53c7a0aa9bef7230a1c2ff4263a0ee7baa7e419d034f484f6bb56"},
+   {"url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp.x64/10.0.26100.9457/microsoft.windows.sdk.cpp.x64.10.0.26100.9457.nupkg", "size": 52996057, "sha256": "52bd17c63d3b6d268f385c358f34d0eb595b9c1deb3273855abd2ec5c095d132"}]},
+ "c": {"folder": "windows-c-10.0.26100",
+  "windows-x86_64": [
+   {"url": "https://download.visualstudio.microsoft.com/download/pr/c610cd8c-801b-44b8-a80a-82cc382aeb43/852382a9aa73502b7849c1bcadfb603ba7175c4e8b60e6aba03c7de711d4ece5/Microsoft.VC.14.44.17.14.CRT.Headers.base.vsix", "size": 2128977, "sha256": "852382a9aa73502b7849c1bcadfb603ba7175c4e8b60e6aba03c7de711d4ece5"},
+   {"url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp/10.0.26100.9457/microsoft.windows.sdk.cpp.10.0.26100.9457.nupkg", "size": 160635998, "sha256": "1c8b332abba402808880ddba4d70e663f834ded44cf4771a2c191e9485e7cdcd"}]},
+ "java": {"folder": "java-21.0.13",
+  "windows-x86_64": [
+   {"url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip", "size": 205447663, "sha256": "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2"}],
+  "macos-arm64": [
+   {"url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz", "size": 199772678, "sha256": "48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e16ad0b14"}],
+  "linux-x86_64": [
+   {"url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz", "size": 207869899, "sha256": "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"}],
+  "linux-arm64": [
+   {"url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13.1_2.tar.gz", "size": 206031041, "sha256": "8c72816a6b308842d5ed1f13e5826b69c567da4784f7238d7e800efa71fe54b1"}]},
+ "sdk": {"folder": "android-sdk",
+  "windows-x86_64": [
+   {"url": "https://dl.google.com/android/repository/build-tools_r36_windows.zip", "size": 58699878, "sha1": "f16ccffd34de8790dede813a6c7d8e2c11a27b50"},
+   {"url": "https://dl.google.com/android/repository/platform-36_r02.zip", "size": 65878410, "sha1": "2c1a80dd4d9f7d0e6dd336ec603d9b5c55a6f576"},
+   {"url": "https://dl.google.com/android/repository/platform-tools_r37.0.4-win.zip", "size": 8186951, "sha1": "1f41bf0a29e264e62226a9800c7e5b7c0f2b39e8"}],
+  "macos-arm64": [
+   {"url": "https://dl.google.com/android/repository/build-tools_r36_macosx.zip", "size": 79121749, "sha1": "199ae0047ee61e842f8ee0c6d3918e44fb9a1f83"},
+   {"url": "https://dl.google.com/android/repository/platform-36_r02.zip", "size": 65878410, "sha1": "2c1a80dd4d9f7d0e6dd336ec603d9b5c55a6f576"},
+   {"url": "https://dl.google.com/android/repository/platform-tools_r37.0.4-darwin.zip", "size": 16602139, "sha1": "d3a7b6bec229a1f6d4a820ca5b22eefbafdeb08f"}],
+  "linux-x86_64": [
+   {"url": "https://dl.google.com/android/repository/build-tools_r36_linux.zip", "size": 63737259, "sha1": "b0b6376977657e8ad9b969bacf4093601da2c6fb"},
+   {"url": "https://dl.google.com/android/repository/platform-36_r02.zip", "size": 65878410, "sha1": "2c1a80dd4d9f7d0e6dd336ec603d9b5c55a6f576"},
+   {"url": "https://dl.google.com/android/repository/platform-tools_r37.0.4-linux.zip", "size": 9562182, "sha1": "ea47cb02c83c6194957d618fe62c3d68bccd7f38"}]},
+ "ndk": {"folder": "android-sdk",
+  "windows-x86_64": [
+   {"url": "https://dl.google.com/android/repository/android-ndk-r28c-windows.zip", "size": 748118221, "sha1": "086bba43ff2f5eb0e387b15c8278bb4e0d89ba1d"}],
+  "macos-arm64": [
+   {"url": "https://dl.google.com/android/repository/android-ndk-r28c-darwin.zip", "size": 952495160, "sha1": "fc20a6bf15a30fb3428c9b60a7308793a362dc6d"}],
+  "linux-x86_64": [
+   {"url": "https://dl.google.com/android/repository/android-ndk-r28c-linux.zip", "size": 722261334, "sha1": "a7b54a5de87fecd125a17d54f73c446199e72a64"}]},
+ "git": {"folder": "git-2.56.1",
+  "windows-x86_64": [
+   {"url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe", "size": 69576064, "sha256": "61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391"}]}
+}

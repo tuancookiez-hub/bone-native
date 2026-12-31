@@ -1,0 +1,278 @@
+/// The pages that tools/match.py photographs on a phone and in the browser preview, to say how alike they are. Nothing here moves by itself, asks the internet or
+/// looks at the clock, so a page is the same each time. See README.md.
+///
+/// A page is chosen from outside: by the link bonematch://page/cards, or by its name in the app's file page.txt.
+namespace app
+
+/// In this order. tools/match.py reads this line. `dark` and `large` want the phone's own setting for that, which the tool switches on.
+pub const PAGES: str = "text paragraphs buttons fields controls days calendar list cards tabs sheet dark large"
+
+pub struct State {
+    page: str = "text"
+    /// The places of all texts, as a build for measuring tells them, and how often they were others.
+    said: str = ""
+    turn: u32 = 0
+}
+
+pub enum Msg { Begin, Look, News(str), Nothing }
+
+const BLUE: bone.Color = bone.rgb(0x2F6FED)
+const RED: bone.Color = bone.rgb(0xDC283C)
+const GREEN: bone.Color = bone.rgb(0x28A050)
+
+const SEA: str = "The harbour wakes before the town does. Small boats come back with the first light, and the people on the quay sort the catch into blue boxes while the gulls wait on the roofs."
+const TEA: str = "Pour the water when it has just stopped boiling. Leave the leaves alone for three minutes, no longer, or the cup turns bitter."
+
+pub fn on(mut s: State, move msg: Msg, mut c: bone.Cmds<Msg>) {
+    match move msg {
+        .Begin => c.file_read("page.txt")
+        .News(text) => heard(mut s, text, mut c)
+        .Look => {}
+        .Nothing => {}
+    }
+}
+
+fn State.open(mut s: State, name: str) { if PAGES.split(" ").contains(name.trim()) { s.page = name.trim().clone() } }
+
+fn heard(mut s: State, text: str, mut c: bone.Cmds<Msg>) {
+    if bone.read_link(text) is .Some(link) {
+        if link.steps.len() == 2 && link.steps[0] == "page" { s.open(link.steps[1]) }
+        return
+    }
+    if bone.read_files(text) is .Some(news) {
+        if move news is .Text { name, text: page } { if name == "page.txt" { s.open(page) } }
+        return
+    }
+    if !text.starts_with("match ") || text == s.said { return }
+    s.said = text.clone()
+    s.turn += 1
+    // The first line has the name of the page, the last one says how many there were, so that nobody takes a half for the whole.
+    let places = text[6..text.len()].clone()
+    let count = places.split("\n").len()
+    let whole = "page ${s.page}\n$places\nend $count\n"
+    c.file_write("match.txt", whole)
+    // Where nobody can look into the app's files.
+    for line in whole.trim().split("\n") { c.log("match ${s.turn} $line") }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.on_news { move n => .News(move n) }
+    v.after("begin", 10.0, .Begin)
+    // The places are told along with other news, so there have to be some.
+    v.every("look", 400.0, .Look)
+    v.col(s.page, bone.Style { flex: 1.0, background: v.paper() }) { mut v =>
+        if s.page == "tabs" { tabs(mut v) } else if s.page == "sheet" { sheet(mut v) } else {
+            // From the left edge, each as wide as it wants to be, so that a width says something about the letters.
+            v.col("page", bone.Style { flex: 1.0, padding_x: 20.0, padding_top: v.env.top + 12.0, gap: 12.0, align: .Start }) { mut v => page(s.page, mut v) }
+        }
+    }
+}
+
+fn say(mut v: bone.View<Msg>, key: str, text: str, size: f32, weight: bone.Weight) { v.text(key, text, bone.Style { font_size: size, weight, color: v.ink() }) }
+
+fn page(name: str, mut v: bone.View<Msg>) {
+    match name {
+        "text" => texts(mut v)
+        "paragraphs" => paragraphs(mut v)
+        "buttons" => buttons(mut v)
+        "fields" => fields(mut v)
+        "controls" => controls(mut v)
+        "days" => days(mut v)
+        "calendar" => calendar(mut v)
+        "list" => list(mut v)
+        "cards" => cards(mut v)
+        "dark" => mixed(mut v, "After dark")
+        _ => mixed(mut v, "Large letters")
+    }
+}
+
+fn texts(mut v: bone.View<Msg>) {
+    say(mut v, "a", "Morning light", 34.0, .Bold)
+    say(mut v, "b", "Harbour at six", 28.0, .Semibold)
+    say(mut v, "c", "Quay, boats and gulls", 22.0, .Medium)
+    say(mut v, "d", "The first ferry leaves at 6:40", 17.0, .Regular)
+    say(mut v, "e", "Tickets are sold on board", 15.0, .Regular)
+    say(mut v, "f", "No bicycles on Sunday", 13.0, .Light)
+    say(mut v, "g", "Small print, still readable", 11.0, .Regular)
+    for (key, weight) in [("w1", bone.Weight.Light), ("w2", bone.Weight.Regular), ("w3", bone.Weight.Medium), ("w4", bone.Weight.Semibold), ("w5", bone.Weight.Bold), ("w6", bone.Weight.Heavy), ("w7", bone.Weight.Black)] {
+        say(mut v, key, "Handgloves 0123456789", 17.0, weight)
+    }
+    v.text("i", "Slanted words", bone.Style { font_size: 17.0, italic: true, color: v.ink() })
+    v.text("j", "Mono 0O 1l 3.14", bone.Style { font_size: 17.0, font: .Mono, color: v.ink() })
+    v.text("k", "A serif for a change", bone.Style { font_size: 17.0, font: .Serif, color: v.ink() })
+    v.text("l", "wide capitals", bone.Style { font_size: 13.0, caps: .Upper, letter_spacing: 1.5, color: v.ink() })
+    v.text("m", "12:04 1,284 kcal", bone.Style { font_size: 22.0, tabular: true, color: v.ink() })
+    v.text("n", "Grüße, café, señor, Łódź", bone.Style { font_size: 17.0, color: v.ink() })
+}
+
+fn paragraphs(mut v: bone.View<Msg>) {
+    v.text("a", SEA, bone.Style { font_size: 17.0, color: v.ink() })
+    v.text("b", SEA, bone.Style { font_size: 13.0, color: v.ink().fade(0.6) })
+    v.text("c", TEA, bone.Style { font_size: 20.0, weight: .Semibold, color: v.ink() })
+    v.text("d", TEA, bone.Style { font_size: 15.0, line_height: 24.0, color: v.ink() })
+    v.text("e", TEA, bone.Style { font_size: 15.0, width: 220.0, text_align: .Center, color: v.ink() })
+    v.lines("f", SEA, 2, bone.Style { font_size: 15.0, color: v.ink() })
+    v.rich("g", bone.Style { font_size: 17.0, color: v.ink() }) { mut v =>
+        v.raw("1", "You walked ")
+        v.span("2", "12 kilometres", bone.Style { weight: .Bold, color: RED })
+        v.raw("3", " this week, which is more than in the week before.")
+    }
+}
+
+fn buttons(mut v: bone.View<Msg>) {
+    v.push_button("a", "Continue", .Main, .Nothing, bone.Style {})
+    v.push_button("b", "Not now", .Soft, .Nothing, bone.Style {})
+    v.push_button("c", "Learn more", .Plain, .Nothing, bone.Style {})
+    v.push_button("d", "Delete the account", .Danger, .Nothing, bone.Style { align_self: .Stretch })
+    v.button("e", "A button of its own", .Nothing, bone.Style { background: GREEN, color: bone.WHITE, padding_x: 22.0, padding_y: 14.0, radius: 24.0, font_size: 16.0, weight: .Semibold })
+    v.button("f", "Only a line around it", .Nothing, bone.Style { border_width: 1.5, border_color: BLUE, color: BLUE, padding_x: 16.0, padding_y: 10.0, radius: 8.0, font_size: 14.0, weight: .Medium })
+    v.row("g", bone.Style { gap: 8.0, wrap: true }) { mut v =>
+        for word in ["Rain", "Wind", "Open fire", "Night train", "Waves", "Forest", "Fan"] { v.chip(word, bone.Chip { label: word.clone(), on: word == "Waves" }, .Nothing) }
+    }
+    v.row("h", bone.Style { gap: 10.0, align_self: .Stretch }) { mut v =>
+        v.push_button("no", "Cancel", .Soft, .Nothing, bone.Style { flex: 1.0 })
+        v.push_button("yes", "Save changes", .Main, .Nothing, bone.Style { flex: 1.0 })
+    }
+}
+
+fn fields(mut v: bone.View<Msg>) {
+    let wide = bone.Style { align_self: .Stretch }
+    let box = bone.Style { align_self: .Stretch, font_size: 16.0, color: v.ink(), padding_x: 12.0, padding_y: 12.0, radius: 10.0, border_width: 1.0, border_color: v.ink().fade(0.3) }
+    v.field("a", "", bone.Field { placeholder: "Search the harbour" }, box) { move t => .Nothing }
+    v.field("b", "Ada Lovelace", bone.Field { placeholder: "Your name" }, box) { move t => .Nothing }
+    v.field("c", "secret", bone.Field { placeholder: "Password", secure: true }, box) { move t => .Nothing }
+    v.form_field("d", "nobody", bone.FormField { label: "E-mail", error: "This is no address", help: "Only for your receipt", show: true }, wide) { move t => .Nothing }
+    v.form_field("e", "", bone.FormField { label: "Town", help: "Where the parcel goes" }, wide) { move t => .Nothing }
+    v.dropdown("f", bone.Dropdown { label: "Country" }, ["Austria", "Norway", "Portugal"], .Some(1), wide) { n => .Nothing }
+}
+
+fn controls(mut v: bone.View<Msg>) {
+    v.row("a", bone.Style { gap: 14.0, align: .Center }) { mut v =>
+        say(mut v, "t", "Notifications", 17.0, .Regular)
+        v.switch("on", true, GREEN) { on => .Nothing }
+        v.switch("off", false, GREEN) { on => .Nothing }
+    }
+    v.row("b", bone.Style { gap: 14.0, align: .Center }) { mut v =>
+        say(mut v, "t", "Loading", 17.0, .Regular)
+        v.spinner("s", BLUE)
+        say(mut v, "u", "one moment", 13.0, .Regular)
+    }
+    v.slider("c", 0.33, BLUE, bone.Style { align_self: .Stretch, height: 40.0 }) { x => .Nothing }
+    v.slider("d", 0.8, RED, bone.Style { width: 200.0 }) { x => .Nothing }
+    v.segments("e", ["Day", "Week", "Month"], 1, bone.SegmentLook {}, bone.Style { align_self: .Stretch }, { n => .Nothing })
+    v.checkbox("f", "I have read the terms", true, bone.Style {}) { on => .Nothing }
+    v.checkbox("g", "Send me news", false, bone.Style {}) { on => .Nothing }
+    v.choices("h", "Size", ["Small", "Medium", "Large"], .Some(1), bone.Style {}) { n => .Nothing }
+    v.progress("i", bone.Progress { value: 0.4, label: "Download" }, bone.Style { align_self: .Stretch })
+}
+
+fn days(mut v: bone.View<Msg>) {
+    let day = bone.Day { year: 2025, month: 3, day: 14, minute: 825 }
+    say(mut v, "a", "Day", 13.0, .Semibold)
+    v.date_picker("day", day, bone.DateOptions {}, bone.Style {}, { d => .Nothing })
+    say(mut v, "b", "Day and time", 13.0, .Semibold)
+    v.date_picker("both", day, bone.DateOptions { time: true }, bone.Style {}, { d => .Nothing })
+    say(mut v, "c", "Wake me at", 13.0, .Semibold)
+    v.time_wheel("time", 405, bone.Style { align_self: .Stretch, height: 180.0 }) { n => .Nothing }
+    say(mut v, "d", "The alarm rings once.", 15.0, .Regular)
+}
+
+fn calendar(mut v: bone.View<Msg>) {
+    say(mut v, "a", "Choose a day", 28.0, .Bold)
+    v.date_picker("month", bone.Day { year: 2025, month: 3, day: 14 }, bone.DateOptions { look: .Calendar, tint: RED }, bone.Style { align_self: .Stretch }, { d => .Nothing })
+    say(mut v, "b", "Friday, 14 March 2025", 17.0, .Regular)
+}
+
+fn list(mut v: bone.View<Msg>) {
+    say(mut v, "title", "Letters", 34.0, .Bold)
+    v.list("rows", 40, 64.0, bone.Style { flex: 1.0, align_self: .Stretch }) { mut v, i =>
+        v.row("row", bone.Style { height: 64.0, gap: 12.0, align: .Center }) { mut v =>
+            v.col("face", bone.Style { width: 40.0, height: 40.0, radius: 20.0, background: if i % 3 == 0 { BLUE } else if i % 3 == 1 { RED } else { GREEN }, align: .Center, justify: .Center }) { mut v =>
+                v.text("n", "${i + 1}", bone.Style { font_size: 15.0, weight: .Semibold, color: bone.WHITE })
+            }
+            v.col("words", bone.Style { flex: 1.0, gap: 2.0, align: .Start }) { mut v =>
+                v.lines("name", ["Mina Park", "Tomás Oliveira", "Ingrid Sørensen", "Kwame Mensah"][i % 4], 1, bone.Style { font_size: 17.0, weight: .Semibold, color: v.ink() })
+                v.lines("news", TEA, 1, bone.Style { font_size: 14.0, color: v.ink().fade(0.6) })
+            }
+            v.text("when", "${i + 1} h", bone.Style { font_size: 13.0, color: v.ink().fade(0.6) })
+        }
+    }
+}
+
+fn cards(mut v: bone.View<Msg>) {
+    v.card("a", bone.Style { align_self: .Stretch }) { mut v =>
+        v.list_row("one", bone.ListRow { title: "Sound", value: "Rain", icon: bone.ICON_MUSIC, arrow: true }, .Some(.Nothing), bone.Style {})
+        v.divider("line", 0.0)
+        v.list_row("two", bone.ListRow { title: "At night", note: "From ten to seven, on every day of the week" }, .None, bone.Style {})
+        v.divider("line2", 0.0)
+        v.list_row("three", bone.ListRow { title: "Delete", icon: bone.ICON_TRASH, danger: true }, .Some(.Nothing), bone.Style {})
+    }
+    v.row("b", bone.Style { gap: 14.0, align_self: .Stretch }) { mut v =>
+        for i in 0u32..2 {
+            v.col("$i", bone.Style { flex: 1.0, gap: 6.0, padding: 16.0, radius: 18.0, background: bone.WHITE, shadow_y: 6.0, shadow_blur: 18.0, shadow_color: bone.BLACK.fade(0.18), align: .Start }) { mut v =>
+                v.text("n", if i == 0 { "7,204" } else { "42 min" }, bone.Style { font_size: 26.0, weight: .Bold, color: bone.BLACK })
+                v.text("t", if i == 0 { "steps since this morning" } else { "of deep sleep last night" }, bone.Style { font_size: 13.0, color: bone.BLACK.fade(0.6) })
+            }
+        }
+    }
+    v.col("c", bone.Style { align_self: .Stretch, height: 110.0, radius: 22.0, padding: 18.0, background: BLUE, gradient_to: RED, gradient_angle: 90.0, justify: .End, align: .Start }) { mut v =>
+        v.text("t", "Evening at the coast", bone.Style { font_size: 20.0, weight: .Bold, color: bone.WHITE })
+    }
+    let rows: Vec<Vec<str>> = [["Green", "3.20"], ["Black", "12.80"], ["Jasmine", "7.45"]]
+    v.table("d", [bone.TableColumn { title: "Tea", part: 2.0 }, bone.TableColumn { title: "Price", number: true }], rows, bone.TableLook { stripes: true }, bone.Style { align_self: .Stretch })
+}
+
+fn tabs(mut v: bone.View<Msg>) {
+    let all: Vec<bone.Tab> = [
+        bone.Tab { label: "Home", icon: bone.ICON_HOME, lines: true, badge: "3" }
+        bone.Tab { label: "Search", icon: bone.ICON_SEARCH, lines: true }
+        bone.Tab { label: "Music", icon: bone.ICON_MUSIC, lines: true }
+    ]
+    v.tabs("tabs", 0, all, bone.TabLook { tint: BLUE }, { n => .Nothing }) { mut v, n =>
+        v.col("in", bone.Style { flex: 1.0, background: v.paper(), padding: 20.0, padding_top: v.env.top + 12.0, gap: 12.0, align: .Start }) { mut v =>
+            say(mut v, "title", "Good evening", 34.0, .Bold)
+            v.text("words", SEA, bone.Style { font_size: 17.0, color: v.ink() })
+        }
+    }
+}
+
+fn sheet(mut v: bone.View<Msg>) {
+    v.stack("nav") { mut v =>
+        v.screen("below", bone.Screen { title: "Places", right: "Edit" }) { mut v =>
+            v.col("in", bone.Style { padding: 20.0, gap: 12.0, align: .Start }) { mut v =>
+                say(mut v, "a", "Near you", 22.0, .Bold)
+                v.text("b", SEA, bone.Style { font_size: 17.0, color: v.ink() })
+            }
+        }
+        v.screen("sheet", bone.Screen { presentation: .Sheet, half: true }) { mut v =>
+            v.on_back(.Nothing)
+            v.col("in", bone.Style { padding: 24.0, gap: 12.0, align: .Start }) { mut v =>
+                say(mut v, "a", "A quiet place", 24.0, .Bold)
+                v.text("b", TEA, bone.Style { font_size: 17.0, color: v.ink() })
+                v.push_button("c", "Take me there", .Main, .Nothing, bone.Style { align_self: .Stretch })
+            }
+        }
+    }
+}
+
+/// Some of everything, for the dark page and for the one with large letters.
+fn mixed(mut v: bone.View<Msg>, title: str) {
+    say(mut v, "a", title, 28.0, .Bold)
+    v.text("b", TEA, bone.Style { font_size: 17.0, color: v.ink() })
+    v.push_button("c", "Continue", .Main, .Nothing, bone.Style {})
+    v.card("d", bone.Style { align_self: .Stretch }) { mut v =>
+        v.list_row("one", bone.ListRow { title: "Sound", value: "Rain", icon: bone.ICON_MUSIC, arrow: true }, .Some(.Nothing), bone.Style {})
+        v.divider("line", 0.0)
+        v.list_row("two", bone.ListRow { title: "At night", note: "From ten to seven" }, .None, bone.Style {})
+    }
+    v.row("e", bone.Style { gap: 14.0, align: .Center }) { mut v =>
+        v.switch("on", true, GREEN) { on => .Nothing }
+        say(mut v, "t", "Switched on", 15.0, .Medium)
+    }
+    v.form_field("f", "", bone.FormField { label: "Town", help: "Where the parcel goes" }, bone.Style { align_self: .Stretch }) { move t => .Nothing }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

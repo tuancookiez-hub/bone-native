@@ -24,6 +24,15 @@ jobs:
           python3 tools/pages_test.py
           python3 tools/bone_test.py
           python3 tools/ota_test.py
+          python3 tools/fits_test.py
+          python3 tools/match_test.py
+          python3 tools/crashes_test.py
+          python3 tools/explain_test.py
+          python3 tools/slow_test.py
+          python3 tools/publish_test.py
+          python3 tools/move_test.py
+          python3 tools/site_test.py
+          python3 tools/setup_test.py
           ln -s "$PWD/bin/bone" "$RUNNER_TEMP/bone"
           "$RUNNER_TEMP/bone" doctor
           "$RUNNER_TEMP/bone" new "$RUNNER_TEMP/my-app" --no-run
@@ -33,7 +42,7 @@ jobs:
         run: |
           # All of them, also after one that fails, so that one run shows every fault.
           bad=
-          for app in examples/*/; do
+          for app in examples/*/ tools/starters/*/; do
             echo "::group::$app"
             { python3 tools/names.py "$app" && blood pkg lock && blood check --all-errors && blood test; } || bad="$bad $app"
             echo "::endgroup::"
@@ -65,7 +74,7 @@ jobs:
       - name: The tools with the Python that Apple ships
         run: |
           /usr/bin/python3 --version
-          for t in pages bone ota; do /usr/bin/python3 tools/${t}_test.py; done
+          for t in pages bone ota fits match crashes explain slow publish move setup; do /usr/bin/python3 tools/${t}_test.py; done
       - run: |
           bin/bone build ios examples/hello
           for app in alarm tour parts looks reach talk pictures words list; do bash tools/iphone.sh sim examples/$app; done

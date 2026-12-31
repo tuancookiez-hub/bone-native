@@ -1,0 +1,41 @@
+name: Site
+# Builds the web site with tools/site.py and shows it at https://tuancookiez-hub.github.io/bone-native/
+# Once, before the first run: Settings, Pages, Source: GitHub Actions.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["docs/**", "examples/**", "site/**", "tools/site.py", "tools/live/**", "README.md"]
+permissions:
+  contents: read
+concurrency:
+  group: site
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash tools/get-blood.sh
+      - name: What makes WebAssembly of the examples
+        run: sudo apt-get update -q && sudo apt-get install -yq clang lld
+      - run: python3 tools/site_test.py
+      - run: python3 tools/site.py "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: "${{ runner.temp }}/site" }
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.show.outputs.page_url }}
+    steps:
+      - id: show
+        uses: actions/deploy-pages@v4

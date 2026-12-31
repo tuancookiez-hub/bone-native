@@ -4,6 +4,7 @@
 <link rel="icon" href="data:,"><link rel="stylesheet" href="browser.css"><link rel="stylesheet" href="fonts.css"></head>
 <body>
 <header>
+<nav><a href="./">Side by side</a><b>One phone</b></nav>
 <b id="app"></b>
 <label>Phone <select id="size"></select></label>
 <button id="turn">Turn</button>
@@ -18,9 +19,10 @@
 </header>
 <main id="desk"><div id="case"><div id="screen">
 <div id="root"></div>
-<div id="bar" aria-hidden="true"><span id="clock"></span><span id="signs"></span></div>
+<div id="bar" aria-hidden="true"><span id="clock"></span><span id="signs"><svg viewBox="0 0 66 14"><rect x="0" y="8" width="3" height="5" rx="1"/><rect x="4.7" y="6" width="3" height="7" rx="1"/><rect x="9.4" y="3.5" width="3" height="9.5" rx="1"/><rect x="14" y="1" width="3" height="12" rx="1"/><path d="M22 5.2a10 10 0 0 1 14 0M24.6 8a6.2 6.2 0 0 1 8.8 0" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="29" cy="11.4" r="1.7"/><rect x="41.5" y="1.5" width="20" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".45"/><rect x="43" y="3" width="17" height="8" rx="2"/><path d="M63 5v4a2.3 2.3 0 0 0 0-4" opacity=".5"/></svg></span></div>
+<div id="cut" aria-hidden="true"></div>
 <div id="home" aria-hidden="true"></div>
-<div id="board" hidden><span>The phone&#39;s keyboard is here. Type on your own.</span><button id="hide">Hide</button></div>
+<div id="board" hidden aria-label="Keyboard"></div>
 <div id="over"></div>
 </div></div><pre id="wrong" role="alert" hidden></pre></main>
 <aside aria-label="Calls of the phone">
@@ -31,7 +33,7 @@
 <h2>Internet</h2><label><input type="checkbox" id="real" checked> Real answers, fetched by this computer</label>
 <h2>Answers kept for next time</h2><div id="kept"></div>
 <h2>What the app asked for</h2><ol id="calls"></ol>
-<p class="note">A preview, and no phone: letters are those of this computer, so lines may break elsewhere. Look at the real thing before you publish.</p>
+<p class="note">A preview, and no phone: it is measured after real ones, but speed, sound, the camera and what only the system does are not here. Look at the real thing before you publish.</p>
 </aside>
-<script src="names.js"></script><script src="browser.js"></script>
+<script src="names.js"></script><script src="phones.js"></script><script src="controls.js"></script><script src="check.js"></script><script src="browser.js"></script>
 </body></html>
