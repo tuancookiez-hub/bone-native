@@ -174,7 +174,7 @@ def open_all(features, store, out, manifest_file, app):
 
 
 class Pool:
-    """The numbered list of texts and numbers that a class file of Java begins with."""
+    """The numbered list of texts and numbers that a class file of Java begins with. tools/inside.py writes such files too."""
 
     def __init__(self):
         self.items, self.seen = [], {}
@@ -195,9 +195,10 @@ class Pool:
     def number(self, n):
         return self.add(b"\x03" + struct.pack(">I", n))
 
-    def field(self, klass, name, kind):
+    def member(self, tag, klass, name, kind):
+        """9 a field, 10 a method, 11 one of an interface."""
         both = self.add(b"\x0c" + struct.pack(">HH", self.text(name), self.text(kind)))
-        return self.add(b"\x09" + struct.pack(">HH", self.klass(klass), both))
+        return self.add(bytes([tag]) + struct.pack(">HH", self.klass(klass), both))
 
 
 def name_class(klass, numbers, lists):
@@ -211,7 +212,7 @@ def name_class(klass, numbers, lists):
         steps += b"\x11" + struct.pack(">H", len(items)) + b"\xbc\x0a"
         for i, v in enumerate(items):
             steps += b"\x59\x11" + struct.pack(">H", i) + b"\x13" + struct.pack(">H", p.number(v & 0xFFFFFFFF)) + b"\x4f"
-        steps += b"\xb3" + struct.pack(">H", p.field(klass, n, "[I"))
+        steps += b"\xb3" + struct.pack(">H", p.member(9, klass, n, "[I"))
     methods = b""
     if lists:
         steps += b"\xb1"
