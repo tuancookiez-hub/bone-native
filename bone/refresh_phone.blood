@@ -85,8 +85,15 @@ priv fn refresh_one(key: str, p: RefreshPlan, left: f64) -> bool needs { Kit, st
     std.ffi.MutPtr.from_raw<u64>(cell).write(gate)
     let ask = NetAsk { url: p.url.clone(), timeout: left, fresh: true }
     for h in p.headers { ask.headers.push((h.0.clone(), h.1.clone())) }
-    let task = net_send(ask, plain_block(cell, Kit.fresh_on_came().raw()))
-    if task == 0 { return false }
+    let block = answer_block(cell, Kit.fresh_on_came().raw(), 0, 0)
+    let task = net_send(ask, block)
+    // iOS holds it until the answer is there.
+    Kit.drop_block(block)
+    if task == 0 {
+        Kit.release(Obj { raw: gate })
+        Kit.give_back(cell)
+        return false
+    }
     let late = Kit.fresh_wait(gate, Kit.fresh_time(0, (left * 1_000_000_000.0).to_i64())) != 0
     if late { Kit.net_stop(Obj { raw: task }) }
     Kit.release(Obj { raw: task })
@@ -94,13 +101,14 @@ priv fn refresh_one(key: str, p: RefreshPlan, left: f64) -> bool needs { Kit, st
     if late { return false }
     let data = std.ffi.MutPtr.from_raw<u64>(cell + 8).read()
     let status = std.ffi.MutPtr.from_raw<u64>(cell + 16).read()
+    Kit.release(Obj { raw: gate })
     Kit.give_back(cell)
     let ok = false
     let to = ""
     // The app may have stopped it meanwhile.
     if transfer_yes(status.to_u32()) && later_there(later_at("plan", key)) && files_place(p.into, false) is .Some(place) {
         to = "${files_folder(place.0)}/${place.1}"
-        ok = later_put(to, if data == 0 { Kit.make(Kit.class(c"NSMutableData")) } else { Obj { raw: data } })
+        ok = if data == 0 { later_put_text(to, "") } else { later_put(to, Obj { raw: data }) }
     }
     if data != 0 { Kit.release(Obj { raw: data }) }
     if !ok { return false }
@@ -120,7 +128,10 @@ pub fn refresh_came(block: u64, data: u64, answer: u64, error: u64) {
         let a = net_result(data, answer, error)
         if a.bytes != 0 { std.ffi.MutPtr.from_raw<u64>(cell + 8).write(Kit.hold(Obj { raw: a.bytes }).raw) }
         std.ffi.MutPtr.from_raw<u64>(cell + 16).write(a.status)
-        let _ = Kit.fresh_open(std.ffi.MutPtr.from_raw<u64>(cell).read())
+        // Held here too: whoever waits gives it back at once.
+        let gate = Kit.hold(Obj { raw: std.ffi.MutPtr.from_raw<u64>(cell).read() })
+        let _ = Kit.fresh_open(gate.raw)
+        Kit.release(gate)
     } }
 }
 
