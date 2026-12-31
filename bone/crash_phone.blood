@@ -71,6 +71,11 @@ pub fn crash_open() {
         }
         Kit.give_back(names)
         let about: Vec<str> = ["${crash_key("CFBundleShortVersionString")} (${crash_key("CFBundleVersion")})", "${Kit.utf8(CrashPhone.system(device)) ?? ""} ${Kit.utf8(CrashPhone.version(device)) ?? ""}", machine]
+        if HAS_CRASH_SEND {
+            let tongues = Kit.languages(Kit.class(c"NSLocale"))
+            about.push(if Kit.count(tongues) > 0 { (Kit.utf8(Kit.item(tongues, 0)) ?? "").clone() } else { "" })
+            about.push(CRASH_BONE.clone())
+        }
         let news = crash_begin("$folder/bone_crash", about, me)
         // A stack of its own for the main thread, or there is no room to say that the stack was full. It stays for good.
         let room = Kit.memory(1, 65536)
@@ -88,6 +93,9 @@ pub fn crash_open() {
         Kit.end_pool(pool)
     } }
 }
+
+/// See crash_send.blood.
+pub fn Host.crash_keeps<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>) needs { CrashKit } { h.app.crash_keeps() }
 
 priv fn crash_key(name: str) -> str needs { Kit } {
     let found = Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words(name))

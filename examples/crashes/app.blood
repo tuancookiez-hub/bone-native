@@ -1,0 +1,65 @@
+/// Reports of crashes that go to the one who makes the app: with a question first, and a switch for later. See docs/guide/after-launch.md.
+namespace app
+
+pub struct State {
+    /// What was chosen: "yes", "no", or "" while nobody was asked.
+    may: str = ""
+    asks: bool = false
+    note: str = ""
+}
+
+pub enum Msg { Loaded(str), Crashed, May(bool), Note(str), Stop }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Loaded(text) => {
+            s.may = move text
+            ask(mut s, mut cmds)
+        }
+        // The best moment to ask is after a crash, for then it is clear what for.
+        .Crashed => {
+            s.asks = true
+            ask(mut s, mut cmds)
+        }
+        .May(yes) => {
+            s.may = if yes { "yes" } else { "no" }
+            cmds.save("crashes", s.may)
+            cmds.crashes_allow(yes)
+        }
+        .Note(text) => { s.note = move text }
+        // A mistake as it happens in any app: a place behind the end of a list.
+        .Stop => {
+            let list: Vec<str> = ["one", "two"]
+            s.note = list[s.note.len() + 9].clone()
+        }
+    }
+}
+
+fn ask(mut s: State, mut cmds: bone.Cmds<Msg>) {
+    if !s.asks || s.may != "" { return }
+    s.asks = false
+    cmds.ask("The app stopped last time", "May it send a report of that to its makers? It says where the app stopped, and on which phone and system. Nothing that you have typed is in it.", [
+        bone.Choice<Msg> { label: "Send", msg: .May(true) }
+        bone.Choice<Msg> { label: "Never", msg: .May(false), cancel: true }
+    ])
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.call("load", "storage", "get", "[\"crashes\"]") { move r => .Loaded(r.body.clone()) }
+    v.on_crash({ move _ => .Crashed })
+    let button = bone.Style { padding: 14.0, radius: 12.0, background: bone.rgb(0xDC1F3A), color: bone.WHITE, press_opacity: 0.7 }
+    v.col("page", bone.Style { flex: 1.0, gap: 20.0, padding: 24.0, padding_top: v.env.top + 24.0, background: v.paper() }) { mut v =>
+        v.text("title", "Reports", bone.TITLE)
+        v.row("line", bone.Style { gap: 12.0 }) { mut v =>
+            v.text("label", "Send reports of crashes", bone.Style { flex: 1.0, ..bone.BODY })
+            v.switch("may", s.may == "yes", bone.rgb(0x1E7B4F)) { on => .May(on) }
+        }
+        v.field("note", s.note, bone.Field { placeholder: "Anything. It is in no report." }, bone.Style { padding: 12.0, radius: 12.0, background: v.ink().fade(0.07), color: v.ink() }) { move text => .Note(move text) }
+        v.button("stop", "Stop this app", .Stop, button)
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

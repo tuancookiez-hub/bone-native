@@ -83,6 +83,7 @@ pub const HAS_RIGHT: bool = false
 pub const HAS_GLIDE: bool = false
 pub const HAS_SHADE: bool = false
 pub const HAS_RTL: bool = false
+pub const HAS_CRASH_SEND: bool = false
 pub const HAS_PIC: bool = false
 pub const HAS_SHARE: bool = false
 pub const HAS_PAPER: bool = false
@@ -103,6 +104,14 @@ pub const OTA_AUTO_ON: bool = false
 pub const START_SCREEN: bool = false
 pub const START_LIGHT: u32 = 0
 pub const START_DARK: u32 = 0
+pub const CRASH_URL: str = ""
+pub const CRASH_ASK: bool = false
+pub const CRASH_APP: str = ""
+pub const CRASH_BONE: str = ""
+/// What waits to be sent, see crash_send.blood.
+@derive(Copy)
+pub struct CrashBook {}
+pub fn CrashBook.post(mut b: CrashBook) -> u64 { 0 }
 pub const OTA_MARK: str = ""
 pub const OTA_INSIDE: bool = false
 pub const DEVELOPS: bool = false

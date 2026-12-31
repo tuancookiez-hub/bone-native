@@ -18,3 +18,8 @@ pub fn away_guarded(box: u64) -> u64 {
     if !bone.HAS_AWAY { return 0 }
     bone.away_does(box) { mut a => own_away(mut a) }
 }
+
+/// See bone/crash_send.blood.
+fn own_on(mut s: app.State, move msg: app.Msg, mut cmds: bone.Cmds<app.Msg>) {
+    app.on(mut s, move msg, mut cmds)
+}

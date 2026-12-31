@@ -45,6 +45,10 @@ pub fn crash_open_droid(env: u64, at: u64) {
         let maker = d.str(d.constant(c"android/os/Build", c"MANUFACTURER", c"Ljava/lang/String;"))
         let model = d.str(d.constant(c"android/os/Build", c"MODEL", c"Ljava/lang/String;"))
         let about: Vec<str> = ["$version (${d.long(info, BUILD_NUMBER, [0])})", "Android $system", "$maker $model"]
+        if HAS_CRASH_SEND {
+            about.push(d.str(d.obj(d.still(LOCALE_NOW, [0]), MONEY_TAG, [0])))
+            about.push(CRASH_BONE.clone())
+        }
         let news = crash_begin("${d.str(d.obj(me, FILES_DIR, [0]))}/bone_crash", about, ours)
         // `struct sigaction`: the flags SA_SIGINFO and SA_ONSTACK, the function, and which signals wait meanwhile. Android gives each thread a stack for this.
         crash_listen([0x0800_0004, ours, 0, 0], 32, 7)
@@ -92,6 +96,9 @@ pub fn Droid.crash_work(d: Droid, kind: u32, old: u64, args: u64) needs { Vm, st
     Vm.crash_java(d.env, d.at, old, args)
     d.run(old, CRASH_TELL, [d.item(args, 0), d.item(args, 1)])
 }
+
+/// See crash_send.blood.
+pub fn DroidHost.crash_keeps<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: DroidHost<S, Msg>) needs { CrashKit } { h.app.crash_keeps() }
 
 /// What `more_event` hears for this part. True when the app must hear of it.
 pub fn DroidHost.crash_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, box: u64) -> bool {
