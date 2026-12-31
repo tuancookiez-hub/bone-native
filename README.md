@@ -143,7 +143,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 ## New, tried only by a test app
 
 These are new. A test app (`examples/check`) went through most of them on an Android emulator and an iPhone simulator, and most worked. Some were seen on one of the two only, and a few are only compiled, such as filling in passwords, signing in with Apple or Google,
-own server keys, new code on a real iPhone and Bone Player. No person has used them yet, and none ran on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
+own server keys, new code on a real iPhone and Bone Player. We have not tried them on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
 
 - **Lists:** rows that keep their views when others go or move, chats, grids, headings that stay, swiped pages, zooming, headers that shrink.
 - **Pages and parts:** menus, a theme, checkboxes, choices, drop-downs, short messages, cards, forms, tables, 95 icons, a drawer, two pages side by side, sheets of any height, a search field in the header.
@@ -163,8 +163,8 @@ The kits for widgets and Siri have a small part in Swift, because Apple offers t
 
 ## Known problems
 
-- **iPhone:** once in about ten runs of the test app, the text of `v.keep_state` was gone after a restart. We do not know why yet. Keep what must not be lost with `cmds.save` or in a file.
-- **Android:** the kit `away` told of no area in the emulator. Not tried on a real phone.
+- **iPhone:** what is new in `v.keep_state` can be lost when the app is ended within about a second after the person leaves it. In a simulator that had just started this happened in 7 of 15 tries, and in none of 75 others, 60 of which gave it three seconds or more. The older text stayed each time. Keep what must not be lost with `cmds.save` or in a file.
+- **Android:** the kit `away` told of its area in the last run in the emulator, and of none in those before. Not tried on a real phone.
 - **iPhone:** swiping back from the edge worked in earlier versions. In this one nobody has seen it, because our test tool cannot make that swipe.
 - **iPhone:** once, reading aloud did not say which word it was at.
 
@@ -517,7 +517,7 @@ For each step the update gets what the phone has to say, and answers with the fi
 - **Android builds are arm64 only.** `BONE_ABIS="arm64-v8a x86_64"` is there for emulators, but Blood cannot build for Android on x86_64 yet
   ([its issue](https://github.com/anomalyco/blood/issues/335)). When Android ends the whole app, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
-- **What an app may write can still change** between versions. It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.
+- **What an app may write can still change** between versions. It is version 0.2.0, and Blood itself is an early pre-alpha. Expect both to change.
 
 ## Credits
 
