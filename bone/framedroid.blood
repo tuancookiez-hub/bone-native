@@ -86,6 +86,8 @@ pub struct DroidWeb {
     slot: u32 = NONE
     box: u64 = 0
     web: u64 = 0
+    /// What the page itself has to say with each word for the app. No frame inside it can read this.
+    key: str = ""
     asked: str = ""
     address: str = ""
     state: str = ""
