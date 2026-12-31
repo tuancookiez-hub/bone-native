@@ -428,7 +428,7 @@ priv fn Host.shop_now<S, Msg>(h: Host<S, Msg>) -> str needs { Kit, ShopKit, std.
 
 /// News from this part's own functions, on the main thread. What the app should hear goes into `w` with `say_news`.
 pub fn Host.shop_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, ShopKit, std.Unsafe } {
-    let (what, number) = shop_cut(text)
+    let (what, number) = addon_cut(text)
     let o = (std.text.parse_i64(number) catch { _ => 0 }).to_u64()
     match what {
         "answer" => if o != 0 { h.shop_answered(mut w, Obj { raw: o }) }
