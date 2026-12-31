@@ -42,7 +42,7 @@ def has(name):
 ALWAYS = ["UIKit", "Foundation", "QuartzCore", "CoreGraphics", "CoreText", "AudioToolbox", "AVFAudio", "MediaPlayer", "Network"]
 # For the same reason: the door to an update without a store, which a library does not have. It answers 0.
 NO_DOOR = ".globl _bone_ota_door\n.p2align 2\n_bone_ota_door:\n  mov x0, #0\n  ret\n.subsections_via_symbols\n"
-SOME = {"OTA": ["Security"], "PLAYER": ["AVFoundation", "CoreMedia"], "PHOTO": ["ImageIO"], "PICTURE": ["CoreImage"], "GIF": ["ImageIO"], "SIGN": ["AuthenticationServices"]}
+SOME = {"OTA": ["Security"], "PLAYER": ["AVFoundation", "CoreMedia"], "PHOTO": ["ImageIO"], "PICTURE": ["CoreImage"], "GIF": ["ImageIO"], "SHADE": ["Metal"], "SIGN": ["AuthenticationServices"]}
 
 
 def iphone(app, info):
