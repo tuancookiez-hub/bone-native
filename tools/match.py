@@ -574,8 +574,10 @@ MEASURE = """(() => {
 })()"""
 SCREEN = """(() => { const p = phone(); return { system: p.android ? "android" : "iphone", os: set.system || (p.android ? 36 : 26), w: p.width, h: p.height, scale: p.scale, top: p.top, bottom: p.bottom,
   side: p.side, letters: set.letters, dark: set.dark } })()"""
-# The clock and the signs are left out of the comparison anyway, and a phone's picture has no round corners. What turns stands still.
-STILL = """#bar, #cut, #home { display: none !important } #screen { border-radius: 0 !important; box-shadow: none !important }
+# The clock and the signs are left out of the comparison anyway, and a phone's picture has no round corners. What turns stands still. In the middle of the page the
+# phone may begin at half a dot, and its picture would get a line at the edge.
+STILL = """#case { position: fixed !important; left: 0; top: 0 }
+#bar, #cut, #home { display: none !important } #screen { border-radius: 0 !important; box-shadow: none !important }
 *, *::before, *::after { animation: none !important; transition: none !important }"""
 READY = "typeof app !== 'undefined' && !!app && !!document.querySelector('#root .text')"
 
