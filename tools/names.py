@@ -96,7 +96,7 @@ def ota_words(info):
         if not re.fullmatch(r"[\w.-]+", name) or not isinstance(base, int) or not 0 <= base < 4_000_000_000:
             sys.exit("v.updates needs a CFBundleIdentifier in Info.plist, and BoneUpdateNumber is a whole number.")
     return [f'pub const OTA_URL: str = "{url}"', f'pub const OTA_KEY: str = "{key}"', f'pub const OTA_APP: str = "{name}"',
-            f"pub const OTA_BASE: u32 = {base}", flag("OTA_LOCAL", local)]
+            f"pub const OTA_BASE: u32 = {base}", f"pub const OTA_LOCAL: bool = {'true' if local else 'false'}"]
 
 
 def own(kind, code):
