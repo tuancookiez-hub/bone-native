@@ -143,7 +143,7 @@ fn fields(mut v: bone.View<Msg>) {
     v.field("c", "secret", bone.Field { placeholder: "Password", secure: true }, box) { move t => .Nothing }
     v.form_field("d", "nobody", bone.FormField { label: "E-mail", error: "This is no address", help: "Only for your receipt", show: true }, wide) { move t => .Nothing }
     v.form_field("e", "", bone.FormField { label: "Town", help: "Where the parcel goes" }, wide) { move t => .Nothing }
-    v.dropdown("f", bone.Dropdown { label: "Country" }, ["Austria", "Malaysia", "Portugal"], .Some(1), wide) { n => .Nothing }
+    v.dropdown("f", bone.Dropdown { label: "Country" }, ["Austria", "Norway", "Portugal"], .Some(1), wide) { n => .Nothing }
 }
 
 fn controls(mut v: bone.View<Msg>) {

@@ -6,20 +6,20 @@ const two = x => String(x).padStart(2, "0");
 const spoken = () => set.tongue || "en";
 const dated = (y, m, d) => new Date(Date.UTC(y, m - 1, d));
 const said = (day, how) => new Intl.DateTimeFormat(spoken(), { ...how, timeZone: "UTC" }).format(day);
-const clocked = minute => new Intl.DateTimeFormat(spoken(), { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(minute * 60000)).replace("\u202f", " ");
+const clocked = minute => new Intl.DateTimeFormat(spoken(), { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(minute * 60000));
 const halves = () => new Intl.DateTimeFormat(spoken(), { hour: "numeric", timeZone: "UTC" }).resolvedOptions().hour12;
 const bit = (look, parent, text, kind = "div") => { const e = make(kind, text, parent, look); if (kind === "button") { e.type = "button"; e.tabIndex = -1; } return e; };
 
 /** A wheel: rows on a cylinder. `rows` are the texts, `at` the chosen one. `done` hears the new place when it stands still. */
 function wheel(parent, rows, at, look, done) {
-  const e = bit("drum " + look, parent), high = phone().android ? 48 : 32, items = rows.map(t => bit("tooth", e, t));
+  const e = bit("drum " + look, parent), high = phone().android ? 60 : 32, items = rows.map(t => bit("tooth", e, t));
   let place = at, drag = null, stopping = 0;
   const show = () => items.forEach((o, i) => {
     const far = i - place, turn = far * 20;
     o.style.display = Math.abs(far) > (phone().android ? 1.6 : 4.2) ? "none" : "";
     o.style.transform = phone().android ? `translateY(${far * high}px)` : `translateY(${Math.sin(turn * Math.PI / 180) * 91}px) scaleY(${Math.cos(turn * Math.PI / 180)}) scale(${Math.abs(far) < 0.5 ? 1 : 0.86})`;
     o.classList.toggle("now", Math.abs(far) < 0.5);
-    o.style.opacity = Math.abs(far) < 0.5 ? 1 : Math.max(0.05, 0.42 - Math.abs(far) * 0.07);
+    o.style.opacity = Math.abs(far) < 0.5 ? 1 : phone().android ? 0.55 : Math.max(0.05, 0.42 - Math.abs(far) * 0.07);
   });
   const settle = to => { place = Math.max(0, Math.min(rows.length - 1, Math.round(to))); show(); done(place); };
   e.onpointerdown = x => { drag = [x.clientY, place, false]; e.setPointerCapture(x.pointerId); };
@@ -52,7 +52,7 @@ function month(e, day, least, most, choose) {
   let from = 0; try { const l = new Intl.Locale(spoken()); from = (l.getWeekInfo?.() ?? l.weekInfo).firstDay % 7; } catch { /* Sunday then. */ }
   // The month keeps its height: six weeks stand closer together than five.
   const grid = bit("grid", box), before = (first.getUTCDay() - from + 7) % 7, weeks = Math.ceil((before + days) / 7);
-  grid.style.setProperty("--week", (weeks > 5 ? 38 : 45.5) + "px");
+  grid.style.setProperty("--week", (phone().android ? 40 : ((e.bone?.f?.[3] || 324) - (e.querySelector(".clockrow") || val(e.bone || { p: new Map() }, N.K_MODE_MORE, 0) >= 4 ? 50 : 0) - 97) / weeks) + "px");
   for (let i = 0; i < 7; i++) bit("week", grid, said(dated(2027, 3, 7 + (from + i) % 7), { weekday: phone().android ? "narrow" : "short" }));
   for (let i = before; i > 0; i--) bit("none", grid);
   const number = (a, b, c) => a * 10000 + b * 100 + c;
@@ -96,6 +96,11 @@ function datePicker(v) {
     }
   } else {
     const row = bit("pills", e);
+    if (phone().android && timed) {
+      // One field for both: first the day, then the time.
+      bit("pill", row, said(dated(...day), { dateStyle: "medium" }) + ", " + clocked(minute), "button").onclick = () => popup(v, box => month(box, day, least, most, d => { box.shut(); send(d, minute); popup(v, two => timeWheels(two, minute, false, m => send(d, m))); }));
+      return;
+    }
     bit("pill", row, said(dated(...day), { dateStyle: "medium" }), "button").onclick = () => popup(v, box => month(box, day, least, most, d => { box.shut(); send(d, minute); }));
     if (timed) bit("pill", row, clocked(minute), "button").onclick = () => popup(v, box => timeWheels(box, minute, false, m => send(day, m)));
   }

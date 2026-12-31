@@ -76,7 +76,7 @@ pub struct Dropdown {
 
 /// A line with what is chosen, which opens the phone's menu with all choices and a tick at this one. `chosen` counts from 0.
 ///
-///     v.dropdown("land", bone.Dropdown { label: "Country" }, ["Austria", "Malaysia"], s.land, bone.Style {}) { n => .Land(n) }
+///     v.dropdown("land", bone.Dropdown { label: "Country" }, ["Austria", "Norway"], s.land, bone.Style {}) { n => .Land(n) }
 pub fn View.dropdown<Msg>(mut v: View<Msg>, key: str, look: Dropdown, options: Vec<str>, chosen: Option<u64>, s: Style, send: |u64| -> Msg) {
     let c = v.colors()
     let now = if chosen is .Some(at) { if at < options.len() { options[at].clone() } else { "" } } else { "" }

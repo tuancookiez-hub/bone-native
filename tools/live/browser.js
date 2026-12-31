@@ -359,10 +359,19 @@ function sizes(r, asks) {
 
 function natural(v, room) {
   const android = phone().android;
-  if (v.kind === N.V_TEXT) { const s = getComputedStyle(v.el); return [parseFloat(s.width) || 0, parseFloat(s.height) || 0]; }
-  if (SWITCH.has(v.kind)) return android ? [52, 32] : (set.system || 26) >= 26 ? [63, 28] : [51, 31];
-  if (SPIN.has(v.kind)) return android ? [48, 48] : [20, 20];
-  if (v.kind === N.V_SLIDER) return [Math.min(room, 160), android ? 24 : 34];
+  if (v.kind === N.V_TEXT) {
+    const s = getComputedStyle(v.el), wide = parseFloat(s.width) || 0, high = parseFloat(s.height) || 0;
+    if (android || wide < room - 0.5 || !v.el.firstChild) return [wide, high];
+    // An iPhone makes a text of several lines only as wide as the longest of them.
+    const r = document.createRange(), k = zoom(); r.selectNodeContents(v.el);
+    let from = Infinity, to = -Infinity;
+    for (const b of r.getClientRects()) { from = Math.min(from, b.left); to = Math.max(to, b.right); }
+    const beside = side(v, N.K_PADDING_LEFT, N.K_PADDING_HORIZONTAL, N.K_PADDING) + side(v, N.K_PADDING_RIGHT, N.K_PADDING_HORIZONTAL, N.K_PADDING);
+    return [to > from ? Math.min(wide, (to - from) / k + beside) : wide, high];
+  }
+  if (SWITCH.has(v.kind)) return android ? [46.48, 27.05] : (set.system || 26) >= 26 ? [63, 28] : [51, 31];
+  if (SPIN.has(v.kind)) return [20, 20];
+  if (v.kind === N.V_SLIDER) return [Math.min(room, 160), android ? 17.9 : 34];
   if (WHEEL.has(v.kind)) return [Math.min(room, 320), android ? 180 : 216];
   if (FIELD.has(v.kind)) return [Math.min(room, 160), Math.ceil(lineHigh(v)) * (yes(v, N.K_MULTILINE) ? Math.max(1, v.el.value.split("\n").length) : 1)];
   return [Math.min(room, 100), 40];
@@ -384,13 +393,7 @@ const FIT = { [N.S_COVER]: "cover", [N.S_CONTAIN]: "contain", [N.S_STRETCH]: "fi
 const KEYBOARD = { [N.S_EMAIL_ADDRESS]: "email", [N.S_URL]: "url", [N.S_NUMBER_PAD]: "numeric", [N.S_DECIMAL_PAD]: "decimal", [N.S_PHONE_PAD]: "tel", [N.S_WEB_SEARCH]: "search" };
 const ROLE = { [N.S_BUTTON]: "button", [N.S_LINK]: "link", [N.S_HEADER]: "heading", [N.S_IMAGE]: "img", [N.S_SWITCH]: "switch", [N.S_CHECKBOX]: "checkbox", [N.S_PROGRESS]: "progressbar", [N.S_TAB]: "tab", [N.S_SLIDER]: "slider", [N.S_SEARCH]: "search", [N.S_ALERT]: "alert" };
 
-/** How much larger the letters are than the app says, because the person wants it so. A view around it may set an end to that. */
-function grown(v) {
-  let most = Infinity;
-  for (let e = v.el; e && e !== at("root"); e = e.parentNode) if (e.bone && has(e.bone, N.K_LETTER_MOST)) most = Math.min(most, val(e.bone, N.K_LETTER_MOST));
-  return Math.min(set.letters, most);
-}
-const lineHigh = v => val(v, N.K_LINE_HEIGHT, val(v, N.K_FONT_SIZE, 14) * (phone().android ? 1.171875 : 1.19336)) * grown(v);
+const lineHigh = v => val(v, N.K_LINE_HEIGHT, val(v, N.K_FONT_SIZE, 14) * (phone().android ? 1.171875 : 1.19336));
 
 function flow(text) {
   const n = list(text), stops = [];
@@ -407,14 +410,16 @@ function apple(size) {
 }
 
 function letters(v, s) {
-  const k = grown(v), size = v.p.get(N.K_FONT_SIZE);
-  if (size || v.kind !== N.V_SPAN) s.fontSize = val(v, N.K_FONT_SIZE, 14) * k + "px";
-  if (has(v, N.K_LINE_HEIGHT)) s.lineHeight = val(v, N.K_LINE_HEIGHT) * k + "px";
+  // The framework has made them as large as the person wants already, as on the phones.
+  const size = v.p.get(N.K_FONT_SIZE);
+  if (size || v.kind !== N.V_SPAN) s.fontSize = val(v, N.K_FONT_SIZE, 14) + "px";
+  if (has(v, N.K_LINE_HEIGHT)) s.lineHeight = val(v, N.K_LINE_HEIGHT) + "px";
+  else if (v.kind !== N.V_SPAN && !(val(v, N.K_FONT_FAMILY) >= N.NAME_COUNT)) s.lineHeight = lineHigh(v) + "px";
   if (has(v, N.K_FONT_WEIGHT)) s.fontWeight = WEIGHT[val(v, N.K_FONT_WEIGHT)] || "";
   const face = val(v, N.K_FONT_FAMILY);
   if (face !== undefined) s.fontFamily = face >= N.NAME_COUNT ? JSON.stringify(fonts[face] || "") + ", system-ui" : FONT[face] || "";
   // The room between the letters belongs to the phone's own font only.
-  const high = val(v, N.K_FONT_SIZE, 14) * k, own = !phone().android && (face === undefined || !(face in FONT) && face < N.NAME_COUNT);
+  const high = val(v, N.K_FONT_SIZE, 14), own = !phone().android && (face === undefined || !(face in FONT) && face < N.NAME_COUNT);
   if (own && (size || v.kind !== N.V_SPAN)) { const [way, room] = apple(high); s.fontVariationSettings = `"opsz" ${14 + 18 * way}`; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + room * high + "px"; }
   else if (has(v, N.K_LETTER_SPACING)) s.letterSpacing = val(v, N.K_LETTER_SPACING) + "px";
   if (has(v, N.K_FONT_STYLE)) s.fontStyle = "italic";

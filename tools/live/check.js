@@ -89,7 +89,7 @@ async function tryOut(code, most, seconds) {
       }
       const [w, h] = [b.w + 2 * slop, b.h + 2 * slop];
       if (!SWITCH.has(v.kind) && v.kind !== N.V_SLIDER && (w < 28 || h < 28)) fault("small", "small", words(v) || "a button without words", `too small for a finger. ${p.android ? "Google" : "Apple"} asks for ${least} x ${least}`);
-      if (!FIELD.has(v.kind) && !words(v) && !v.el.querySelector("[aria-label]") && b.h < p.height / 2) fault("small", "silent", `${SWITCH.has(v.kind) ? "a switch" : v.kind === N.V_SLIDER ? "a slider" : "a button"} at ${Math.round(b.x)}, ${Math.round(b.y)}`, "it has neither words nor a label, so a screen reader cannot say what it does");
+      if (!FIELD.has(v.kind) && !words(v) && !v.el.querySelector("[aria-label]") && !v.el.parentNode.closest?.("[aria-label]") && b.h < p.height / 2) fault("small", "silent", `${SWITCH.has(v.kind) ? "a switch" : v.kind === N.V_SLIDER ? "a slider" : "a button"} at ${Math.round(b.x)}, ${Math.round(b.y)}`, "it has neither words nor a label, so a screen reader cannot say what it does");
     }
   }
 
