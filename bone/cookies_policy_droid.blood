@@ -1,0 +1,32 @@
+/// Which cookies of a server Android keeps. Java asks before it puts one into its store, on the thread of the request, which waits for the answer. So this must not touch
+/// the app. That is true for each step of a request that is sent on to another server as well.
+///
+/// Java's own rules do two things wrong. It refuses a cookie that `www.shop.com` sets with `Domain=shop.com`, because it wants a dot in front. And where there is no
+/// dot it compares only the end of a name, so that one for bank.com goes to evilbank.com. With the dot both are right, so every cookie gets one here. Java has always
+/// sent one without a domain to the servers below too, and that stays.
+namespace bone
+
+/// Java asks whether it may keep a cookie.
+pub const AT_COOKIE: u32 = 2590
+
+pub const COOKIE_ASKS: Java = Java { at: 3767, on: c"java/net/CookieManager", name: c"<init>", sig: c"(Ljava/net/CookieStore;Ljava/net/CookiePolicy;)V" }
+
+/// The domain as Java compares it rightly. A server without a dot, such as localhost, has one of its own name.
+pub fn cookie_dotted(domain: str) -> str { if domain.starts_with(".") || !domain.contains(".") || domain.ends_with(".local") { domain.clone() } else { ".$domain" } }
+
+/// The domain under which `host` may set a cookie that it wants for `domain`, or None: only for itself and for what is above it, but not for a whole ending such as "com".
+pub fn cookie_domain(host: str, domain: str) -> Option<str> {
+    let h = person_small(host)
+    let d = person_small(if domain.starts_with(".") { domain[1..domain.len()].clone() } else { domain.clone() })
+    if h.len() == 0 || d.len() == 0 { return .None }
+    if h != d && d != "$h.local" && (!d.contains(".") || !h.ends_with(".$d")) { return .None }
+    .Some(cookie_dotted(d))
+}
+
+/// The answer to `AT_COOKIE`: `args` are the address and the cookie, which gets its dot here.
+pub fn Droid.cookie_may(d: Droid, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let o = d.item(args, 1)
+    let .Some(domain) = cookie_domain(d.str(d.obj(d.item(args, 0), COOKIE_URI_HOST, [0])), d.str(d.obj(o, COOKIE_DOMAIN, [0]))) else { return false }
+    d.run(o, COOKIE_SET_DOMAIN, [d.words(domain)])
+    true
+}

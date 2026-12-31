@@ -173,8 +173,9 @@ priv fn later_begin_desk(env: u64, me: u64, heard: u64) -> u64 needs { Vm, std.U
     }
     d.set(D_ACTIVITY, d.hold(d.whole()))
     d.set(D_SDK, d.later_version())
-    if HAS_COOKIES { d.cookies_on() }
     if !d.learn_ears(heard) { return 0 }
+    // Java asks a listener of ours about each cookie.
+    if HAS_COOKIES { d.cookies_on() }
     let _ = d.still(LATER_SET_NOTE, [d.words("bone.later"), d.words("${d.at}")])
     d.at
 }

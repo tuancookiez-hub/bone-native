@@ -377,6 +377,8 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
         if live_heard(d, e.kind, args) { return 0 }
         // On the thread of the database, which waits for the answer.
         if bone.HAS_DB && e.kind == bone.AT_DB_CURSOR { return d.db_cursor(e.what, args) }
+        // On the thread of a request, which waits too.
+        if bone.HAS_COOKIES && e.kind == bone.AT_COOKIE { return d.box_bool(d.cookie_may(args)) }
         if d.more_work(e.kind, e.what, args) { return 0 }
         let given = if e.kind >= 100 { d.more_answer(e.kind, name, args) } else { 0 }
         if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {
