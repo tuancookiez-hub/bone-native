@@ -222,7 +222,7 @@ pub fn Env.write(e: Env, mut w: Wire) {
     w.word(e.os)
     w.word(if e.full_day { 1 } else { 0 })
     w.word(if e.rtl { 1 } else { 0 })
-    if HAS_OTA { w.word(e.update) }
+    if HAS_OTA { w.word(e.update); w.word(if e.playing { 1 } else { 0 }) }
     if HAS_WORDS {
         w.word(e.tongue.a)
         w.word(e.tongue.b)

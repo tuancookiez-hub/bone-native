@@ -4,6 +4,8 @@
 
 Most of this has been seen working on an iPhone simulator and an Android emulator, some of it on one of the two only. None of it has run on a real phone yet.
 
+- **Updates by themselves, on Android:** `BoneUpdateAuto` of `true` in `Info.plist` lets an Android app ask when it starts, ask again when the person comes back, and ask again every fifteen minutes while it is in front. Without that key, and on the iPhone, only `v.updates` asks, as before. The usual `quiet` starts into an update at the next cold start, or when the app is out of sight and no sound plays. `BoneUpdateWhen` of `now` starts at once. A development build does not ask by itself.
+
 - **Strips from the right:** with `v.rtl`, `v.strip` begins at its right end and stops at its places from there. Only compiled and tested on a PC.
 - **A cross for screen readers:** the cross of `clear_button` is also an action of TalkBack, which cannot reach the cross itself. Only compiled.
 - **The phone's own bars:** `system: true` lets an iPhone draw a page's header, the tabs and sheets, with glass from iOS 26 on. Android takes the colors that the person chose. `v.glass` is glass for a button of your own.

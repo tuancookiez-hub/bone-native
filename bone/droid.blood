@@ -256,6 +256,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
 ) needs { Audio, Ruler, Vm, std.Unsafe } {
     let d = h.d
     let slot = (about & 0xFFFF_FFFF).to_u32()
+    let opening = !h.started
     let w = Wire {}
     if what >= AT_SERVICE && what <= AT_BROKEN || what == AT_TIMER && (slot == QUIET || slot == WATCH) {
         if HAS_PLAYER && h.player_night(mut w, what, about, args) {
@@ -313,6 +314,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             h.dress_all()
             if !far { h.list_again() }
             h.fresh = false
+            if HAS_OTA { h.ota_auto() }
             return
         }
     } else if !h.started {
@@ -386,6 +388,10 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         view_counts(mut w, slot, d.wheel_time(h.parts[slot.to_u64()].obj).to_f32())
     } else if what == AT_FLIP {
         view_counts(mut w, slot, if d.yes(d.item(args, 0), IS_ON, [0]) { 1.0 } else { 0.0 })
+    } else if HAS_OTA && what == AT_TIMER && slot == OTA_NEXT {
+        h.ota.armed = false
+        h.ota_auto()
+        return
     } else if HAS_OTA && what == AT_TIMER && (slot == OTA_WELL || slot == OTA_SWAP) {
         if !h.ota_run_timer(mut w, slot, draw, on) { return }
     } else if what == AT_TIMER {
@@ -443,6 +449,8 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         d.end_job(about)
     }
     h.send(move w, draw, on)
+    if HAS_OTA && (opening || what == AT_RESUME) { h.ota_auto() }
+    if HAS_OTA && what == AT_SLEEP { h.ota_auto_swap() }
     if what == AT_PULL && h.grip != TELL_FREE && d.int(d.item(args, 1), ACTION, [0]) == 2 { d.set(D_PULL, 1) }
     if what == AT_FRAME && !h.waiting { h.last = 0.0 }
     d.keep_focus()
@@ -498,6 +506,7 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
         // That of the app's own language, or of the phone's: 1 when from the right.
         rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { d.int(config, RTL_PHONE, [0]) == 1 })
         update: if HAS_OTA { h.far.number } else { 0 }
+        playing: if HAS_OTA { ota_hears_sound(h.sound.playing, HAS_PLAYER && h.player.leads, h.player.wants) } else { false }
         fold: if HAS_FOLD { h.fold.points(scale) } else { Fold {} }
         yours: if HAS_BARS { d.phone_colors(config) } else { PhoneColors {} }
     }

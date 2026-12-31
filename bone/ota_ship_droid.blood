@@ -216,8 +216,8 @@ pub fn DroidHost.ota_ship_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, met
     }
     if method != "look" || token == 0 { return .No }
     let (now, wait) = ota_call(args)
-    let anew = d.get(D_OTA) & OTA_AGAIN != 0
-    d.set(D_OTA, d.get(D_OTA) & 0xFFFF_FFFF)
+    let (anew, again) = ota_after_restart(token, d.get(D_OTA) & OTA_AGAIN != 0)
+    if !again { d.set(D_OTA, d.get(D_OTA) & 0xFFFF_FFFF) }
     let what = h.ota_step(OtaErrand { kind: .Look, here: d.ota_mine(), token, now, anew })
     d.later(AT_OTA_LATE, h.ota.ask.turn.to_u64(), (wait * 1000.0).to_i64())
     if h.ota_do(move what) is .Some(say) { reply_later(mut h.replies, say.0, true, say.1) }
@@ -237,7 +237,13 @@ priv fn DroidHost.ota_do<S, Msg>(mut h: DroidHost<S, Msg>, move what: OtaDo) -> 
     let d = h.d
     match move what {
         .Rest => .None
-        .Say { token, text } => .Some((token, text))
+        .Say { token, text } => {
+            h.ota_auto_next()
+            if token == OTA_AUTO {
+                h.ota_auto_ready(text)
+                .None
+            } else { .Some((token, text)) }
+        }
         .Restart => {
             d.set(D_OTA, d.get(D_OTA) | OTA_AGAIN)
             h.ota_restart()
@@ -311,4 +317,33 @@ pub fn DroidHost.ota_ship_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, w
         return true
     }
     false
+}
+
+/// Asks for an update, and looks again later. The app need not call `v.updates` for this.
+pub fn DroidHost.ota_auto<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if !ota_may_ask(h.away) || h.ota.ask.underway() { return }
+    let now: u32 = if ota_auto_now() { 1 } else { 0 }
+    let _ = h.ota_ship_call(OTA_AUTO, "look", "[$now,3.0]")
+}
+
+/// After an answer that did not start the app anew, look again in a while. One timer only, and none while nobody looks.
+priv fn DroidHost.ota_auto_next<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if !ota_may_ask(h.away) { return }
+    let (armed, post) = ota_timer_arm(h.ota.armed)
+    h.ota.armed = armed
+    if post { h.d.later(AT_TIMER, OTA_NEXT.to_u64(), OTA_EVERY.to_i64()) }
+}
+
+/// A quiet update that is ready starts the app anew only when nobody looks and no sound plays.
+priv fn DroidHost.ota_auto_ready<S, Msg>(mut h: DroidHost<S, Msg>, text: str) needs { Vm, std.Unsafe } {
+    if ota_said(text).what != .Ready { return }
+    h.ota_auto_swap()
+}
+
+/// Starts into a waiting update when the quiet rules allow it.
+pub fn DroidHost.ota_auto_swap<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let playing = ota_hears_sound(h.sound.playing, HAS_PLAYER && h.player.leads, h.player.wants)
+    if !ota_may_swap(h.away, playing) { return }
+    let ready = h.d.ota_send(OtaErrand { kind: .Waits, here: h.d.ota_mine(), number: h.d.ota_running() }).yes
+    if ready { let _ = h.ota_do(.Restart) }
 }

@@ -377,7 +377,7 @@ In a test, `t.sock_opens("chat")`, `t.sock_says("chat", "hi")`, `t.sock_closes("
 ### Updates without a store
 
 An app can bring its own code up to date: it asks while its first page plays, loads the update, and starts anew into it. [`examples/update`](examples/update/app.blood) does that, and shows the number of the
-update at the bottom left.
+update at the bottom left. On Android only, `BoneUpdateAuto` of `true` lets the framework ask by itself.
 
 ```blood
 v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.what) }
@@ -386,6 +386,7 @@ v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.
 - It asks while `draw` has it. The answer is `.Nothing`, `.Ready`, `.Late` or `.Failed`, with `u.number`, `u.note` and `u.why`. After `wait` seconds it is `.Late` in any case, and the download goes on for the
   next start. With `now` the app starts into an update at once; without it at the next start, or when you call `cmds.use_update()`.
 - `v.env.update` is the number that runs, and 0 the version from the store.
+- On Android, `BoneUpdateAuto` of `true` asks by itself. Without it, and on the iPhone, only `v.updates` asks. A development build does not ask by itself.
 
 To publish one you need the program `openssl`, which comes with Git for Windows, on a Mac also `brew install llvm lld`, because Apple's compiler cannot make WebAssembly, and any web server with https that shows a folder:
 
@@ -403,6 +404,8 @@ The private key stays in `~/.bone/keys`, outside your project. Whoever has it ca
 | `BoneUpdateURL` | the folder on your server, with https |
 | `BoneUpdateKey` | your public key. Both are in the compiled app, so an update cannot change them |
 | `BoneUpdateNumber` | for a new version in the stores: the last update that it has in it already. Phones then take only later ones |
+| `BoneUpdateWhen` | Android, with `BoneUpdateAuto`: `quiet` (the usual) or `now`. Quiet waits until nobody looks and no sound plays |
+| `BoneUpdateAuto` | Android only. `true` lets the framework ask by itself. Without it, false |
 
 - **Checked twice.** An app takes only what was signed with your key, for this app, with a higher number than it ever had, and with the right size and SHA-256. It checks the signature and the sum again before
   each start.

@@ -74,7 +74,8 @@ def ffi(folder):
 
 
 def ota_words(info):
-    """Where updates come from and whose they are, for an app that calls `v.updates`. An update can not change these, because they are in the compiled app.
+    """Where updates come from and whose they are. An app with `BoneUpdateURL` and `BoneUpdateKey` takes them, also without `v.updates`.
+    An update can not change these, because they are in the compiled app.
     BONE_UPDATE_LOCAL=http://10.0.2.2:8377 (localhost for the simulator) builds an app that asks this computer instead, for trying it. Only such a one
     does without https. BONE_UPDATE_KEY may then name another public key."""
     url = key = name = ""
@@ -86,17 +87,28 @@ def ota_words(info):
         if local and not re.fullmatch(r"http://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(/[\w./~-]*)?", local):
             sys.exit(f"BONE_UPDATE_LOCAL is for this computer, such as http://10.0.2.2:8377, and not {local}")
         if not local and not re.fullmatch(r"https://[\w.-]+(:\d+)?(/[\w./~%-]*)?", url):
-            sys.exit("v.updates needs the folder of the updates in Info.plist, as BoneUpdateURL. It begins with https://")
+            sys.exit("Updates need the folder of the updates in Info.plist, as BoneUpdateURL. It begins with https://")
         try:
             whole = base64.b64decode(key, validate=True)
         except ValueError:
             whole = b""
         if len(whole) != 91 or whole[:27].hex() != "3059301306072a8648ce3d020106082a8648ce3d03010703420004":
-            sys.exit("v.updates needs your public key in Info.plist, as BoneUpdateKey. `bone update keys` makes one and says what to write.")
+            sys.exit("Updates need your public key in Info.plist, as BoneUpdateKey. `bone update keys` makes one and says what to write.")
         if not re.fullmatch(r"[\w.-]+", name) or not isinstance(base, int) or not 0 <= base < 4_000_000_000:
-            sys.exit("v.updates needs a CFBundleIdentifier in Info.plist, and BoneUpdateNumber is a whole number.")
+            sys.exit("Updates need a CFBundleIdentifier in Info.plist, and BoneUpdateNumber is a whole number.")
+        when = info.get("BoneUpdateWhen", "quiet")
+        if when not in ("quiet", "now"):
+            sys.exit("BoneUpdateWhen in Info.plist is quiet or now. Without it, quiet: the update waits until nobody looks and no sound plays.")
+        auto = info.get("BoneUpdateAuto", False)
+        if auto not in (True, False):
+            sys.exit("BoneUpdateAuto in Info.plist is true or false. Without it, false: the app asks only with v.updates.")
+        if auto and not url:
+            sys.exit("BoneUpdateAuto needs BoneUpdateURL and BoneUpdateKey in Info.plist.")
+    else:
+        when, auto = "quiet", False
     return [f'pub const OTA_URL: str = "{url}"', f'pub const OTA_KEY: str = "{key}"', f'pub const OTA_APP: str = "{name}"',
-            f"pub const OTA_BASE: u32 = {base}", f"pub const OTA_LOCAL: bool = {'true' if local else 'false'}"]
+            f"pub const OTA_BASE: u32 = {base}", f"pub const OTA_LOCAL: bool = {'true' if local else 'false'}",
+            f'pub const OTA_WHEN: str = "{when}"', f"pub const OTA_AUTO_ON: bool = {'true' if auto else 'false'}"]
 
 
 def own(kind, code):
@@ -196,8 +208,9 @@ def parts():
         out = [line.replace("HAS_PERSON: bool = false", "HAS_PERSON: bool = true") for line in out]
     # Bone Player runs other apps, so it has all parts that need no account and no key of Info.plist that it lacks. See bone/ota_play.blood.
     play = bool(info.get("BonePlayer"))
-    # Updates without a store bring their own calls of the internet.
-    ota = bool(re.search(r"\.updates\(", code))
+    # Updates without a store bring their own calls of the internet. Keys alone are enough for an app that asks with v.updates.
+    # BoneUpdateAuto, off by default, lets Android ask by itself.
+    ota = bool(re.search(r"\.updates\(", code) or info.get("BoneUpdateURL") or info.get("BoneUpdateKey") or info.get("BoneUpdateAuto") or os.environ.get("BONE_UPDATE_LOCAL"))
     words = book(source, folders)
     write("bone/wordbook.blood", words.blood())
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
