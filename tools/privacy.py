@@ -2,6 +2,7 @@
 
     python tools/privacy.py check APP            looks through what the app says, before anything takes long
     python tools/privacy.py write APP NAME.app   writes the file into the finished app and into each extension in it
+    python tools/privacy.py answers APP          what to write into the forms of both stores about what the framework itself sends
     python tools/privacy.py sure APP NAME.app    stops when a reason is missing. For tools/testflight.sh, because Apple would refuse the app
 
 A few calls need a reason in that file. Which of them an app has is read from the finished program itself: the linker has left out what nobody calls,
@@ -10,6 +11,8 @@ so an app without a part does not name it either. What people should know about 
     BoneCollects   a table: the kind of data, and for it `for` (a list of purposes), `linked` to the person or not, and `tracking` when it is used for that
     BoneTracks     the addresses that are used for tracking, as a list
     BoneReasons    codes of Apple for calls that the build cannot explain by itself, as a list
+
+An app with BoneCrashURL sends reports of crashes, and this says so by itself.
 
 An add-on brings its own in ios/PrivacyInfo.xcprivacy, and so can an app: a file PrivacyInfo.xcprivacy beside its Info.plist.
 
@@ -169,6 +172,9 @@ def said(app):
     for code in codes:
         if code not in known:
             raise Wrong(f"Info.plist: {code} in BoneReasons is none of Apple's reasons. There are: {', '.join(known)}")
+    if info.get("BoneCrashURL"):
+        # See bone/crash_send.blood. The app and its framework, the system, the model and the language say nothing about who it was.
+        out.take("CrashData", ["AppFunctionality"], False, False)
     if (app / NAME).is_file():
         out.add(read((app / NAME).read_bytes(), str(app / NAME)))
     for file in sorted((ROOT / "build/addons").glob(f"*/ios/{NAME}")):
@@ -218,7 +224,39 @@ def explain(kind):
             "  What each means: https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype")
 
 
+def answers(app):
+    """What the forms of the stores want to hear about what the framework itself sends. What the app sends besides, only its developer knows."""
+    info = plistlib.loads((pathlib.Path(app) / "Info.plist").read_bytes())
+    if not info.get("BoneCrashURL"):
+        return "Bone Native sends nothing away from a phone in this app. What your own code sends is for you to say."
+    choice = "yes, the person can choose: the app asks first (BoneCrashAsk)" if info.get("BoneCrashAsk") else "no choice, unless your app has a switch with cmds.crashes_allow"
+    return f"""This app sends reports of crashes to {info["BoneCrashURL"]} (BoneCrashURL). What your own code sends comes on top.
+
+App Store Connect, App Privacy
+  Do you collect data from this app?       Yes
+  Kind of data                             Diagnostics: Crash Data
+  Used for                                 App Functionality
+  Linked to the identity of the person     No
+  Used for tracking                        No
+  The file PrivacyInfo.xcprivacy in the app says the same by itself.
+
+Google Play, Data safety
+  Does your app collect any of the data?   Yes
+  Encrypted on its way                     Yes, the build takes only https
+  Kind of data                             App info and performance: Crash logs. The model, the system and the language are in the same report: Diagnostics
+  Collected or shared                      Collected. Shared only when you give the reports to somebody else
+  Processed only for a moment              No, your receiver keeps them
+  Required, or may the person choose       {choice}
+  Why                                      App functionality
+
+Your privacy policy names it too: what is in a report, where it goes, and how long you keep it.
+This holds for the receiver of `bone crashes serve`, which writes no addresses of phones down. A web server in front of it may do so: switch that off there."""
+
+
 def main(words):
+    if len(words) == 2 and words[0] == "answers":
+        print(answers(words[1]))
+        return
     if len(words) < 2 or words[0] not in ("check", "write", "sure") or words[0] != "check" and len(words) != 3:
         sys.exit(__doc__)
     own, codes = said(words[1])

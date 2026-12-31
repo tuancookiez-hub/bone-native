@@ -247,19 +247,19 @@ pub fn Runtime.crash_keeps<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
 priv fn crash_lasts_put(at: u64) needs { CrashKit } {
     if at == 0 { return }
     let found = std.hot.try_with_box_mut<CrashPost, (bool, str)>(at) { mut p =>
-        let fresh = p.fresh
-        p.fresh = false
-        (fresh, if fresh { p.lasts() } else { "" })
+        (p.fresh, if p.fresh { p.lasts() } else { "" })
     }
     let .Some(one) = found else { return }
     if !one.0 { return }
     let text = std.bytes.of_str(one.1)
     // The first time before any message, so that the box is known when the first one stops the app.
     let box: [u64; 1] = [at]
-    let _ = CrashKit.write_at(CRASH_FILE, box, 8, CRASH_BOX)
+    // An iPhone opens the file a moment after the start.
+    if CrashKit.write_at(CRASH_FILE, box, 8, CRASH_BOX) != 8 { return }
     let long: [u64; 1] = [text.len()]
     let _ = CrashKit.write_at(CRASH_FILE, long, 8, CRASH_LAST)
     let _ = CrashKit.write_bytes(CRASH_FILE, text, text.len(), CRASH_LAST + 8)
+    let _ = std.hot.try_with_box_mut<CrashPost, ()>(at) { mut p => p.fresh = false }
 }
 
 /// Blood has stopped the app. Called by `crash_stop`.

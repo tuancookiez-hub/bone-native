@@ -20,6 +20,8 @@
     bone new-addon NAME           makes one of your own, in Blood. Also: --native for one with Swift and Java
     bone addon-libs FOLDER        writes the checksums of the libraries that your add-on for Android names
     bone upgrade [APP]            what a new version of Blood wants of the app: shows it, and corrects names after a yes. Also: --show and --yes
+    bone slow [APP]               what makes the app slow, page by page, without a phone. See: bone slow --help
+    bone crashes [APP]            the reports of crashes from all phones, the same fault in one line. Also: show N, serve. See: bone crashes --help
     bone doctor                   what this computer lacks
     bone version                  the version of Bone Native
 
@@ -222,6 +224,12 @@ def main():
             return fits.main(words, take_app, kept)
         except addons.Wrong as error:
             sys.exit(str(error))
+    if what == "crashes":
+        import crashes
+        return crashes.main(words, take_app, is_app)
+    if what == "slow":
+        import slow
+        return slow.main(words, take_app, need)
     if what == "replay":
         import replay
         return replay.main(words, take_app)
