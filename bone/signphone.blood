@@ -246,16 +246,6 @@ priv fn sign_asked(sheet: u64) -> (str, str) needs { Kit } {
     if t.len() == 2 { (t[0].clone(), t[1].clone()) } else { ("", "") }
 }
 
-/// Bytes that are a text.
-priv fn sign_bytes(data: u64) -> str needs { Kit } {
-    if data == 0 { return "" }
-    let text = Kit.text_of(Kit.alloc(Kit.class(c"NSString")), Obj { raw: data }, 4)
-    if text == 0 { return "" }
-    let out = addon_text(text)
-    Kit.release(Obj { raw: text })
-    out
-}
-
 @c_fn("bone_sign_apple_done")
 pub fn sign_apple_done(this: u64, cmd: u64, sheet: u64, answer: u64) {
     provide { std.Unsafe } { provide { Kit, SignKit } {
@@ -275,7 +265,7 @@ pub fn sign_apple_done(this: u64, cmd: u64, sheet: u64, answer: u64) {
                     person.push(part)
                 }
             }
-            let done = Signed { name, nonce, person, user: addon_text(SignKit.user(o)), email: addon_text(SignKit.email(o)), id_token: sign_bytes(SignKit.id_token(o)), code: sign_bytes(SignKit.code_for_server(o)) }
+            let done = Signed { name, nonce, person, user: addon_text(SignKit.user(o)), email: addon_text(SignKit.email(o)), id_token: ota_text_in(SignKit.id_token(o)), code: ota_text_in(SignKit.code_for_server(o)) }
             sign_tell("say", [SignNews.Done(done).text()])
         }
         Kit.end_pool(pool)
@@ -301,7 +291,7 @@ pub fn sign_came(block: u64, data: u64, answer: u64, error: u64) {
         let pool = Kit.pool()
         let id = std.ffi.MutPtr.from_raw<u64>(block + 40).read() & 0xFFFF_FFFF
         let a = net_result(data, answer, error)
-        sign_tell("came", ["$id", "${a.status}", if a.status == 0 { a.why.clone() } else { sign_bytes(a.bytes) }])
+        sign_tell("came", ["$id", "${a.status}", if a.status == 0 { a.why.clone() } else { ota_text_in(a.bytes) }])
         Kit.end_pool(pool)
     } }
 }
