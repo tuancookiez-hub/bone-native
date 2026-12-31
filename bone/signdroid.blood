@@ -7,8 +7,6 @@ namespace bone
 priv const AT_SIGN_CAME: u32 = 3600
 priv const AT_SIGN_WORK: u32 = 3690
 
-priv const SIGN_NEW_RANDOM: Java = Java { at: 3600, on: c"java/security/SecureRandom", name: c"<init>", sig: c"()V" }
-priv const SIGN_RANDOM_FILL: Java = Java { at: 3601, on: c"java/security/SecureRandom", name: c"nextBytes", sig: c"([B)V" }
 priv const SIGN_NEW_BUNDLE: Java = Java { at: 3602, on: c"android/os/Bundle", name: c"<init>", sig: c"()V" }
 priv const SIGN_PUT_BINDER: Java = Java { at: 3603, on: c"android/os/Bundle", name: c"putBinder", sig: c"(Ljava/lang/String;Landroid/os/IBinder;)V" }
 priv const SIGN_PUT_TRUTH: Java = Java { at: 3604, on: c"android/os/Bundle", name: c"putBoolean", sig: c"(Ljava/lang/String;Z)V" }
@@ -26,12 +24,7 @@ pub fn DroidHost.sign_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, method:
     let d = h.d
     let random: Vec<u8> = []
     if method == "in" || method == "apple" {
-        let bytes = d.new_bytes(SIGN_RANDOM)
-        let from = d.make(SIGN_NEW_RANDOM, [0])
-        if bytes != 0 && from != 0 {
-            d.run(from, SIGN_RANDOM_FILL, [bytes])
-            random = d.read_bytes(bytes, SIGN_RANDOM)
-        }
+        random = d.sock_throw(d.make(SOCK_DICE, [0]), SIGN_RANDOM)
         // Zeros would mean that nothing was filled in.
         if !random.any({ x => x != 0 }) { random = [] }
     }

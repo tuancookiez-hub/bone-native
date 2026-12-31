@@ -121,7 +121,7 @@ priv fn Droid.sock_read(d: Droid, from: u64, piece: u64, mut fault: u64) -> Vec<
 }
 
 /// Bytes that nobody can guess.
-priv fn Droid.sock_throw(d: Droid, dice: u64, n: u64) -> Vec<u8> needs { Vm, std.Unsafe } {
+pub fn Droid.sock_throw(d: Droid, dice: u64, n: u64) -> Vec<u8> needs { Vm, std.Unsafe } {
     if dice == 0 { return [] }
     let a = d.new_bytes(n)
     d.run(dice, SOCK_THROW, [a])
