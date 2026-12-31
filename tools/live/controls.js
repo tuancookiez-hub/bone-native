@@ -50,9 +50,11 @@ function month(e, day, least, most, choose) {
   const go = by => { const d = dated(y, m + by, 1); e.month = [d.getUTCFullYear(), d.getUTCMonth() + 1]; box.remove(); month(e, day, least, most, choose); e.prepend(e.querySelector(".month")); };
   bit("before", top, "", "button").onclick = () => go(-1); bit("after", top, "", "button").onclick = () => go(1);
   let from = 0; try { const l = new Intl.Locale(spoken()); from = (l.getWeekInfo?.() ?? l.weekInfo).firstDay % 7; } catch { /* Sunday then. */ }
-  const grid = bit("grid", box);
+  // The month keeps its height: six weeks stand closer together than five.
+  const grid = bit("grid", box), before = (first.getUTCDay() - from + 7) % 7, weeks = Math.ceil((before + days) / 7);
+  grid.style.setProperty("--week", (weeks > 5 ? 38 : 45.5) + "px");
   for (let i = 0; i < 7; i++) bit("week", grid, said(dated(2027, 3, 7 + (from + i) % 7), { weekday: phone().android ? "narrow" : "short" }));
-  for (let i = (first.getUTCDay() - from + 7) % 7; i > 0; i--) bit("none", grid);
+  for (let i = before; i > 0; i--) bit("none", grid);
   const number = (a, b, c) => a * 10000 + b * 100 + c;
   for (let d = 1; d <= days; d++) {
     const n = number(y, m, d), b = bit(n === number(...day) ? "day chosen" : "day", grid, String(d), "button");
