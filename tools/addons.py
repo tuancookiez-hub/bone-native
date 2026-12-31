@@ -12,7 +12,7 @@ examples/addons/README.md. An app has its add-ons in the folder `addons`, and be
 content. A build takes nothing that does not fit it.
 
 Nothing of an add-on is ever run here: it is read, copied and compiled. There is no script in one that anybody would call."""
-import hashlib, io, json, os, pathlib, plistlib, re, shutil, subprocess, sys, tempfile, urllib.error, urllib.request, zipfile
+import hashlib, io, json, os, pathlib, plistlib, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
 import xml.etree.ElementTree as xml
 
 import addon_more
@@ -1017,6 +1017,16 @@ def nothing_lost(name, target, lock, new):
                     f"If you do not need them: `bone remove {name}`. Then add it anew.")
 
 
+def put(folder, target):
+    """Moves a new folder to its place. On Windows a scanner may still hold a file that was just written, so it tries for some seconds."""
+    for _ in range(20):
+        try:
+            return os.replace(folder, target)
+        except PermissionError:
+            time.sleep(0.25)
+    os.replace(folder, target)
+
+
 def add(words, take_app):
     said = flags(words, "--yes")
     if not words:
@@ -1091,7 +1101,7 @@ def add(words, take_app):
                 file.write_bytes(data)
             if target.is_dir():
                 shutil.rmtree(target)
-            os.replace(pathlib.Path(part) / addon.name, target)
+            put(pathlib.Path(part) / addon.name, target)
     lock[addon.name] = {"version": addon.version, "from": origin, **({"commit": commit} if commit else {}), "sha256": sum_}
     write_lock(app, lock)
     print(f"{addon.name} is in {target}. In your code: cmds.ask_addon(\"{addon.name}.…\", …), or what its README says.")
