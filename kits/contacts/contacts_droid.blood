@@ -59,8 +59,9 @@ pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHea
         if from == 0 { a.answer(id, true, found_text("", [], false)) } else { a.job(id, "picked [${it.wants},${bone.quoted(d.str(from))}]") }
     }
     if heard.name == "allowed" && heard.what == ASKED_PERSON {
-        it.asked = true
-        let m = droid_may(a, true)
+        // An empty list: another question was on the screen, and nobody has seen this one.
+        if a.d.count_items(heard.args) > 0 { it.asked = true }
+        let m = droid_may(a, it.asked)
         for w in std.mem.take(mut it.waits) {
             if w.what == "ask" {
                 a.answer(w.id, true, may_text(m))
@@ -364,6 +365,8 @@ priv fn change_rows(a: bone.AddonDroid, p: Person, mut why: str) -> str needs { 
             let label = label_of(two, three, phone)
             let stays = false
             for l in if phone { p.phones.clone() } else { p.mails.clone() } { if tight(l.text) == tight(one) && l.label == label { stays = true } }
+            // The same number in another account under another label: `details` shows only the first, so the app has never seen this one.
+            if !stays && ((if phone { phones.clone() } else { mails.clone() }).any { x => x.ends_with(" ${tight(one)}") }) { stays = true }
             if !stays { end_step(d, steps, step_at(d, row, true)) } else if phone { phones.push("$label ${tight(one)}") } else { mails.push("$label ${tight(one)}") }
         }
     }
