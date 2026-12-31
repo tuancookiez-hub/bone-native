@@ -81,9 +81,10 @@ def kept(work):
 def test(words):
     app = take_app(words)
     need(doctor.code()[1], "A test")
+    import explain
     blood = doctor.blood()
     return kept(lambda: run([sys.executable, "tools/names.py", app], stdout=subprocess.DEVNULL) or run([*blood, "pkg", "lock"], stdout=subprocess.DEVNULL)
-                or run([*blood, "test", *words]))
+                or explain.run([*blood, "test", *words], ROOT))
 
 
 def built(app, phone, kind, bundle):

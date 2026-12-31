@@ -28,6 +28,7 @@ BONE_PROFILE     for `phone`: the .mobileprovision file that knows the app and t
 import argparse, json, os, pathlib, plistlib, queue, re, secrets, shutil, socket, struct, subprocess, sys, tempfile, threading, time, zlib
 
 import doctor
+import explain
 import look_in
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -512,7 +513,7 @@ class Build:
         text = "\n".join(line.replace("app/", "") if re.search(r"\bapp/[\w/]+\.blood", line) else line for line in lines)
         first = re.search(r"([\w/]+\.blood)(?: at [\w/.]+)?:(\d+):(\d+)", text)
         head = f"{first[1]}, line {first[2]}\n\n" if first else ""
-        return head + "\n".join(text.split("\n")[:int(os.environ.get("BONE_LINES", 40))])
+        return head + "\n".join(text.split("\n")[:int(os.environ.get("BONE_LINES", 40))]) + explain.below(text)
 
     def make(self, what):
         """Builds with `what`, a function that returns a finished process. Tries without the state when only that is the trouble."""
