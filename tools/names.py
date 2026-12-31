@@ -96,7 +96,7 @@ def ota_words(info):
         if not re.fullmatch(r"[\w.-]+", name) or not isinstance(base, int) or not 0 <= base < 4_000_000_000:
             sys.exit("v.updates needs a CFBundleIdentifier in Info.plist, and BoneUpdateNumber is a whole number.")
     return [f'pub const OTA_URL: str = "{url}"', f'pub const OTA_KEY: str = "{key}"', f'pub const OTA_APP: str = "{name}"',
-            f"pub const OTA_BASE: u32 = {base}", f"pub const OTA_LOCAL: bool = {'true' if local else 'false'}"]
+            f"pub const OTA_BASE: u32 = {base}", flag("OTA_LOCAL", local)]
 
 
 def own(kind, code):
@@ -116,6 +116,8 @@ def own(kind, code):
 def has_own(name, code):
     kind = {"work": r"\w+: bone\.Work", "away": r"mut \w+: bone\.Away"}[name]
     return bool(re.search(rf"^pub fn {name}\({kind}\)", code, re.M))
+
+
 # What Bone Player cannot lend to an app: shops, push, signing in and add-ons belong to the app itself, and work without the app to its Info.plist.
 NOT_PLAYED = ("SHOP", "SIGN", "LATER", "REFRESH", "AUDIO", "ADDON", "OWN_JAVA", "DEVICE_TRACK", "CRASH")
 
@@ -136,6 +138,75 @@ def by_hand(info, out):
     return [re.sub(r"^(pub const HAS_(\w+): bool = )false$", lambda m: m[1] + ("true" if m[2] in more else "false"), line) for line in out]
 
 
+def flag(name, yes):
+    return f"pub const {name}: bool = {'true' if yes else 'false'}"
+
+
+# The parts that are seen in the app's code, each with the sign of it. Behind every name of a call stands a bracket, see `parts`.
+SIGNS = (
+    # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
+    ("NET", r"\.fetch\(|\.image\(|\.picture(?:_icon|_ahead)?\(|\.pictures_ahead\(|\.updates\(|\"http\"|" + field("picture|picture_on")), ("LOOKS", field("color_to|outline|glow")), ("BLIP", r"\.blip\("), ("LOG", r"\.log\(|\"console\""), ("KEEP", r"\.keep_state\("),
+    # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
+    ("AREA", field("press_area")), ("TOUCHES", r"\.touches\(|\.tip\(|\.fly\(|" + field("open_behind|system")), ("CLEAR", r"\.header_search\(|" + field("clear_button")),
+    ("FILL", field("purpose")), ("SELECT", field("selectable")), ("TEST_NAME", r"\.test_name(?:_of)?\("),
+    # Pictures with looks, and GIFs that move.
+    ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", field("moving")),
+    # Rare looks of a box, and other colors for a picture.
+    ("PAINT", r"\.(?:gradient|mask|shadows|dashed|turned|mixed)\("), ("FILTER", r"\bbone\.Filter\b"),
+    # Parts of a page that are drawn only when their value changes, see bone/kept.blood.
+    ("KEPT", r"\.keep_drawn\("),
+    # Two taps, and Android's ripple.
+    ("TWICE", r"\.on_double_press\("), ("RIPPLE", r"\.ripple\("),
+    # Links in a text.
+    ("FINDS", r"\.linked\("),
+    # The cursor, who has the keyboard, lines that shrink, and a limit for large text.
+    ("TYPING", r"\.(?:on_marked|on_keyboard|mark|mark_all|fitting|most_letters)\("),
+    # Blur behind a view.
+    ("BLUR", r"\.blur_behind\(|\.glass\(|" + field("system")),
+    # The phone's own bars, its glass and its colors, see bone/bars.blood.
+    ("BARS", r"\.glass\(|\.yours\b|" + field("system")),
+    # Views that come and go, and layouts that slide.
+    ("ANIMATE", r"\.(?:animate(?:_bouncy|_for)?|comes|goes|fly)\("),
+    # Views that an add-on makes, see bone/own_view.blood.
+    ("OWN", r"\.own_view\("),
+    # Where the phone folds, see bone/fold.blood. Two pages side by side keep clear of it.
+    ("FOLD", r"\.(?:phone_fold\(|on_fold\(|at_fold\(|side_by_side\()"),
+    # A screen inside another app, see bone/inside.blood. tools/inside.py says so too.
+    ("INSIDE", r"\.(?:on_host|tell_host)\(" if os.environ.get("BONE_INSIDE") != "1" else ""),
+    # What flies from page to page, see bone/fly.blood.
+    ("FLY", r"\.fly\("),
+    # More for a screen reader, and what the person has switched on.
+    ("READER", r"\.(?:action|on_adjust|unheard|read_order|language)\(|\brole\(\s*\.(?:Tab|Slider|Search|Alert)\b|(?<=\.)(?:reader|bold_text|more_contrast|less_clear)\b|" + field("reader|bold_text|more_contrast|less_clear|clear_button")),
+    # The phone's menus and choices from below, see bone/menu.blood.
+    ("MENU", r"\.(?:menu|hold_menu|action_sheet|dropdown)\("),
+    # Light or dark signs at the top, for which the iPhone asks the page.
+    ("STATUS", r"\.status_bar\("),
+    # What a page asks of the whole screen, and a search field in its header.
+    ("HOLD", r"\.(?:hide_status_bar|lock_direction)\("), ("SEARCH", r"\.header_search\("), ("SPLIT", r"\.side_by_side\("),
+    # The look of the whole app, see bone/theme.blood.
+    ("THEME", r"\.theme\("),
+    # What lists tell the app.
+    ("HEARS", r"\.(?:on_scroll|on_rows|on_near_top|on_near_end|pages|pages_by)\("),
+    # Views that the phone moves along with a page.
+    ("PAGES", r"\.pages(?:_by)?\(|" + field("paging|snap|fast")), ("ZOOM", r"\.zoom\("),
+    ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\(|" + field("system")),
+    # A free canvas, and shaders.
+    ("SKETCH", r"\.sketch(?:_with)?\("),
+    # The menu on the icon, and things from other apps and for them.
+    ("ICON", r"\.(?:icon_menu|on_icon_menu)\("), ("SHARED", r"\.on_shared\("), ("DROP", r"\.(?:on_drop|on_drop_over|drags)\("),
+    # Areas, circles, pictures and joined pins of maps, and the part that is seen.
+    ("MAPS", r"\b(?:MapArea|MapCircle)\b|\.join_pins\s*=(?!=)|\bjoin_pins\s*:|\.(?:map_fit|map_fit_spots|on_map_part)\(|\bMapPin\s*\{[^}]*\bpicture:"),
+    # Subtitles, and the small window of a film.
+    ("CUES", r"\.video_words\("), ("SMALL", r"\.video_small\("),
+    # Real keys, the pencil and the mouse, and a right click for a menu.
+    ("KEYS", r"\.(?:shortcut|key_moves)\("), ("POINTER", r"\.(?:on_pen|on_hover|on_wheel)\("), ("RIGHT", r"\.hold_menu\("),
+    # Movements that the phone carries out alone.
+    ("GLIDE", r"\.(?:glide|holds_finger|with_finger|with_keyboard)\("),
+    ("SHADE", r"\.shade(?:_with)?\("),
+    ("RTL", r"\.(?:rtl|is_rtl)\b|" + field("padding_start|padding_end|margin_start|margin_end")),
+)
+
+
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
@@ -150,27 +221,27 @@ def parts():
                 continue
             text = file.read_text("utf-8")
             # What a comment names is not used.
-            # `v.on_shared { it => .. }` is the same call as `v.on_shared({ it => .. })`, and all signs below look for the bracket.
+            # `v.on_shared { it => .. }` is the same call as `v.on_shared({ it => .. })`, and all signs look for the bracket.
             code += re.sub(r"(\.[a-z]\w*)(\s*\{\s*(?:mut |move )*\w+(?:\s*,[^{}=]*)?\s*=>)", r"\1(\2", without_comments(text)) + "\n"
             if file.name == "package.blood":
                 # The framework itself is none of them, also when this is a copy of it and the app names the one it was copied from.
                 folders += [f for name, p in re.findall(r'(?:name: "(\w+)", source: )?\.Path \{ path: "([^"]+)"', text) if name != "bone" and (f := (file.parent / p).resolve()) != root / "bone" and f.is_dir() and f not in folders]
     out = ["/// Which of the larger parts this app uses. Written by tools/names.py.", "namespace bone", ""]
     for part, wants in keys.items():
-        offers = "\n".join(p.read_text("utf-8") for p in [root / f"bone/{part}.blood"])
+        offers = (root / f"bone/{part}.blood").read_text("utf-8")
         calls = re.findall(r"^pub fn (?:View|Cmds)\.(\w+)", offers, re.M)
         others = re.findall(r"^pub (?:fn|struct|enum) (\w+)\b(?!\.)", offers, re.M)
         if part == "pick":
             # A day of the calendar is only a value, which `View.day_text` takes too.
             others = [name for name in others if name not in ("Day", "read_day")]
         used = any(info.get(k) for k in wants) or re.search(r"\.(?:" + "|".join(calls) + r")\b", code) or re.search(r"\bbone\.(?:" + "|".join(others) + r")\b", code)
-        out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
+        out.append(flag(f"HAS_{part.upper()}", used))
     # Work without the app is a question of Info.plist, because Android gets a service for it. It serves transfers.
-    out.append(f"pub const HAS_LATER: bool = {'true' if info.get('BoneBackground') and 'pub const HAS_NETSEND: bool = true' in out else 'false'}")
+    out.append(flag("HAS_LATER", info.get('BoneBackground') and 'pub const HAS_NETSEND: bool = true' in out))
     # The microphone. Without the reason iOS would end the app.
     if "pub const HAS_RECORD: bool = true" in out and not (info.get("BoneMic") and info.get("NSMicrophoneUsageDescription")):
         sys.exit("cmds.record_start needs <key>BoneMic</key><true/> in Info.plist, and a reason for the person in NSMicrophoneUsageDescription.")
-    out.append(f"pub const HAS_MIC: bool = {'true' if info.get('BoneMic') else 'false'}")
+    out.append(flag("HAS_MIC", info.get('BoneMic')))
     if "pub const HAS_REFRESH: bool = true" in out and not info.get("BoneRefresh"):
         sys.exit("cmds.refresh_every needs <key>BoneRefresh</key><true/> in Info.plist.")
     if re.search(r"\.on_shared\(", code) and not info.get("BoneReceive"):
@@ -178,18 +249,18 @@ def parts():
     if re.search(r"\.video_small\(", code) and not info.get("BoneSmallVideo"):
         sys.exit("v.video_small needs <key>BoneSmallVideo</key><true/> in Info.plist.")
     # Sound files that go on without the app.
-    out.append(f"pub const HAS_AUDIO: bool = {'true' if info.get('BoneAudio') else 'false'}")
+    out.append(flag("HAS_AUDIO", info.get('BoneAudio')))
     # Heavy work beside the main thread is a function of the app.
     if re.search(r"\.(?:on_work|work_stop)\(|\b(?:v|c|cmds)\.work\(", code) and not has_own("work", code):
         sys.exit("v.work and cmds.work need a function in the app: pub fn work(job: bone.Work) -> str { .. }")
-    out.append(f"pub const HAS_WORK: bool = {'true' if has_own('work', code) else 'false'}")
-    out.append(f"pub const HAS_AWAY: bool = {'true' if has_own('away', code) else 'false'}")
+    out.append(flag("HAS_WORK", has_own('work', code)))
+    out.append(flag("HAS_AWAY", has_own('away', code)))
     for door in ("entry", "droid"):
         write(f"{door}/own.blood", own(door, code))
     # Whether there is internet needs a framework of the iPhone and a permission of Android.
     if re.search(r"\.on_net\(|\.net_look\(", code) and not info.get("BoneOnline"):
         sys.exit("v.on_net needs <key>BoneOnline</key><true/> in Info.plist.")
-    out.append(f"pub const HAS_ONLINE: bool = {'true' if info.get('BoneOnline') else 'false'}")
+    out.append(flag("HAS_ONLINE", info.get('BoneOnline')))
     # Signing in keeps its tokens as `keep_secret` does, hears links and asks a server.
     signs = "pub const HAS_SIGN: bool = true" in out
     if signs:
@@ -200,83 +271,24 @@ def parts():
     ota = bool(re.search(r"\.updates\(", code))
     words = book(source, folders)
     write("bone/wordbook.blood", words.blood())
-    # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
-    for name, sign in (("NET", r"\.fetch\(|\.image\(|\.picture(?:_icon|_ahead)?\(|\.pictures_ahead\(|\.updates\(|\"http\"|" + field("picture|picture_on")), ("LOOKS", field("color_to|outline|glow")), ("BLIP", r"\.blip\("), ("LOG", r"\.log\(|\"console\""), ("KEEP", r"\.keep_state\("),
-                       # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
-                       ("AREA", field("press_area")), ("TOUCHES", r"\.touches\(|\.tip\(|\.fly\(|" + field("open_behind|system")), ("CLEAR", r"\.header_search\(|" + field("clear_button")),
-                       ("FILL", field("purpose")), ("SELECT", field("selectable")), ("TEST_NAME", r"\.test_name(?:_of)?\("),
-                       # Pictures with looks, and GIFs that move.
-                       ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", field("moving")),
-                       # Rare looks of a box, and other colors for a picture.
-                       ("PAINT", r"\.(?:gradient|mask|shadows|dashed|turned|mixed)\("), ("FILTER", r"\bbone\.Filter\b"),
-                       # Parts of a page that are drawn only when their value changes, see bone/kept.blood.
-                       ("KEPT", r"\.keep_drawn\("),
-                       # Two taps, and Android's ripple.
-                       ("TWICE", r"\.on_double_press\("), ("RIPPLE", r"\.ripple\("),
-                       # Links in a text.
-                       ("FINDS", r"\.linked\("),
-                       # The cursor, who has the keyboard, lines that shrink, and a limit for large text.
-                       ("TYPING", r"\.(?:on_marked|on_keyboard|mark|mark_all|fitting|most_letters)\("),
-                       # Blur behind a view.
-                       ("BLUR", r"\.blur_behind\(|\.glass\(|" + field("system")),
-                       # The phone's own bars, its glass and its colors, see bone/bars.blood.
-                       ("BARS", r"\.glass\(|\.yours\b|" + field("system")),
-                       # Views that come and go, and layouts that slide.
-                       ("ANIMATE", r"\.(?:animate(?:_bouncy|_for)?|comes|goes|fly)\("),
-                       # Views that an add-on makes, see bone/own_view.blood.
-                       ("OWN", r"\.own_view\("),
-                       # Where the phone folds, see bone/fold.blood. Two pages side by side keep clear of it.
-                       ("FOLD", r"\.(?:phone_fold\(|on_fold\(|at_fold\(|side_by_side\()"),
-                       # A screen inside another app, see bone/inside.blood. tools/inside.py says so too.
-                       ("INSIDE", r"\.(?:on_host|tell_host)\(" if os.environ.get("BONE_INSIDE") != "1" else ""),
-                       # What flies from page to page, see bone/fly.blood.
-                       ("FLY", r"\.fly\("),
-                       # More for a screen reader, and what the person has switched on.
-                       ("READER", r"\.(?:action|on_adjust|unheard|read_order|language)\(|\brole\(\s*\.(?:Tab|Slider|Search|Alert)\b|(?<=\.)(?:reader|bold_text|more_contrast|less_clear)\b|" + field("reader|bold_text|more_contrast|less_clear|clear_button")),
-                       # The look of the whole app, see bone/theme.blood.
-                       # The phone's menus and choices from below, see bone/menu.blood.
-                       ("MENU", r"\.(?:menu|hold_menu|action_sheet|dropdown)\("),
-                       # Light or dark signs at the top, for which the iPhone asks the page.
-                       ("STATUS", r"\.status_bar\("),
-                       # What a page asks of the whole screen, and a search field in its header.
-                       ("HOLD", r"\.(?:hide_status_bar|lock_direction)\("), ("SEARCH", r"\.header_search\("), ("SPLIT", r"\.side_by_side\("),
-                       ("THEME", r"\.theme\("),
-                       # What lists tell the app.
-                       ("HEARS", r"\.(?:on_scroll|on_rows|on_near_top|on_near_end|pages|pages_by)\("),
-                       # Views that the phone moves along with a page.
-                       ("PAGES", r"\.pages(?:_by)?\(|" + field("paging|snap|fast")), ("ZOOM", r"\.zoom\("),
-                       ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\(|" + field("system")),
-                       # A free canvas, and shaders.
-                       ("SKETCH", r"\.sketch(?:_with)?\("),
-                       # The menu on the icon, and things from other apps and for them.
-                       ("ICON", r"\.(?:icon_menu|on_icon_menu)\("), ("SHARED", r"\.on_shared\("), ("DROP", r"\.(?:on_drop|on_drop_over|drags)\("),
-                       # Areas, circles, pictures and joined pins of maps, and the part that is seen.
-                       ("MAPS", r"\b(?:MapArea|MapCircle)\b|\.join_pins\s*=(?!=)|\bjoin_pins\s*:|\.(?:map_fit|map_fit_spots|on_map_part)\(|\bMapPin\s*\{[^}]*\bpicture:"),
-                       # Subtitles, and the small window of a film.
-                       ("CUES", r"\.video_words\("), ("SMALL", r"\.video_small\("),
-                       # Real keys, the pencil and the mouse, and a right click for a menu.
-                       ("KEYS", r"\.(?:shortcut|key_moves)\("), ("POINTER", r"\.(?:on_pen|on_hover|on_wheel)\("), ("RIGHT", r"\.hold_menu\("),
-                       # Movements that the phone carries out alone.
-                       ("GLIDE", r"\.(?:glide|holds_finger|with_finger|with_keyboard)\("),
-                       ("SHADE", r"\.shade(?:_with)?\("),
-                       ("RTL", r"\.(?:rtl|is_rtl)\b|" + field("padding_start|padding_end|margin_start|margin_end"))):
-        out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
+    for name, sign in SIGNS:
+        out.append(flag(f"HAS_{name}", re.search(sign, code) or signs and name == "NET"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
     sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?\s*:(?!\s*"asset:)|\.picture(?:_on)?\s*=(?!=)(?!\s*"asset:)|\.picture(?:_icon)?\((?!\s*"[^"]*"\s*,\s*"asset:)|\.pictures?_ahead\('
-    out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
+    out.append(flag("HAS_PIC", re.search(sign, code)))
     # A class of its own, and a line in the manifest, only for an app that shares a file.
-    out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(|\bDragOut\s*\{[^}]*\bfile:", code) else "false"))
+    out.append(flag("HAS_SHARE", re.search(r"\.share_file\(|\bDragOut\s*\{[^}]*\bfile:", code)))
     # Printing a PDF needs a class of its own too.
-    out.append("pub const HAS_PAPER: bool = " + ("true" if re.search(r"\.print_pdf\(", code) else "false"))
+    out.append(flag("HAS_PAPER", re.search(r"\.print_pdf\(", code)))
     # Add-ons. An app that asks for one it does not have hears so. Its own class `BoneAddon` in Java or Kotlin is another thing.
-    out.append("pub const HAS_ADDON: bool = " + ("true" if extras or re.search(r"\.(?:ask|on)_addon\(|\"addon\"", code) else "false"))
-    out.append("pub const HAS_OWN_JAVA: bool = " + ("true" if addons.own_java(source) else "false"))
+    out.append(flag("HAS_ADDON", extras or re.search(r"\.(?:ask|on)_addon\(|\"addon\"", code)))
+    out.append(flag("HAS_OWN_JAVA", addons.own_java(source)))
     # Parts of the app's own in Swift or Java may have any names, see bone/calls.blood.
-    out.append("pub const OWN_CALLS: bool = " + ("true" if addons.own_java(source) or (source / "ios/build.sh").is_file() else "false"))
+    out.append(flag("OWN_CALLS", addons.own_java(source) or (source / "ios/build.sh").is_file()))
     # A development build for a real iPhone has the interpreter too, because new code comes to it as a module. See tools/live.py.
-    out.append(f"pub const HAS_OTA: bool = {'true' if ota or module or play else 'false'}")
-    out.append(f"pub const HAS_PLAY: bool = {'true' if play else 'false'}")
-    out.append(f"pub const HAS_NO_BACKUP: bool = {'true' if info.get('BoneNoBackup') else 'false'}")
+    out.append(flag("HAS_OTA", ota or module or play))
+    out.append(flag("HAS_PLAY", play))
+    out.append(flag("HAS_NO_BACKUP", info.get('BoneNoBackup')))
     out = by_hand(info, out)
     if play:
         out = [line if any(f"HAS_{name}:" in line for name in NOT_PLAYED) else re.sub(r"^(pub const HAS_\w+: bool = )false$", r"\1true", line) for line in out]
@@ -285,9 +297,9 @@ def parts():
     # What an update must have been made for. tools/ota_module.py makes the inside of an update, of a copy.
     has = [line for line in out if line.startswith("pub const HAS_")] + (["words"] if words.tags else [])
     out.append(f'pub const OTA_MARK: str = "{mark(root, source, has, info) if ota or play else ""}"')
-    out.append(f"pub const OTA_INSIDE: bool = {'true' if inside else 'false'}")
+    out.append(flag("OTA_INSIDE", inside))
     # `bone dev` asks for this. Such a build says what it misses.
-    out.append(f"pub const DEVELOPS: bool = {'true' if os.environ.get('BONE_DEVELOPS') == '1' else 'false'}")
+    out.append(flag("DEVELOPS", os.environ.get('BONE_DEVELOPS') == '1'))
     write("bone/parts.blood", "\n".join(out) + "\n")
     return ota or module or play
 
