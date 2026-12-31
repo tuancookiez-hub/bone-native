@@ -98,14 +98,16 @@ priv fn watch_all(a: bone.AddonDroid, areas: Vec<Area>) needs { bone.Vm, std.Uns
     if !areas.is_empty() { look_now(a) }
 }
 
-/// Android itself looks only every 30 minutes, and does not know whether the phone was in an area when it begins. So it is asked for the place once, now.
-/// It hands that to its own watching too.
+/// Android itself looks only every 30 minutes, not for the exact place, and does not know whether the phone was in an area when it begins. So it is asked for
+/// the exact place once, now. That ends after half a minute at the latest.
 priv fn look_now(a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
     let fault: u64 = 0
-    let by = source(a)
-    let ask = bone.java(MANAGER, c"requestSingleUpdate", c"(Ljava/lang/String;Landroid/app/PendingIntent;)V")
+    let how = a.d.make(bone.java(c"android/location/Criteria", c"<init>", c"()V"), [0])
+    // 1: exact.
+    a.d.run(how, bone.java(c"android/location/Criteria", c"setAccuracy", c"(I)V"), [bone.ji(1)])
+    let ask = bone.java(MANAGER, c"requestSingleUpdate", c"(Landroid/location/Criteria;Landroid/app/PendingIntent;)V")
     // Without an answer the areas are still watched.
-    let _ = a.d.attempt(places(a), ask, bone.JAVA_NOTHING, [a.d.words(if by == "passive" { "gps" } else { by }), a.later_call(0, a.intent_to(NOW, "away.Fence"), true)], mut fault)
+    let _ = a.d.attempt(places(a), ask, bone.JAVA_NOTHING, [how, a.later_call(0, a.intent_to(NOW, "away.Fence"), true)], mut fault)
 }
 
 /// What came of `look_now`. An inexact place says nothing about coming, and only about leaving when it is far enough away.
@@ -130,24 +132,19 @@ priv fn looked(a: bone.AddonDroid, intent: u64) needs { bone.Vm, std.Unsafe } {
 /// The place that Android has put into an intent, or 0.
 priv fn place_in(d: bone.Droid, intent: u64) -> u64 needs { bone.Vm, std.Unsafe } { d.obj(intent, bone.java(c"android/content/Intent", c"getParcelableExtra", c"(Ljava/lang/String;)Landroid/os/Parcelable;"), [d.words("location")]) }
 
-/// From what the phone knows best, from the net, or only what other apps ask for anyway.
-priv fn source(a: bone.AddonDroid) -> str needs { bone.Vm, std.Unsafe } {
-    let d = a.d
-    let all = d.obj(places(a), bone.java(MANAGER, c"getAllProviders", c"()Ljava/util/List;"), [0])
-    let by = "passive"
-    for name in ["network", "fused"] { if d.yes(all, bone.java(c"java/util/List", c"contains", c"(Ljava/lang/Object;)Z"), [d.words(name)]) { by = name.clone() } }
-    by
-}
-
 priv fn hear_moves(a: bone.AddonDroid, on: bool) needs { bone.Vm, std.Unsafe } {
     let d = a.d
     let call = a.later_call(0, a.intent_to("away.move", "away.Move"), true)
     d.run(places(a), bone.java(MANAGER, c"removeUpdates", c"(Landroid/app/PendingIntent;)V"), [call])
     if !on { return }
     let fault: u64 = 0
-    // Five minutes and 500 metres. Never by the stars, which cost most.
+    let all = d.obj(places(a), bone.java(MANAGER, c"getAllProviders", c"()Ljava/util/List;"), [0])
+    // From what the phone knows best, from the net, or only what other apps ask for anyway. Never the stars, which cost most.
+    let by = "passive"
+    for name in ["network", "fused"] { if d.yes(all, bone.java(c"java/util/List", c"contains", c"(Ljava/lang/Object;)Z"), [d.words(name)]) { by = name.clone() } }
+    // Five minutes and 500 metres.
     let ask = bone.java(MANAGER, c"requestLocationUpdates", c"(Ljava/lang/String;JFLandroid/app/PendingIntent;)V")
-    let _ = d.attempt(places(a), ask, bone.JAVA_NOTHING, [d.words(source(a)), 300_000, bone.jf(500.0), call], mut fault)
+    let _ = d.attempt(places(a), ask, bone.JAVA_NOTHING, [d.words(by), 300_000, bone.jf(500.0), call], mut fault)
     if fault != 0 && a.app_runs() { a.say("away.trouble", word_text("Android does not tell of movement: ${d.str(fault)}")) }
 }
 
