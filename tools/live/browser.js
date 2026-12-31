@@ -856,8 +856,8 @@ at("news").onsubmit = e => { e.preventDefault(); const text = at("newsText").val
 addEventListener("resize", () => { if (app) frame(phone()); });
 
 /** Takes the newest code. The state, the running timers and the open questions of the code before go over to it, unless all shall begin anew. */
-/** The letters have to be here before the first text is measured, or lines break at the wrong place. */
-const lettersHere = Promise.all(["400 17px 'Bone iPhone'", "700 17px 'Bone iPhone'", "400 17px 'Bone Android'", "400 17px 'Bone Android Narrow'"].map(f => document.fonts.load(f))).catch(() => { });
+/** The letters have to be here before the first text is measured, or lines break at the wrong place. One that is missing must not hurry the others. */
+const lettersHere = Promise.allSettled(["400 17px 'Bone iPhone'", "700 17px 'Bone iPhone'", "400 17px 'Bone Android'", "400 17px 'Bone Android Narrow'"].map(f => document.fonts.load(f)));
 
 async function load(fresh, code, given) {
   await lettersHere;

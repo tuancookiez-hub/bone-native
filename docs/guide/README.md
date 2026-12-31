@@ -36,7 +36,13 @@ How to make iPhone and Android apps with Bone Native. Begin with the first lesso
 - [Seeing changes, looking inside](developing.md): `bone dev`, the inspector, recording a test
 - [Your own tests](tests.md): without a phone
 - [Icon and start screen](icon-and-start.md)
+- [Can it work on that phone?](developing.md#can-it-work-on-that-phone): `bone check`, and Check in the browser
+- [Finding mistakes](finding-mistakes.md): plain messages, and what makes an app slow
 - [Building and publishing](building.md)
+- [An iPhone app without a Mac](without-a-mac.md): GitHub builds it
+- [Into the stores](publishing.md): the check, pictures, TestFlight and the internal test of Google Play
+- [After the launch](after-launch.md): crash reports of all users
+- [New versions of Bone Native](new-versions.md): trying one, and going back
 - [A screen inside another app](inside.md): one that is written in Swift or Kotlin
 - [Updates without a store](updates.md)
 

@@ -14,7 +14,7 @@ widgets and Siri, which Apple offers to nothing else.
 Early work. [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073), an app made with it, is in the App Store. On Android it has only [run in the emulator](#limits) so far, and no app made with it is in Google Play.
 An independent project, not affiliated with the Blood team.
 
-[Guide](docs/guide/README.md) · [An app](#an-app) · [What works](#what-works) · [Not yet](#not-yet) · [Size and speed](#size-and-speed) · [Build it](#build-it) · [Examples](#examples) · [How it works](#how-it-works) · [Limits](#limits) · [Credits](#credits)
+[Guide](docs/guide/README.md) · [An app](#an-app) · [On every phone](#see-it-on-every-phone) · [What works](#what-works) · [Not yet](#not-yet) · [Size and speed](#size-and-speed) · [Build it](#build-it) · [Examples](#examples) · [How it works](#how-it-works) · [Limits](#limits) · [Credits](#credits)
 
 ## An app
 
@@ -80,6 +80,15 @@ test "whoever presses everything sees no old screen" {
 ```
 
 A phone gets only what changed. So after every step a test also draws the whole page anew and compares the two: a change that got lost has a name before a person sees it.
+
+## See it on every phone
+
+<img src="docs/assets/side-by-side.png" width="100%" alt="The preview in a browser: one iPhone 17 large enough to read, beside it an iPhone 17 Pro Max, an iPhone 13 mini, an iPhone SE, a Pixel 10 and a Galaxy S25 with the same app. At the right the result of the check: works on 6 of 6 phones.">
+
+`bone dev --browser` shows your app on 24 models side by side while you write it, on Windows, Linux or a Mac, without a simulator. What you do on one phone happens on all. **Check** presses through the app on each of them and says where it stops, what is cut off and what cannot be reached.
+
+- **How close is it?** 91 of 100 for an iPhone 17 and 90 for a Pixel, against pictures of a real simulator (iOS 26.5) and emulator (Android 15) on 13 pages, on 1 January 2027. Every line broke at the same place. `tools/match.py` measures it and says how.
+- **What it is not:** a phone. Speed, sound, the camera and what only the system does are not in it.
 
 ## What works
 
@@ -262,10 +271,16 @@ Put the folder `bin` on your PATH. Then `bone` works from any folder, and inside
 ```sh
 bone doctor                                                # what this computer lacks, in plain words
 bone new my-app                                            # a small app, shown in a running simulator or emulator
+bone dev --browser                                         # the app on many phones side by side, in your browser, without a phone, a Mac or an SDK
+bone check                                                 # can it work on the phones people have? The button Check in the browser also presses through it
 bone dev                                                   # shows every change at once
 bone test                                                  # the tests, without a phone
 bone build ios                                             # on a Mac: for the simulator, or with --phone for an iPhone
 bone build android                                         # an .apk, or with --bundle an .aab for Google Play
+bone slow                                                  # what makes it slow, page by page
+bone publish                                               # what would stop it in a store? Then: bone publish ios, bone publish android, bone publish pictures
+bone crashes                                               # the reports of crashes from all phones, when the app sends them
+bone move                                                  # newer versions of Bone Native, and back
 ```
 
 It calls the scripts below. `doctor`, `new`, `test` and both builds run on GitHub's machines after every change, and the first three also on Windows. `bone dev` we have not tried yet, only the script behind it.
