@@ -33,10 +33,20 @@ def write(app, at, again=False):
             continue
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(text.encode())
-    version = app / "bone.version"
-    if not version.is_file():
-        version.write_bytes(f"{doctor.VERSION}\n# The Bone Native that this app was made with. Keep it with the app.\n".encode())
+    if not (app / "bone.version").is_file():
+        remember(app)
     return stays
+
+
+def remember(app):
+    """Notes in bone.version which Bone Native the app was made with."""
+    try:
+        import move
+    except ImportError:
+        # Without `bone move` nobody else writes that file.
+        (app / "bone.version").write_bytes(f"{doctor.VERSION}\n# The Bone Native that this app was made with. Keep it with the app.\n".encode())
+    else:
+        move.remember(app)
 
 
 def main(words, take_app):

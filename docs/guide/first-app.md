@@ -194,6 +194,8 @@ At the beginning of `draw`, ask for what was saved. It runs once, when the app o
     v.call("load", "storage", "get", "[\"items\"]") { move r => .Loaded(r.body.clone()) }
 ```
 
+**You should see** the message go away. The app looks as in step 6, because nothing draws the list yet.
+
 ## 9. Show the list
 
 Below the field, still in the row, a button. `v.on_submit` belongs to the field before it: the key Done adds the thing too.

@@ -116,4 +116,4 @@ For each new version push your change, and do step 10 again.
 
 ## What we have tried
 
-The Android build, the check and the tests of these starters ran on a Windows PC. `tools/testflight.sh`, which the last job calls, has brought an app into the App Store from a Mac. **The file `build.yml` itself has not run on GitHub yet**, and nobody has gone through part two with it. If a step is different for you, please tell us.
+On a Windows PC the four starters went through `bone check` and their tests, and the shop became an `.apk`. `tools/testflight.sh`, which the last job calls, has brought an app into the App Store from a Mac. **The file `build.yml` itself has not run on GitHub yet**, and nobody has gone through part two with it. If a step is different for you, please tell us.

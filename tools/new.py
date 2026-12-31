@@ -82,7 +82,7 @@ def main():
     whole = github.top(app)
     if said.no_github or whole and whole != app:
         # Another git around it is not ours to write into.
-        (app / "bone.version").write_bytes(f"{doctor.VERSION}\n# The Bone Native that this app was made with. Keep it with the app.\n".encode())
+        github.remember(app)
         if whole and not said.no_github:
             print(f"The app is inside the git of {whole}. So that GitHub builds it: `git init` in the app, if it is to have one of its own, and then `bone github`")
     else:
@@ -105,7 +105,7 @@ def main():
     live = [sys.executable, str(ROOT / "tools/live.py"), str(app)]
     if said.no_run:
         # The whole path: on Windows there is no other from one drive to the next.
-        print(f'To see it: python "{live[1]}" "{app}"')
+        print(f'To see it on a running simulator or emulator: python "{live[1]}" "{app}"\nOr in the browser: go into that folder and run bone dev --browser')
         return
     sys.exit(subprocess.run(live, env=doctor.settings()).returncode)
 
