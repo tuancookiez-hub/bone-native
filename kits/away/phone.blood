@@ -37,6 +37,8 @@ pub struct Addon {
     asked: bool = false
     asked_always: bool = false
     asking: bool = false
+    /// Out of sight.
+    out: bool = false
 }
 
 priv const AREAS: str = "areas"

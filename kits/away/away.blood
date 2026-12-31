@@ -89,7 +89,7 @@ priv fn may_news(r: bone.AddonReply) -> News { if r.ok { .May(bone.addon_may(wor
 
 priv fn watches(text: str) -> News {
     let i = bone.addon_in(text)
-    .Watches(i.count())
+    .Watches(std.num.max(i.whole(), 0).to_u64())
 }
 
 priv fn moves_news(text: str) -> News {
