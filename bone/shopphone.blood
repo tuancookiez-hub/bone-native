@@ -257,19 +257,14 @@ pub fn shop_classes(app: Obj, scene: Obj) needs { Kit, ShopKit } {
     let _ = Kit.add_method(c, Kit.sel(c"userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:"), ShopKit.push_tapped().raw(), c"v@:@@@?")
     Kit.end_class(c)
     // Without the key iOS would warn that the app hears messages for which it has no right.
-    if !shop_asks("BonePush") { return }
+    if !allow_key("BonePush") { return }
     let _ = Kit.add_method(app, Kit.sel(c"application:didRegisterForRemoteNotificationsWithDeviceToken:"), ShopKit.push_address().raw(), c"v@:@@")
     let _ = Kit.add_method(app, Kit.sel(c"application:didFailToRegisterForRemoteNotificationsWithError:"), ShopKit.push_failed().raw(), c"v@:@@")
     let _ = Kit.add_method(app, Kit.sel(c"application:didReceiveRemoteNotification:fetchCompletionHandler:"), ShopKit.push_quiet().raw(), c"v@:@@@?")
     let _ = Kit.add_method(scene, Kit.sel(c"sceneWillEnterForeground:"), ShopKit.push_front().raw(), c"v@:@")
 }
 
-/// Whether the app's Info.plist asks for this.
-priv fn shop_asks(key: str) -> bool needs { Kit } { Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words(key)) != 0 }
-
-priv fn push_can() -> bool needs { Kit } { shop_asks("BonePush") && Kit.class_if(c"UNUserNotificationCenter") != 0 }
-
-priv fn shop_center() -> Obj needs { Kit } { Kit.notes(Kit.class(c"UNUserNotificationCenter")) }
+priv fn push_can() -> bool needs { Kit } { allow_key("BonePush") && Kit.class_if(c"UNUserNotificationCenter") != 0 }
 
 /// The one object that hears everything. It hangs on its own class, because iOS holds none of its listeners.
 priv fn shop_ears() -> Obj needs { Kit } {
@@ -282,13 +277,13 @@ priv fn shop_ears() -> Obj needs { Kit } {
     o
 }
 
-priv fn push_listen() needs { Kit } { if push_can() { Kit.set_delegate(shop_center(), shop_ears()) } }
+priv fn push_listen() needs { Kit } { if push_can() { Kit.set_delegate(center(), shop_ears()) } }
 
 /// What the app asks for by name.
 pub fn Host.shop_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Kit, ShopKit, std.Unsafe } {
     if module == "push" { return h.push_call(method, args) }
     if module != "shop" { return .Unknown }
-    if !shop_asks("BoneShop") || Kit.class_if(c"SKPaymentQueue") == 0 {
+    if !allow_key("BoneShop") || Kit.class_if(c"SKPaymentQueue") == 0 {
         h.reply_news("shop missing")
         return .No
     }
@@ -362,13 +357,13 @@ priv fn Host.push_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> D
             push_listen()
             if h.shop.allow == 0 { h.shop.allow = plain_block(h.root, ShopKit.push_allowed().raw()) }
             // The number at the icon, a sound, and the text. iOS asks once, and answers at once from then on.
-            Kit.ask_notes(shop_center(), 7, h.shop.allow)
+            Kit.ask_notes(center(), 7, h.shop.allow)
         }
         "off" => ShopKit.push_off(phone)
         "badge" => {
             let n = list_numbers(args)
             if n.len() != 1 { return .No }
-            ShopKit.set_badge(shop_center(), n[0].to_i64(), 0)
+            ShopKit.set_badge(center(), n[0].to_i64(), 0)
         }
         _ => { return .Unknown }
     }

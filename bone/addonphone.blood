@@ -91,10 +91,7 @@ pub fn addon_ear(class: std.ffi.CStr, promises: Vec<std.ffi.CStr>, methods: Vec<
 }
 
 /// A constant of iOS that is an object, such as c"CNContactGivenNameKey", or 0 when its framework is not in the app.
-pub fn addon_constant(name: std.ffi.CStr) -> u64 needs { Kit, std.Unsafe } {
-    let at = Kit.symbol(-2, name)
-    if at == 0 { 0 } else { std.ffi.MutPtr.from_raw<u64>(at).read() }
-}
+pub fn addon_constant(name: std.ffi.CStr) -> u64 needs { Kit, std.Unsafe } { constant(name) }
 
 /// The text of an object of iOS that may be none.
 pub fn addon_text(o: u64) -> str needs { Kit } { if o == 0 { "" } else { Kit.utf8(Obj { raw: o }) ?? "" } }
