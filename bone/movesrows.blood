@@ -345,14 +345,18 @@ pub fn Runtime.aside_moves<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
     }
 }
 
-/// The finger let go of the row: it opens, closes, or does its first button at once.
-pub fn Runtime.aside_ends<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, speed: f32, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+/// The finger let go of the row: it opens, closes, or does its first button at once. When the phone took the finger, `done` is false and the row goes back.
+pub fn Runtime.aside_ends<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, done: bool, speed: f32, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
     for i in 0..r.view.asides.len() {
         let a = r.view.asides[i]
         if !a.hand { continue }
         r.view.asides[i].hand = false
         r.dirty = true
         let spring = a.id.child("~aside")
+        if !done {
+            r.view.throw_spring(spring, a.x, 0.0)
+            continue
+        }
         let whole = a.whole_way(a.x)
         // Moving back at the end takes it back.
         if whole.len() > 0 && speed * a.x > -300.0 * a.x.abs() {

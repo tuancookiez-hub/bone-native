@@ -132,9 +132,10 @@ pub fn Runtime.sheet_moves<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
     }
 }
 
-/// The finger let go: the sheet goes to the nearest stop, also counting how fast it was, or it closes like a press beside it.
+/// The finger let go: the sheet goes to the nearest stop, also counting how fast it was, or it closes like a press beside it. When the phone took the finger,
+/// `done` is false and the sheet goes back.
 pub fn Runtime.sheet_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
-    mut r: Runtime<S, Msg>, w: GripWish, speed_x: f32, speed_y: f32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+    mut r: Runtime<S, Msg>, done: bool, w: GripWish, speed_x: f32, speed_y: f32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
     for i in 0..r.view.sheets.len() {
         if !r.view.sheets[i].hand { continue }
@@ -147,6 +148,7 @@ pub fn Runtime.sheet_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
         let shown = r.view.sheets[i].shown
         let goes = shown - std.num.max(-3000.0, std.num.min(3000.0, speed)) * 0.15
         r.view.throw_spring(id.child("~high"), shown, 0.0 - std.num.max(-3000.0, std.num.min(3000.0, speed)))
+        if !done { return }
         let best: u64 = 0
         let least = r.view.sheets[i].list[0]
         for k in 0..r.view.sheets[i].list.len() {

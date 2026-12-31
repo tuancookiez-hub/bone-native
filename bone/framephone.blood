@@ -675,6 +675,8 @@ priv fn Host.film_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs 
     let from = h.app.view.tree.attr_num(node, K_LEAST).to_f64()
     let other = link != h.frame.films[k].link || bare != h.frame.films[k].bare
     if other {
+        // The next film begins in its place on the page.
+        if h.frame.films[k].full != 0 { view_says(mut h.replies, h.frame.films[k].slot, "full 0") }
         film_close(mut h.frame.films[k])
         let old = FrameFilm { id: h.frame.films[k].id, slot: h.frame.films[k].slot, box }
         h.frame.films[k] = FrameFilm { link: move link, wants, loops, quiet, bare, from, fit, ..old }
@@ -856,7 +858,9 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
         h.frame.films[k].ready = true
         if HAS_CUES { h.film_more(k) }
         view_says(mut w, slot, "ready ${std.f64.max(frame_seconds(FrameKit.long(item)), 0.0)}")
-        if h.frame.films[k].from > 0.0 { film_seek(h.frame.films[k], h.frame.films[k].from) }
+        // An app may ask for a place before the film is there.
+        let from = if h.frame.films[k].at > 0.0 { h.frame.films[k].at } else { h.frame.films[k].from }
+        if from > 0.0 { film_seek(h.frame.films[k], from) }
         if h.frame.films[k].wants {
             h.film_speaker(h.frame.films[k].quiet)
             FrameKit.play(player)

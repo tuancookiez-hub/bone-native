@@ -58,3 +58,73 @@ test "an address of our own store is known in every way to write it" {
     assert !drop_is_ours("com.photos", "my.app")
     assert !drop_is_ours("", "my.app")
 }
+
+enum PullMsg { Delete, Close }
+
+struct Pulls { deleted: bool = false, closed: bool = false }
+
+priv fn draw_pulls(s: Pulls, mut v: View<PullMsg>) {
+    v.stack("nav") { v =>
+        v.screen("home", Screen {}) { v =>
+            v.swipe_row("mail", Style { height: 40.0 }, [RowAction<PullMsg> { label: "Delete", msg: .Delete, full: true }], []) { mut v => v.text("words", "Mail", Style {}) }
+        }
+        v.screen("sheet", Screen { presentation: .Sheet, stops: [0.5] }) { v =>
+            v.on_back(.Close)
+            v.text("label", "Sheet", Style {})
+        }
+    }
+}
+
+priv fn on_pulls(mut s: Pulls, move msg: PullMsg, mut cmds: Cmds<PullMsg>) {
+    match move msg {
+        .Delete => { s.deleted = true }
+        .Close => { s.closed = true }
+    }
+}
+
+/// Takes a view into the hand. The finger is still down afterwards.
+priv fn take(mut t: Test<Pulls, PullMsg>, path: str, wants: u32) -> GripWish {
+    t.wait(1500.0)
+    let at = t.app.view.tree.find(Id.of(path))
+    assert at != NONE
+    let w = GripWish { id: t.app.view.tree.nodes[at.to_u64()].id, slot: t.app.view.tree.nodes[at.to_u64()].slot, wants, width: 390.0, height: 420.0 }
+    // 2: it drags.
+    t.app.grip.stage = 2
+    t.app.grip.mine = w
+    w
+}
+
+priv fn Test.redraws(mut t: Test<Pulls, PullMsg>) {
+    let w = Wire {}
+    w.word(EV_REDRAW)
+    t.feed(w)
+}
+
+test "a row pulled all the way is deleted when the finger lets go, not when the phone takes it" {
+    for lets_go in [true, false] {
+        let t = Test.open<Pulls, PullMsg>(Pulls {}, draw_pulls, on_pulls)
+        let w = take(mut t, "nav/home/mail", M_ASIDE)
+        t.app.aside_begins(w)
+        t.app.aside_moves(-300.0)
+        t.redraws()
+        if lets_go { t.app.aside_ends(true, 0.0, on_pulls) } else { t.app.grip_cancel(draw_pulls, on_pulls) }
+        assert t.app.state.deleted == lets_go
+    }
+}
+
+test "a sheet pulled down closes when the finger lets go, not when the phone takes it" {
+    for lets_go in [true, false] {
+        let t = Test.open<Pulls, PullMsg>(Pulls {}, draw_pulls, on_pulls)
+        let w = take(mut t, "nav/sheet/~page", M_SHEET)
+        t.app.sheet_begins(w.id)
+        t.app.sheet_moves(0.0, 300.0)
+        t.redraws()
+        if lets_go { t.app.sheet_ends(true, w, 0.0, 0.0, draw_pulls, on_pulls) } else { t.app.grip_cancel(draw_pulls, on_pulls) }
+        assert t.app.state.closed == lets_go
+    }
+}
+
+test "very small numbers of a place are read again" {
+    let n = list_numbers("${0.00001234f64} ${-0.0000005f64}")
+    assert n.len() == 2 && n[0] == 0.00001234 && n[1] == -0.0000005
+}
