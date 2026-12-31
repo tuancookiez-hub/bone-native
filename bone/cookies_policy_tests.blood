@@ -1,0 +1,15 @@
+namespace bone
+
+test "a server sets cookies for itself and for what is above it, always with a dot" {
+    assert cookie_domain("www.shop.com", "shop.com") == .Some(".shop.com")
+    assert cookie_domain("www.shop.com", ".Shop.com") == .Some(".shop.com")
+    assert cookie_domain("Shop.com", "shop.com") == .Some(".shop.com")
+    assert cookie_domain("evilbank.com", "bank.com") == .None
+    assert cookie_domain("bank.com", "www.bank.com") == .None
+    assert cookie_domain("bank.com", "com") == .None
+    assert cookie_domain("bank.com", ".com") == .None
+    assert cookie_domain("bank.com", "") == .None
+    assert cookie_domain("localhost", "localhost.local") == .Some("localhost.local")
+    assert cookie_domain("localhost", "localhost") == .Some("localhost")
+    assert cookie_dotted("..bank.com") == "..bank.com"
+}

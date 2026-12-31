@@ -60,16 +60,10 @@ pub extern service PickKit {
     @objc("setMaximumDate:") fn set_last(o: Obj, date: u64);
 
     // Files and texts.
-    fn home() -> Obj = "NSHomeDirectory";
     fn passing() -> Obj = "NSTemporaryDirectory";
     fn jpeg(image: Obj, quality: f64) -> u64 = "UIImageJPEGRepresentation";
-    @objc("defaultManager") fn files(class: Obj) -> Obj;
-    @objc("createDirectoryAtPath:withIntermediateDirectories:attributes:error:") fn make_folder(o: Obj, path: Obj, between: bool, facts: u64, error: u64) -> bool;
     @objc("copyItemAtPath:toPath:error:") fn copy_file(o: Obj, from: Obj, to: Obj, error: u64) -> bool;
     @objc("moveItemAtPath:toPath:error:") fn move_file(o: Obj, from: Obj, to: Obj, error: u64) -> bool;
-    @objc("removeItemAtPath:error:") fn drop_file(o: Obj, path: Obj, error: u64) -> bool;
-    @objc("attributesOfItemAtPath:error:") fn facts(o: Obj, path: Obj, error: u64) -> u64;
-    @objc("fileSize") fn bytes(o: Obj) -> u64;
     @objc("path") fn path_of(url: Obj) -> u64;
     @objc("lastPathComponent") fn last_part(o: Obj) -> u64;
     @objc("stringWithContentsOfFile:encoding:error:") fn read_words(class: Obj, path: Obj, how: u64, error: u64) -> u64;
@@ -248,7 +242,6 @@ pub fn pick_classes(app: Obj, scene: Obj) needs { Kit, PickKit } {
     let _ = Kit.add_method(c, Kit.sel(c"cameraRuns:"), PickKit.on_runs().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"showFile:"), PickKit.on_show().raw(), c"v@:@")
     Kit.end_class(c)
-    Kit.tie(c, Kit.sel(c"boneHome"), PickKit.home().raw, 1)
     let lens = Kit.new_class(Kit.class(c"UIView"), c"BoneLens", 0)
     // `layerClass` belongs to the class itself, so it goes into the class of the class.
     let _ = Kit.add_method(Kit.class_of(lens), Kit.sel(c"layerClass"), PickKit.on_layer().raw(), c"#@:")
@@ -260,56 +253,37 @@ priv fn Host.pick_ear<S, Msg>(mut h: Host<S, Msg>) -> Obj needs { Kit } {
     Obj { raw: h.pick.ear }
 }
 
-/// The page on top, so that another can show above everything.
-priv fn Host.pick_top<S, Msg>(h: Host<S, Msg>) -> u64 needs { Kit } {
-    let window = Kit.window(Obj { raw: h.root })
-    let c = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
-    while c != 0 {
-        let next = Kit.presented(Obj { raw: c })
-        if next == 0 { break }
-        c = next
-    }
-    c
-}
-
 /// Shows a page of the phone and gives it away.
 priv fn Host.pick_open<S, Msg>(mut h: Host<S, Msg>, page: Obj) needs { Kit } {
     Kit.set_delegate(page, h.pick_ear())
-    let top = h.pick_top()
+    let top = page_top(h.root)
     if top == 0 { h.reply_news("pick closed") } else { Kit.present(Obj { raw: top }, page, true, 0) }
     Kit.release(page)
 }
 
 // Files.
 
-priv fn pick_files() -> Obj needs { Kit, PickKit } { PickKit.files(Kit.class(c"NSFileManager")) }
-
-/// Where the app keeps its copies. iOS gives the app another folder with each update, so only the part behind this is told to anyone.
-priv fn pick_folder() -> str needs { Kit } {
-    // `pick_classes` has put it there.
-    let home = Kit.tied(Kit.class(c"BonePick"), Kit.sel(c"boneHome"))
-    "${if home == 0 { "" } else { Kit.utf8(Obj { raw: home }) ?? "" }}/Documents/picked/"
-}
-
 /// The place in the phone of an address such as "file:picked/17-0.jpg", or nothing when it is no file.
 pub fn pick_path(link: str) -> str needs { Kit } {
-    if link.starts_with(PICK_FOLDER) { return "${pick_folder()}${link[PICK_FOLDER.len()..link.len()]}" }
+    // Not when it leads out of the folder.
+    if link.starts_with(PICK_FOLDER) { return if files_place(link, false) is .None { "" } else { "${files_folder(.Picked)}/${link[PICK_FOLDER.len()..link.len()]}" } }
     if link.starts_with("file:///") { return link[7..link.len()].clone() }
     if link.starts_with("file:/") { return link[5..link.len()].clone() }
     ""
 }
 
 /// The place for a new file, and its address. `mark` tells apart those that come in the same moment.
-priv fn pick_new(mark: str, name: str) -> (str, str) needs { Kit, PickKit } {
-    let _ = PickKit.make_folder(pick_files(), words(pick_folder()), true, 0, 0)
+priv fn pick_new(mark: str, name: str) -> (str, str) needs { Kit } {
+    let folder = files_folder(.Picked)
+    files_make_folder(folder)
     let end = pick_ending(name)
     let file = "${(Kit.unix() * 1000.0).to_i64()}-$mark${if end.len() > 0 { ".$end" } else { "" }}"
-    ("${pick_folder()}$file", "$PICK_FOLDER$file")
+    ("$folder/$file", "$PICK_FOLDER$file")
 }
 
-priv fn pick_bytes(path: str) -> u64 needs { Kit, PickKit } {
-    let facts = PickKit.facts(pick_files(), words(path), 0)
-    if facts == 0 { 0 } else { PickKit.bytes(Obj { raw: facts }) }
+priv fn pick_bytes(path: str) -> u64 needs { Kit } {
+    let facts = Kit.pic_facts(files_manager(), words(path), 0)
+    if facts == 0 { 0 } else { Kit.pic_bytes(Obj { raw: facts }) }
 }
 
 /// Copies a file into the app's own folder. Its three texts, or nothing. On any thread.
@@ -319,7 +293,7 @@ priv fn pick_copy(url: Obj, mark: str, stays: bool) -> str needs { Kit, PickKit 
     let last = PickKit.last_part(url)
     let name = if last == 0 { "file" } else { Kit.utf8(Obj { raw: last }) ?? "file" }
     let (path, link) = pick_new(mark, name)
-    let ok = if stays { PickKit.copy_file(pick_files(), Obj { raw: from }, words(path), 0) } else { PickKit.move_file(pick_files(), Obj { raw: from }, words(path), 0) }
+    let ok = if stays { PickKit.copy_file(files_manager(), Obj { raw: from }, words(path), 0) } else { PickKit.move_file(files_manager(), Obj { raw: from }, words(path), 0) }
     if ok { pick_three(link, name, "${pick_bytes(path)}") } else { "" }
 }
 
@@ -420,8 +394,9 @@ pub fn Host.pick_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     }
     if method == "keep" && t.len() == 2 {
         let name = pick_tidy(t[0], true)
-        let _ = PickKit.make_folder(pick_files(), words(pick_folder()), true, 0, 0)
-        if !PickKit.write_words(words(t[1]), words("${pick_folder()}$name"), true, 4, 0) {
+        let folder = files_folder(.Picked)
+        files_make_folder(folder)
+        if !PickKit.write_words(words(t[1]), words("$folder/$name"), true, 4, 0) {
             h.reply_news("pick failed text")
             return .No
         }
@@ -431,12 +406,12 @@ pub fn Host.pick_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if method == "export_text" && t.len() == 2 || method == "export_file" && t.len() == 2 {
         let text = method == "export_text"
         let to = "${Kit.utf8(PickKit.passing()) ?? ""}/${pick_tidy(if text { t[0].clone() } else { t[1].clone() }, false)}"
-        let _ = PickKit.drop_file(pick_files(), words(to), 0)
-        let ok = if text { PickKit.write_words(words(t[1]), words(to), true, 4, 0) } else { PickKit.copy_file(pick_files(), words(pick_path(t[0])), words(to), 0) }
+        let _ = Kit.pic_drop(files_manager(), words(to), 0)
+        let ok = if text { PickKit.write_words(words(t[1]), words(to), true, 4, 0) } else { PickKit.copy_file(files_manager(), words(pick_path(t[0])), words(to), 0) }
         if ok { h.pick_export(to) } else { h.reply_news("pick failed export") }
         return if ok { .Yes } else { .No }
     }
-    if method == "forget" && t.len() == 1 { return if t[0].starts_with(PICK_FOLDER) && PickKit.drop_file(pick_files(), words(pick_path(t[0])), 0) { .Yes } else { .No } }
+    if method == "forget" && t.len() == 1 { return if t[0].starts_with(PICK_FOLDER) && Kit.pic_drop(files_manager(), words(pick_path(t[0])), 0) { .Yes } else { .No } }
     .No
 }
 

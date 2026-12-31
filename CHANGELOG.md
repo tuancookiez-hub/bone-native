@@ -1,10 +1,33 @@
 # Changes
 
-## Not released yet
+## 0.2.0 - 31 December 2026
 
-Most of this has been seen working on an iPhone simulator and an Android emulator, some of it on one of the two only. None of it has run on a real phone yet.
+The parts that other mobile frameworks have and 0.1.0 lacked, as a small core and twelve kits that an app takes only when it needs them. Needs Blood 0.0.28.
 
-- **Strips from the right:** with `v.rtl`, `v.strip` begins at its right end and stops at its places from there. Only compiled and tested on a PC.
+A test app went through most of it by itself. On an Android emulator all 278 checks passed. On an iPhone simulator 269 of 270 passed in each of the last two runs; a different one failed each time and passed in the other run, see "Known problems" in the README. 16 and 26 were left out, because they need a person, an account, a real phone, or something that our test tools cannot do. We have not tried this version on a real phone. @riixly runs a music player made with a copy of Bone Native on a Pixel 10.
+
+**Only compiled so far:** signing in, filling in passwords, own server keys and Bone Player. Nobody has yet put a widget on a home screen, asked Siri, or used Bluetooth, tags, health data or the proof of a genuine app with real devices.
+
+**If your app takes updates without a store:** one made with 0.1.0 takes no update made with 0.2.0. Bring a new version into the stores first.
+
+**Security: please update**
+- **Web pages, Android, also in 0.1.0:** a frame inside a page shown with `v.web`, such as an advertisement, could speak to the app as if it were the page. Now only the page itself can. It matters when your app shows pages with content of others and acts on what they say.
+- **Chosen photos and files, Android, also in 0.1.0:** a false gallery or file app could answer with the address of a private file of your app, which then took it for the chosen photo.
+- **Names of chosen files, both phones, also in 0.1.0:** `file:picked/../..` led out of the folder. It matters only when an app passes on such a name from outside.
+- **Only in builds from `main` since 30 December, Android:** cookies of `bank.com` also went to `evilbank.com`; an app that shares a file could name one of your app's own; a page with `v.hide_page` could be photographed after Android had made it anew.
+
+**Lost work, also in 0.1.0**
+- A row that was swiped most of the way did its `full` action, such as Delete, when a call or a scrolling list took the finger. Now it goes back.
+- iPhone: the text of `v.keep_state` is written when the person begins to leave, and before the app sleeps. What is new can still be lost when the app is ended without a warning.
+
+**Changed**
+- `max_length` of a field had no effect on either phone. Now it counts, and waits until a word of Chinese, Japanese or Korean is finished.
+- A review of all new code found and mended some ninety faults before this release, most of them in parts that 0.1.0 did not have.
+
+**New**
+
+- **Updates by themselves, on Android:** `BoneUpdateAuto` of `true` in `Info.plist` lets an Android app ask when it starts, ask again when the person comes back, and ask again every fifteen minutes while it is in front. Without that key, and on the iPhone, only `v.updates` asks, as before. By @riixly. The usual `quiet` starts into an update at the next cold start, or when the app has been out of sight for ten minutes and nothing plays or records. `BoneUpdateWhen` of `now` starts at once when the update is here within three seconds. A development build does not ask by itself.
+- **Strips from the right:** with `v.rtl`, `v.strip` begins at its right end and stops at its places from there. Tried only in tests on a PC.
 - **A cross for screen readers:** the cross of `clear_button` is also an action of TalkBack, which cannot reach the cross itself. Only compiled.
 - **The phone's own bars:** `system: true` lets an iPhone draw a page's header, the tabs and sheets, with glass from iOS 26 on. Android takes the colors that the person chose. `v.glass` is glass for a button of your own.
 - **Pictures that fly:** `v.fly` takes a picture or box to its place on the next page and back, also under the finger on an iPhone.
@@ -78,7 +101,7 @@ Most of this has been seen working on an iPhone simulator and an Android emulato
 - **Headers that shrink or fade:** `v.shrink_header`, and `v.with_scroll` for any view that follows a page.
 - **Google Play:** `bone build android --bundle` makes a signed `.aab` with the same content as the `.apk`. The password of a key is no longer in the list of running programs, and a wrong path in `BONE_KEY` stops the build.
 - **Apple's privacy file:** the build writes `PrivacyInfo.xcprivacy` from the calls that are left in the finished app, and from `BoneCollects` in `Info.plist` for the data that an app takes. Add-ons bring their own.
-- **Android builds on Windows,** in Git's own bash and without WSL or `zip`. Not yet run to the end by anybody. `bone doctor` finds the SDK, the NDK, a JDK, Clang and Blood in their usual places.
+- **Android builds on Windows,** in Git's own bash and without WSL or `zip`. Tried on GitHub's Windows machine. `bone doctor` finds the SDK, the NDK, a JDK, Clang and Blood in their usual places.
 - **Fixed:** every Android app was put through the steps for Google's libraries, also one without any.
 - **Names for automatic tests:** `v.test_name` and `v.test_name_of`, which screen readers do not say.
 - **Your own tests** can open links, leave the app and come back, set the clock and the time zone, enlarge the letters and read what a screen reader says.

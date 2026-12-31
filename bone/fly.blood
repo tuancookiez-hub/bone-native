@@ -124,7 +124,7 @@ priv fn Tree.fly_copy(t: Tree, node: u32) -> Tree {
             if a.key != K_COMES && a.key != K_GOES && a.key != K_CONTENT_OFFSET && a.key != K_TEST_ID {
                 let from = out.text.len().to_u32()
                 if a.len > 0 { out.text.push_bytes(t.text.view_range(a.from.to_u64(), a.from.to_u64() + a.len.to_u64())) }
-                out.fly_attr(Attr { key: a.key, kind: a.kind, bits: a.bits, from: if a.len > 0 { from } else { 0 }, len: a.len })
+                out.link_last(Attr { key: a.key, kind: a.kind, bits: a.bits, from: if a.len > 0 { from } else { 0 }, len: a.len })
             }
             at = a.next
         }
@@ -133,14 +133,7 @@ priv fn Tree.fly_copy(t: Tree, node: u32) -> Tree {
 }
 
 /// Gives an attribute to the last view.
-priv fn Tree.fly_attr(mut t: Tree, move a: Attr) {
-    let at = t.attrs.len().to_u32()
-    let n = t.nodes.len() - 1
-    t.attrs.push(move a)
-    let last = t.nodes[n].last_attr
-    if last == NONE { t.nodes[n].attrs = at } else { t.attrs[last.to_u64()].next = at }
-    t.nodes[n].last_attr = at
-}
+pub fn Tree.link_last(mut t: Tree, move a: Attr) { t.link(t.nodes.len() - 1, move a) }
 
 /// Puts the copy above everything, in the place `s`. `whole` is the size that it was laid out for.
 priv fn Tree.fly_put(mut t: Tree, name: Id, body: Tree, s: FlySpot, whole: FlySpot, wide: f32) {
@@ -153,7 +146,7 @@ priv fn Tree.fly_put(mut t: Tree, name: Id, body: Tree, s: FlySpot, whole: FlySp
         id: name.child("~flying"), scope: name.child("~flying"), view: V_VIEW, parent: 0, end: base + 1 + body.nodes.len().to_u32()
         style: Style { position: .Absolute, left, top: s.y, width: std.num.max(s.w, 1.0), height: std.num.max(s.h, 1.0), radius: s.round, overflow }
     })
-    t.fly_attr(Attr { key: K_POINTER_EVENTS, kind: T_NAME, bits: S_NONE })
+    t.link_last(Attr { key: K_POINTER_EVENTS, kind: T_NAME, bits: S_NONE })
     for i in 0..body.nodes.len() {
         let n = body.nodes[i]
         let style = n.style
@@ -172,7 +165,7 @@ priv fn Tree.fly_put(mut t: Tree, name: Id, body: Tree, s: FlySpot, whole: FlySp
             let a = body.attrs[at.to_u64()]
             let from = t.text.len().to_u32()
             if a.len > 0 { t.text.push_bytes(body.text.view_range(a.from.to_u64(), a.from.to_u64() + a.len.to_u64())) }
-            t.fly_attr(Attr { key: a.key, kind: a.kind, bits: a.bits, from: if a.len > 0 { from } else { 0 }, len: a.len })
+            t.link_last(Attr { key: a.key, kind: a.kind, bits: a.bits, from: if a.len > 0 { from } else { 0 }, len: a.len })
             at = a.next
         }
     }

@@ -43,23 +43,22 @@ pub struct DroidNight {
     tries: u32 = 0
 }
 
-priv const APP_CONTEXT: Java = Java { at: 600, on: c"android/content/Context", name: c"getApplicationContext", sig: c"()Landroid/content/Context;" }
-priv const PACKAGE: Java = Java { at: 601, on: c"android/content/Context", name: c"getPackageName", sig: c"()Ljava/lang/String;" }
-priv const PACKAGES: Java = Java { at: 602, on: c"android/content/Context", name: c"getPackageManager", sig: c"()Landroid/content/pm/PackageManager;" }
+pub const APP_CONTEXT: Java = Java { at: 600, on: c"android/content/Context", name: c"getApplicationContext", sig: c"()Landroid/content/Context;" }
+pub const PACKAGE: Java = Java { at: 601, on: c"android/content/Context", name: c"getPackageName", sig: c"()Ljava/lang/String;" }
 priv const APP_ABOUT: Java = Java { at: 603, on: c"android/content/Context", name: c"getApplicationInfo", sig: c"()Landroid/content/pm/ApplicationInfo;" }
 priv const APP_LABEL: Java = Java { at: 604, on: c"android/content/pm/PackageManager", name: c"getApplicationLabel", sig: c"(Landroid/content/pm/ApplicationInfo;)Ljava/lang/CharSequence;" }
 priv const INTENT_TO: Java = Java { at: 605, on: c"android/content/Intent", name: c"setClassName", sig: c"(Landroid/content/Context;Ljava/lang/String;)Landroid/content/Intent;" }
 priv const INTENT_IN: Java = Java { at: 606, on: c"android/content/Intent", name: c"setPackage", sig: c"(Ljava/lang/String;)Landroid/content/Intent;" }
-priv const INTENT_WHAT: Java = Java { at: 607, on: c"android/content/Intent", name: c"getAction", sig: c"()Ljava/lang/String;" }
+pub const INTENT_WHAT: Java = Java { at: 607, on: c"android/content/Intent", name: c"getAction", sig: c"()Ljava/lang/String;" }
 priv const START_FRONT: Java = Java { at: 608, on: c"android/content/Context", name: c"startForegroundService", sig: c"(Landroid/content/Intent;)Landroid/content/ComponentName;" }
 priv const IN_FRONT: Java = Java { at: 609, on: c"android/app/Service", name: c"startForeground", sig: c"(ILandroid/app/Notification;)V" }
 priv const NOT_IN_FRONT: Java = Java { at: 610, on: c"android/app/Service", name: c"stopForeground", sig: c"(I)V" }
 priv const STOP_SELF: Java = Java { at: 611, on: c"android/app/Service", name: c"stopSelf", sig: c"()V" }
 priv const PENDING_PAGE: Java = Java { at: 612, on: c"android/app/PendingIntent", name: c"getActivity", sig: c"(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" }
 priv const PENDING_NEWS: Java = Java { at: 613, on: c"android/app/PendingIntent", name: c"getBroadcast", sig: c"(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" }
-priv const NEW_CHANNEL: Java = Java { at: 614, on: c"android/app/NotificationChannel", name: c"<init>", sig: c"(Ljava/lang/String;Ljava/lang/CharSequence;I)V" }
+pub const NEW_CHANNEL: Java = Java { at: 614, on: c"android/app/NotificationChannel", name: c"<init>", sig: c"(Ljava/lang/String;Ljava/lang/CharSequence;I)V" }
 priv const CHANNEL_BADGE: Java = Java { at: 615, on: c"android/app/NotificationChannel", name: c"setShowBadge", sig: c"(Z)V" }
-priv const ADD_CHANNEL: Java = Java { at: 616, on: c"android/app/NotificationManager", name: c"createNotificationChannel", sig: c"(Landroid/app/NotificationChannel;)V" }
+pub const ADD_CHANNEL: Java = Java { at: 616, on: c"android/app/NotificationManager", name: c"createNotificationChannel", sig: c"(Landroid/app/NotificationChannel;)V" }
 priv const NOTIFY: Java = Java { at: 617, on: c"android/app/NotificationManager", name: c"notify", sig: c"(ILandroid/app/Notification;)V" }
 priv const NEW_NOTICE: Java = Java { at: 618, on: c"android/app/Notification$$Builder", name: c"<init>", sig: c"(Landroid/content/Context;Ljava/lang/String;)V" }
 priv const NOTICE_ICON: Java = Java { at: 619, on: c"android/app/Notification$$Builder", name: c"setSmallIcon", sig: c"(I)Landroid/app/Notification$$Builder;" }
@@ -89,10 +88,10 @@ priv const STATE_DONE: Java = Java { at: 642, on: c"android/media/session/Playba
 priv const NEW_WORDS: Java = Java { at: 643, on: c"android/media/MediaMetadata$$Builder", name: c"<init>", sig: c"()V" }
 priv const WORDS_PUT: Java = Java { at: 644, on: c"android/media/MediaMetadata$$Builder", name: c"putString", sig: c"(Ljava/lang/String;Ljava/lang/String;)Landroid/media/MediaMetadata$$Builder;" }
 priv const WORDS_DONE: Java = Java { at: 645, on: c"android/media/MediaMetadata$$Builder", name: c"build", sig: c"()Landroid/media/MediaMetadata;" }
-priv const NEW_USE: Java = Java { at: 646, on: c"android/media/AudioAttributes$$Builder", name: c"<init>", sig: c"()V" }
-priv const USE_FOR: Java = Java { at: 647, on: c"android/media/AudioAttributes$$Builder", name: c"setUsage", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
-priv const USE_KIND: Java = Java { at: 648, on: c"android/media/AudioAttributes$$Builder", name: c"setContentType", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
-priv const USE_DONE: Java = Java { at: 649, on: c"android/media/AudioAttributes$$Builder", name: c"build", sig: c"()Landroid/media/AudioAttributes;" }
+pub const NEW_USE: Java = Java { at: 646, on: c"android/media/AudioAttributes$$Builder", name: c"<init>", sig: c"()V" }
+pub const USE_FOR: Java = Java { at: 647, on: c"android/media/AudioAttributes$$Builder", name: c"setUsage", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
+pub const USE_KIND: Java = Java { at: 648, on: c"android/media/AudioAttributes$$Builder", name: c"setContentType", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
+pub const USE_DONE: Java = Java { at: 649, on: c"android/media/AudioAttributes$$Builder", name: c"build", sig: c"()Landroid/media/AudioAttributes;" }
 priv const NEW_ASK: Java = Java { at: 650, on: c"android/media/AudioFocusRequest$$Builder", name: c"<init>", sig: c"(I)V" }
 priv const ASK_USE: Java = Java { at: 651, on: c"android/media/AudioFocusRequest$$Builder", name: c"setAudioAttributes", sig: c"(Landroid/media/AudioAttributes;)Landroid/media/AudioFocusRequest$$Builder;" }
 priv const ASK_LATE: Java = Java { at: 652, on: c"android/media/AudioFocusRequest$$Builder", name: c"setAcceptsDelayedFocusGain", sig: c"(Z)Landroid/media/AudioFocusRequest$$Builder;" }
@@ -101,7 +100,7 @@ priv const ASK_DONE: Java = Java { at: 654, on: c"android/media/AudioFocusReques
 priv const FOCUS_ASK: Java = Java { at: 655, on: c"android/media/AudioManager", name: c"requestAudioFocus", sig: c"(Landroid/media/AudioFocusRequest;)I" }
 priv const FOCUS_BACK: Java = Java { at: 656, on: c"android/media/AudioManager", name: c"abandonAudioFocusRequest", sig: c"(Landroid/media/AudioFocusRequest;)I" }
 priv const ON_CALLS: Java = Java { at: 657, on: c"android/media/AudioManager", name: c"addOnModeChangedListener", sig: c"(Ljava/util/concurrent/Executor;Landroid/media/AudioManager$$OnModeChangedListener;)V" }
-priv const MAIN_THREAD: Java = Java { at: 658, on: c"android/content/Context", name: c"getMainExecutor", sig: c"()Ljava/util/concurrent/Executor;" }
+pub const MAIN_THREAD: Java = Java { at: 658, on: c"android/content/Context", name: c"getMainExecutor", sig: c"()Ljava/util/concurrent/Executor;" }
 priv const NEW_FILTER: Java = Java { at: 659, on: c"android/content/IntentFilter", name: c"<init>", sig: c"()V" }
 priv const FILTER_ADD: Java = Java { at: 660, on: c"android/content/IntentFilter", name: c"addAction", sig: c"(Ljava/lang/String;)V" }
 priv const HEAR_NEWS: Java = Java { at: 661, on: c"android/content/Context", name: c"registerReceiver", sig: c"(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)Landroid/content/Intent;" }
@@ -466,6 +465,7 @@ pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
         places[up.to_u64()] += 1
     }
     if h.wake.awake || h.wake.light >= 0.0 { h.screen_dress() }
+    if HAS_DEVICE_SCREEN { h.screens_again() }
     // The back gesture belongs to the page that is gone.
     if d.get(D_SDK) >= 33 { d.let_go(d.get(D_BACK)) }
     d.set(D_BACK, 0)

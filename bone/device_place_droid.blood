@@ -11,8 +11,6 @@ priv const ADDRESS_CAN: Java = Java { at: 1740, on: c"android/location/Geocoder"
 priv const ADDRESS_NEW: Java = Java { at: 1741, on: c"android/location/Geocoder", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
 priv const ADDRESS_FIND: Java = Java { at: 1742, on: c"android/location/Geocoder", name: c"getFromLocationName", sig: c"(Ljava/lang/String;I)Ljava/util/List;" }
 priv const ADDRESS_AT: Java = Java { at: 1743, on: c"android/location/Geocoder", name: c"getFromLocation", sig: c"(DDI)Ljava/util/List;" }
-priv const ADDRESS_COUNT: Java = Java { at: 1744, on: c"java/util/List", name: c"size", sig: c"()I" }
-priv const ADDRESS_ONE: Java = Java { at: 1745, on: c"java/util/List", name: c"get", sig: c"(I)Ljava/lang/Object;" }
 priv const ADDRESS_LAT: Java = Java { at: 1746, on: c"android/location/Address", name: c"getLatitude", sig: c"()D" }
 priv const ADDRESS_LON: Java = Java { at: 1747, on: c"android/location/Address", name: c"getLongitude", sig: c"()D" }
 priv const ADDRESS_STREET: Java = Java { at: 1748, on: c"android/location/Address", name: c"getThoroughfare", sig: c"()Ljava/lang/String;" }
@@ -52,9 +50,9 @@ pub fn Droid.address_work(d: Droid, kind: u32, box: u64) needs { Vm, std.Unsafe 
         d.attempt(who, ADDRESS_FIND, JAVA_OBJECT, [d.words(j.words[1]), 5], mut fault)
     }
     let out: Vec<Address> = []
-    for i in 0..d.int(list, ADDRESS_COUNT, [0]) {
+    for i in 0..d.int(list, LIST_SIZE, [0]) {
         d.frame()
-        let o = d.obj(list, ADDRESS_ONE, [ji(i)])
+        let o = d.obj(list, LIST_AT, [ji(i)])
         out.push(Address {
             lat: d.double(o, ADDRESS_LAT, [0]), lon: d.double(o, ADDRESS_LON, [0]), street: d.str(d.obj(o, ADDRESS_STREET, [0])), number: d.str(d.obj(o, ADDRESS_NUMBER, [0]))
             postcode: d.str(d.obj(o, ADDRESS_POSTCODE, [0])), city: d.str(d.obj(o, ADDRESS_CITY, [0])), state: d.str(d.obj(o, ADDRESS_REGION, [0]))

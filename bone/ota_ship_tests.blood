@@ -581,3 +581,78 @@ test "work for a thread on Android has a number that a thread takes" {
     assert for_thread(AT_OTA_WORK) && for_thread(AT_PIC_SWEEP)
     assert !for_thread(AT_OTA_CAME) && !for_thread(AT_NET_LATE) && !for_thread(AT_SOCK_NEWS)
 }
+
+test "the framework asks by itself only with a folder of updates, and not while developing" {
+    let wanted = HAS_OTA && OTA_AUTO_ON && !HAS_PLAY && !DEVELOPS && OTA_URL != ""
+    assert ota_auto_on() == wanted
+    assert !OTA_AUTO_ON || HAS_OTA
+    assert OTA_AUTO != 0 && OTA_NEXT != OTA_AUTO && OTA_EVERY == 900000.0
+    let ask = OtaAsk {}
+    assert !ask.underway()
+}
+
+test "an update that comes while sound plays or the app is in front waits" {
+    assert !ota_quiet_swap(false, OTA_GONE, false)
+    assert !ota_quiet_swap(false, OTA_GONE, true)
+    assert !ota_quiet_swap(true, OTA_GONE, true)
+    assert ota_quiet_swap(true, OTA_GONE, false)
+    // Only at the camera or in the browser to sign in: the page must be there when the person is back.
+    assert !ota_quiet_swap(true, 0, false)
+    assert !ota_quiet_swap(true, OTA_GONE - 1, false)
+    // `now`: at the start and while the app is used, but not for somebody who is back from the camera.
+    assert ota_asks_now(true, false, 0) && ota_asks_now(true, true, OTA_GONE)
+    assert !ota_asks_now(true, true, 5000) && !ota_asks_now(false, false, OTA_GONE)
+}
+
+test "ten returns leave one timer" {
+    let armed = false
+    let posted: u32 = 0
+    // The first answer posts the timer.
+    let (first, post) = ota_timer_arm(armed)
+    armed = first
+    if post { posted += 1 }
+    // A return asks again, and must not clear the waiting timer.
+    for _ in 0..10 {
+        let (next, again) = ota_timer_arm(armed)
+        armed = next
+        if again { posted += 1 }
+    }
+    assert armed && posted == 1
+}
+
+test "the first update after a new version of the app is taken the first time" {
+    let disk = ship_disk()
+    provide { ShipFake } {
+        let _ = ship_get(disk, 4, 0)
+        let next = OtaMine { fits: "f2", ..ship_here(disk) }
+        // The new version starts, and writes its own state. The download comes after that.
+        assert ota_begin(next).number == 0
+        assert ota_load(next).fits == "f2"
+        let text = ship_text(next, 1, "x.wasm", "x")
+        let .Ok(note) = ota_open(next, text) else { assert false; return }
+        assert OtaDisk.put(next.spot, OTA_PART, "x")
+        assert ota_take(next, note, text) == ""
+        assert OtaDisk.text(next.spot, OTA_PART) == ""
+        assert ota_begin(next).number == 1
+        assert ota_load(next).fits == "f2"
+    }
+}
+
+test "Bone's own player counts as sound for a quiet update" {
+    assert ota_hears_sound(false, true, true)
+    assert !ota_hears_sound(false, true, false)
+    assert ota_hears_sound(true, false, false)
+    assert !ota_hears_sound(false, false, true)
+}
+
+test "after a restart the framework still asks, and only the app's own question is answered at once" {
+    assert ota_after_restart(OTA_AUTO, true) == (false, true)
+    assert ota_after_restart(OTA_AUTO, false) == (false, false)
+    assert ota_after_restart(7, true) == (true, false)
+    assert ota_after_restart(7, false) == (false, false)
+}
+
+test "an app out of sight does not ask" {
+    assert ota_quiet_ask(false)
+    assert !ota_quiet_ask(true)
+}

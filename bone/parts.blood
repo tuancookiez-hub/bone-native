@@ -40,6 +40,7 @@ pub const HAS_AREA: bool = false
 pub const HAS_TOUCHES: bool = false
 pub const HAS_CLEAR: bool = false
 pub const HAS_FILL: bool = false
+pub const HAS_LIMIT: bool = false
 pub const HAS_SELECT: bool = false
 pub const HAS_TEST_NAME: bool = false
 pub const HAS_PICTURE: bool = false
@@ -96,6 +97,8 @@ pub const OTA_KEY: str = ""
 pub const OTA_APP: str = ""
 pub const OTA_BASE: u32 = 0
 pub const OTA_LOCAL: bool = false
+pub const OTA_WHEN: str = "quiet"
+pub const OTA_AUTO_ON: bool = false
 /// The colors behind the first page, see start.blood.
 pub const START_SCREEN: bool = false
 pub const START_LIGHT: u32 = 0

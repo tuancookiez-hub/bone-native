@@ -71,6 +71,15 @@ pub fn Tree.clear(mut t: Tree) {
     t.text.clear()
 }
 
+/// Gives a node one more attribute, behind its others.
+pub fn Tree.link(mut t: Tree, node: u64, move a: Attr) {
+    let at = t.attrs.len().to_u32()
+    t.attrs.push(move a)
+    let last = t.nodes[node].last_attr
+    if last == NONE { t.nodes[node].attrs = at } else { t.attrs[last.to_u64()].next = at }
+    t.nodes[node].last_attr = at
+}
+
 pub fn Tree.find(t: Tree, id: Id) -> u32 {
     for i in 0..t.nodes.len() {
         if t.nodes[i].id == id { return i.to_u32() }

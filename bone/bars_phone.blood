@@ -215,7 +215,7 @@ priv fn bar_image(symbol: str, icon: str, size: f32, lines: bool, scale: f32) ->
     Kit.begin_picture(Pair { x: size.to_f64(), y: size.to_f64() }, false, scale.to_f64())
     let canvas = Kit.canvas()
     if canvas != 0 {
-        let p = ink_path(InkShape { path: move path })
+        let p = phone_path(path)
         Kit.menu_add_path(canvas, p)
         Kit.path_end(p)
         if lines {

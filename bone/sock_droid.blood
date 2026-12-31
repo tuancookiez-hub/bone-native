@@ -121,7 +121,7 @@ priv fn Droid.sock_read(d: Droid, from: u64, piece: u64, mut fault: u64) -> Vec<
 }
 
 /// Bytes that nobody can guess.
-priv fn Droid.sock_throw(d: Droid, dice: u64, n: u64) -> Vec<u8> needs { Vm, std.Unsafe } {
+pub fn Droid.sock_throw(d: Droid, dice: u64, n: u64) -> Vec<u8> needs { Vm, std.Unsafe } {
     if dice == 0 { return [] }
     let a = d.new_bytes(n)
     d.run(dice, SOCK_THROW, [a])
@@ -263,6 +263,8 @@ priv fn Droid.sock_live(d: Droid, s: u64) needs { Vm, std.Unsafe } {
             continue
         }
         if why != "" {
+            // The writer may hang in a server that reads nothing, and only this ends it.
+            d.sock_cut(s, false)
             d.sock_tell(s, TOLD_FAILED, 0, why)
             return
         }

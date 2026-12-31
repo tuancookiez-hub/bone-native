@@ -41,8 +41,8 @@ pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHea
         it.offering = 0
     }
     if heard.name == "allowed" && heard.what == ASKED_PERSON {
-        it.asked = true
-        let m = droid_may(a, true)
+        if a.was_asked(heard) { it.asked = true }
+        let m = droid_may(a, it.asked)
         for w in std.mem.take(mut it.waits) {
             if w.what == "ask" { a.answer(w.id, true, may_text("events", m)) } else if m == .Yes { a.job(w.id, "${w.what} ${w.args}") } else { a.answer(w.id, false, droid_refused(m)) }
         }
@@ -288,11 +288,25 @@ priv fn put_length(d: bone.Droid, v: u64, e: Event, from: i64, long: i64, repeat
     }
 }
 
-/// Takes away what there is and writes them anew.
+/// The alerts that an event has, as `read_alerts` gives them.
+priv fn alerts_of(a: bone.AddonDroid, id: str) -> Vec<i64> needs { bone.Vm, std.Unsafe } {
+    let out: Vec<i64> = []
+    let rows = a.query(a.d.uri("$BOOK/reminders"), ["minutes"], "event_id=$id AND minutes>=0", [], "minutes")
+    while a.d.next_row(rows) { out.push(a.d.row_long(rows, 0)) }
+    out
+}
+
+/// Takes away what there is and writes them anew, but only when the app has changed them: one that comes as a mail, or as the calendar app has set it for all,
+/// would become an ordinary one.
 priv fn put_alerts(a: bone.AddonDroid, id: str, alerts: Vec<i64>, fresh: bool) needs { bone.Vm, std.Unsafe } {
     let d = a.d
     let why = ""
-    if !fresh { let _ = delete(a, "reminders", "event_id=$id", mut why) }
+    if !fresh {
+        let want = alerts.clone()
+        want.sort()
+        if alerts_of(a, id) == want { return }
+        let _ = delete(a, "reminders", "event_id=$id", mut why)
+    }
     for minutes in alerts {
         let v = new_values(d)
         put_str(d, v, "event_id", id)

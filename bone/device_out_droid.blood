@@ -18,16 +18,12 @@ priv const AT_OUT_READY: u32 = 1800
 /// What the printer asks `bone.Paper`.
 priv const AT_OUT_PAPER: u32 = 1801
 
-priv const OUT_WEB: Java = Java { at: 1640, on: c"android/webkit/WebView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
-priv const OUT_WEB_SETTINGS: Java = Java { at: 1641, on: c"android/webkit/WebView", name: c"getSettings", sig: c"()Landroid/webkit/WebSettings;" }
-priv const OUT_WEB_FILES: Java = Java { at: 1642, on: c"android/webkit/WebSettings", name: c"setAllowFileAccess", sig: c"(Z)V" }
 priv const OUT_WEB_SHOW: Java = Java {
     at: 1643, on: c"android/webkit/WebView", name: c"loadDataWithBaseURL"
     sig: c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"
 }
 priv const OUT_WEB_DONE: Java = Java { at: 1644, on: c"android/webkit/WebView", name: c"getProgress", sig: c"()I" }
 priv const OUT_WEB_PAPER: Java = Java { at: 1645, on: c"android/webkit/WebView", name: c"createPrintDocumentAdapter", sig: c"(Ljava/lang/String;)Landroid/print/PrintDocumentAdapter;" }
-priv const OUT_WEB_END: Java = Java { at: 1646, on: c"android/webkit/WebView", name: c"destroy", sig: c"()V" }
 priv const OUT_PRINT: Java = Java {
     at: 1647, on: c"android/print/PrintManager", name: c"print"
     sig: c"(Ljava/lang/String;Landroid/print/PrintDocumentAdapter;Landroid/print/PrintAttributes;)Landroid/print/PrintJob;"
@@ -40,7 +36,6 @@ priv const OUT_WROTE: Java = Java { at: 1652, on: c"android/print/PrintDocumentA
 priv const OUT_NOT_WROTE: Java = Java { at: 1653, on: c"android/print/PrintDocumentAdapter$$WriteResultCallback", name: c"onWriteFailed", sig: c"(Ljava/lang/CharSequence;)V" }
 priv const OUT_PIPE: Java = Java { at: 1654, on: c"android/os/ParcelFileDescriptor", name: c"getFileDescriptor", sig: c"()Ljava/io/FileDescriptor;" }
 priv const OUT_STREAM: Java = Java { at: 1655, on: c"java/io/FileOutputStream", name: c"<init>", sig: c"(Ljava/io/FileDescriptor;)V" }
-priv const OUT_COPY: Java = Java { at: 1656, on: c"java/nio/file/Files", name: c"copy", sig: c"(Ljava/nio/file/Path;Ljava/io/OutputStream;)J" }
 
 /// Opens a page of another app. False when nobody can.
 priv fn Droid.out_go(d: Droid, go: u64) -> bool needs { Vm, std.Unsafe } {
@@ -85,7 +80,7 @@ priv fn DroidHost.out_print<S, Msg>(mut h: DroidHost<S, Msg>, method: str, t: Ve
         return h.out_send(paper)
     }
     h.out_web_end()
-    let web = d.make(OUT_WEB, [d.get(D_ACTIVITY)])
+    let web = d.make(NEW_WEB, [d.get(D_ACTIVITY)])
     // The phone has no web view, or it is just being renewed.
     if web == 0 { return .Missing }
     h.out.web = d.hold(web)
@@ -95,7 +90,7 @@ priv fn DroidHost.out_print<S, Msg>(mut h: DroidHost<S, Msg>, method: str, t: Ve
         "<div style='white-space:pre-wrap;overflow-wrap:break-word;font:11pt sans-serif'>${out_page_text(t[1])}</div>"
     } else {
         // Only this hidden page may read the app's files, and it holds nothing but this picture.
-        d.run(d.obj(web, OUT_WEB_SETTINGS, [0]), OUT_WEB_FILES, [1])
+        d.run(d.obj(web, WEB_SETUP, [0]), SETUP_FILES, [1])
         "<img style='display:block;margin:auto;max-width:100%;max-height:100vh' src='file://${out_file_link(path)}'>"
     }
     d.run(web, OUT_WEB_SHOW, [d.words("file:///"), d.words("<!doctype html><meta charset='utf-8'><body style='margin:0'>$inside"), d.words("text/html"), d.words("utf-8"), 0])
@@ -117,7 +112,7 @@ priv fn DroidHost.out_send<S, Msg>(mut h: DroidHost<S, Msg>, paper: u64) -> OutH
 
 priv fn DroidHost.out_web_end<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     if h.out.web == 0 { return }
-    h.d.run(h.out.web, OUT_WEB_END, [0])
+    h.d.run(h.out.web, WEB_END, [0])
     h.d.let_go(h.out.web)
     h.out.web = 0
 }
@@ -189,7 +184,7 @@ pub fn DroidHost.out_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: 
         let to = d.make(OUT_STREAM, [d.obj(d.item(args, 2), OUT_PIPE, [0])])
         let fault: u64 = 0
         // Its descriptor belongs to Android, which also closes it.
-        if to != 0 { let _ = d.still_attempt(OUT_COPY, JAVA_STILL_LONG, [d.files_path(h.out.paper), to], mut fault) }
+        if to != 0 { let _ = d.still_attempt(FILE_COPY_OUT, JAVA_STILL_LONG, [d.files_path(h.out.paper), to], mut fault) }
         if to == 0 || fault != 0 {
             d.run(hears, OUT_NOT_WROTE, [0])
         } else {

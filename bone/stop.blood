@@ -15,10 +15,10 @@ pub const HOST_ENDED: str = "bone stopped: "
 pub const AT_BEGIN: u32 = 4701
 
 /// A text of C, such as the one that says why Blood stopped. That one is gone at the next call, so the front doors copy it at once.
-pub fn stop_text(at: u64) -> str needs { std.Unsafe } {
+pub fn stop_text(at: u64, most: u64 = 2000) -> str needs { std.Unsafe } {
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
-    while at != 0 && i < 2000 {
+    while at != 0 && i < most {
         let c = std.ffi.MutPtr.from_raw<u8>(at + i).read()
         if c == 0 { break }
         out.push_byte(c)

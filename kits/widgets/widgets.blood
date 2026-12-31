@@ -100,7 +100,7 @@ priv fn read_placed(text: str) -> Vec<Placed> {
     let out: Vec<Placed> = []
     for _ in 0..i.count() {
         let id = i.str()
-        out.push(Placed { id, count: i.count().to_u32() })
+        out.push(Placed { id, count: std.num.clamp(i.whole(), 0, 0xFFFF_FFFF).to_u32() })
     }
     out
 }

@@ -110,13 +110,8 @@ pub fn Host.tie_keys<S, Msg>(h: Host<S, Msg>, was: f32) needs { Kit } {
 pub fn Host.tie_again<S, Msg>(h: Host<S, Msg>) needs { Kit } {
     let t = h.app.view.tree
     for i in 0..t.nodes.len() {
-        if t.attr(i.to_u32(), K_TIED) == NONE { continue }
         let o = h.pieces[t.nodes[i].slot.to_u64()].obj
         if o == 0 { continue }
-        let keys = t.tied_look(i.to_u32(), TIE_KEYS, NONE, 0.0, h.env.keyboard)
-        if keys is .Some(look) { place_moves(Obj { raw: o }, look.0) }
-        if h.hand_tie.slot == NONE { continue }
-        let hand = t.tied_look(i.to_u32(), TIE_FINGER, h.hand_tie.slot, h.hand_tie.dx, h.hand_tie.dy)
-        if hand is .Some(look) { place_moves(Obj { raw: o }, look.0) }
+        if t.tied_now(i.to_u32(), h.hand_tie, h.env.keyboard) is .Some(s) { place_moves(Obj { raw: o }, s) }
     }
 }

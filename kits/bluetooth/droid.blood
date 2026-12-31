@@ -28,16 +28,17 @@ pub struct Wire { id: str, gatt: u64, ready: bool = false, wanted: bool = false,
 pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
     let d = a.d
     if it.adapter == 0 { it.adapter = d.hold(d.obj(a.service("bluetooth"), bone.java(c"android/bluetooth/BluetoothManager", c"getAdapter", c"()Landroid/bluetooth/BluetoothAdapter;"), [0])) }
-    if it.adapter == 0 || !has_low_energy(a) { return if ask.what == "look" { .Yes(word_text("missing")) } else { .No("This phone has no Bluetooth low energy.") } }
+    if it.adapter == 0 || !has_low_energy(a) { return if ask.what == "look" { .Yes(bone.addon_one("missing")) } else { .No("This phone has no Bluetooth low energy.") } }
     it.hear_switch(a)
-    if ask.what == "look" { return .Yes(word_text(it.power(a))) }
+    if ask.what == "look" { return .Yes(bone.addon_one(it.power(a))) }
     if ask.what == "stop_search" {
         it.stop_seeking(a)
         it.early.retain { x => x.what != "search" }
         return .Yes("[]")
     }
     if ask.what == "search" || ask.what == "connect" {
-        let lack = it.lacks(a)
+        // Before Android 12 only a search needs the place, so nobody is asked for it to connect.
+        let lack: Vec<str> = if ask.what == "connect" && a.sdk() < 31 { [] } else { it.lacks(a) }
         if !lack.is_empty() {
             if it.asked && !it.asking { return .No("The person does not want this app to use Bluetooth.") }
             it.early.push(bone.AddonAsk { id: ask.id, addon: ask.addon.clone(), what: ask.what.clone(), args: ask.args.clone() })
@@ -56,7 +57,7 @@ priv fn has_low_energy(a: bone.AddonDroid) -> bool needs { bone.Vm, std.Unsafe }
     d.yes(shop, bone.java(c"android/content/pm/PackageManager", c"hasSystemFeature", c"(Ljava/lang/String;)Z"), [d.words("android.hardware.bluetooth_le")])
 }
 
-/// What the person must still allow. Before Android 12 a search needs the exact place, and connecting nothing at all; to keep it simple both are asked for.
+/// What the person must still allow. Before Android 12 a search needs the exact place, and connecting nothing at all.
 priv fn Addon.lacks(it: Addon, a: bone.AddonDroid) -> Vec<str> needs { bone.Vm, std.Unsafe } {
     let out: Vec<str> = []
     if a.sdk() >= 31 {
@@ -283,10 +284,9 @@ priv fn droid_bytes(a: bone.AddonDroid, v: u64) -> Vec<u8> needs { bone.Vm, std.
 pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
     if heard.what == SEEKS { it.found(a, heard) } else if heard.what == LINE { it.line_heard(a, heard) } else if heard.what == SWITCH { it.switched(a) } else if heard.what == ASKS && heard.name == "allowed" {
         it.asking = false
-        // An empty list: another question was on the screen, and nobody has seen this one.
-        if a.d.count_items(heard.args) > 0 { it.asked = true }
+        if a.was_asked(heard) { it.asked = true }
         let good = it.lacks(a).is_empty()
-        a.say("bluetooth.power", word_text(it.power(a)))
+        a.say("bluetooth.power", bone.addon_one(it.power(a)))
         for ask in std.mem.take(mut it.early) {
             if !good || !it.is_on(a) {
                 a.answer(ask.id, false, if good { "Bluetooth is switched off." } else { "The person does not want this app to use Bluetooth." })
@@ -309,7 +309,7 @@ priv fn Addon.found(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) n
         it.searches = false
         // 6: more than five searches in half a minute.
         let code = d.int(d.item(heard.args, 0), bone.NUMBER, [0])
-        a.say("bluetooth.search_ended", word_text(if code == 6 { "too often" } else { "$code" }))
+        a.say("bluetooth.search_ended", bone.addon_one(if code == 6 { "too often" } else { "$code" }))
         return
     }
     let one = d.item(heard.args, 1)
@@ -355,7 +355,7 @@ priv fn Addon.switched(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.U
         it.searches = false
         while it.wires.len() > 0 { it.over(a, 0, "Bluetooth was switched off.") }
     }
-    a.say("bluetooth.power", word_text(it.power(a)))
+    a.say("bluetooth.power", bone.addon_one(it.power(a)))
 }
 
 priv fn Addon.line_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) needs { bone.Vm, std.Unsafe } {

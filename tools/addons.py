@@ -2,7 +2,6 @@
 build and test, and the two build scripts ask for the rest:
 
     python tools/addons.py check iphone|android INFO.plist   stops when the app or this computer lacks what an add-on needs
-    python tools/addons.py frameworks                        prints the frameworks of iOS to link
     python tools/addons.py code iphone|android               prints which add-ons bring code that is not Blood, or libraries
     python tools/addons.py compile iphone                    compiles their Objective-C and Swift into $PARTS
     python tools/addons.py compile android OUT ANDROID.jar TOOLS   and their Java and Kotlin into OUT/jars, after tools/libs.sh open
@@ -13,7 +12,7 @@ examples/addons/README.md. An app has its add-ons in the folder `addons`, and be
 content. A build takes nothing that does not fit it.
 
 Nothing of an add-on is ever run here: it is read, copied and compiled. There is no script in one that anybody would call."""
-import hashlib, io, json, os, pathlib, plistlib, re, shutil, subprocess, sys, tempfile, urllib.error, urllib.request, zipfile
+import hashlib, io, json, os, pathlib, plistlib, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request, zipfile
 import xml.etree.ElementTree as xml
 
 import addon_more
@@ -781,11 +780,12 @@ fn addons_heard(d: bone.Droid, e: bone.Ear, name: str, args: u64) -> u64 needs {
 fn addons_result(d: bone.Droid, kind: u32, about: u64, args: u64) -> bool needs {{ bone.Vm, std.Unsafe }} {{
     let .Some(asked) = bone.addon_requested(about) else {{ return false }}
     let box = addons_box(d)
+    let name = if kind == bone.AT_RESULT {{ "result" }} else {{ "allowed" }}
+    let heard = bone.AddonHeard {{ what: asked.1, name, args, code: (about & 0xFFFF_FFFF).to_u32().to_i32() }}
     if std.hot.try_box_take<Addons>(box) is .Some(it) {{
-        let name = if kind == bone.AT_RESULT {{ "result" }} else {{ "allowed" }}
-        let _ = addons_pass(mut it, d, asked.0, bone.AddonHeard {{ what: asked.1, name, args, code: (about & 0xFFFF_FFFF).to_u32().to_i32() }})
+        let _ = addons_pass(mut it, d, asked.0, heard)
         std.hot.box_put<Addons>(box, move it)
-    }}
+    }} else {{ d.addon_answered_late(asked.0, heard) }}
     true
 }}
 ''')
@@ -1000,6 +1000,33 @@ def flags(words, *known):
     return out
 
 
+def has_git(folder):
+    """Whether somebody works in this folder with Git. `read_folder` leaves hidden files out, so the checksum does not know of it."""
+    return any(".git" in dirs or ".git" in names for _, dirs, names in os.walk(folder))
+
+
+def nothing_lost(name, target, lock, new):
+    """Stops before `bone add` puts the files `new` in the place of work that is only in this folder."""
+    if not target.is_dir():
+        return
+    if has_git(target):
+        raise Wrong(f"{target} has a .git, which would be deleted with all that is in it, so nothing was changed. Move the folder out of the app first, then add it anew.")
+    there = read_folder(target)
+    if there and digest(there) not in (lock.get(name, {}).get("sha256"), digest(new)):
+        raise Wrong(f"{target} has changes that are only there, so nothing was changed. To keep them, move the folder out of the app. "
+                    f"If you do not need them: `bone remove {name}`. Then add it anew.")
+
+
+def put(folder, target):
+    """Moves a new folder to its place. On Windows a scanner may still hold a file that was just written, so it tries for some seconds."""
+    for _ in range(20):
+        try:
+            return os.replace(folder, target)
+        except PermissionError:
+            time.sleep(0.25)
+    os.replace(folder, target)
+
+
 def add(words, take_app):
     said = flags(words, "--yes")
     if not words:
@@ -1033,6 +1060,8 @@ def add(words, take_app):
     # Without its tag, so that a newer one of the same place takes the place of the old.
     if old and not in_place and old.get("from", "").split("@")[0] != origin.split("@")[0]:
         raise Wrong(f"This app has an add-on {addon.name} already, from {old.get('from')}, and two cannot answer the same name. `bone remove {addon.name}` first.")
+    if not in_place:
+        nothing_lost(addon.name, target, lock, files)
     before, rest = None, []
     for item in sorted(others.iterdir()) if others.is_dir() else []:
         if not item.is_dir() or item.name.startswith("."):
@@ -1072,7 +1101,7 @@ def add(words, take_app):
                 file.write_bytes(data)
             if target.is_dir():
                 shutil.rmtree(target)
-            os.replace(pathlib.Path(part) / addon.name, target)
+            put(pathlib.Path(part) / addon.name, target)
     lock[addon.name] = {"version": addon.version, "from": origin, **({"commit": commit} if commit else {}), "sha256": sum_}
     write_lock(app, lock)
     print(f"{addon.name} is in {target}. In your code: cmds.ask_addon(\"{addon.name}.…\", …), or what its README says.")
@@ -1097,6 +1126,8 @@ def remove(words, take_app):
     if target.is_symlink():
         raise Wrong(f"{target} is a link. Take it away yourself.")
     if target.is_dir():
+        if has_git(target):
+            raise Wrong(f"{target} has a .git, which would be deleted with all that is in it, so nothing was changed. Move the folder out of the app first, then say this again.")
         changed = name not in lock or digest(read_folder(target)) != lock[name]["sha256"]
         if changed and not sure(f"{target} has changes that are only there. Delete it?", said["--yes"]):
             print("Nothing was changed.")
@@ -1179,8 +1210,6 @@ def main(words):
     what = words[0] if words else ""
     if what == "check":
         check(*words[1:])
-    elif what == "frameworks":
-        print(" ".join(f"-framework {f}" for f in sorted({f for a in brought() if a["iphone"] for f in a["iphone"]["frameworks"]})))
     elif what == "code":
         phone = words[1]
         print(" ".join([a["name"] for a in brought() if a[phone] and (a[phone]["sources"] or a[phone].get("files"))] + (["own"] if phone == "android" and own_java(words[2]) else [])))

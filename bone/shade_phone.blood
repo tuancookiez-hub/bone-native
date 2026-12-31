@@ -27,8 +27,14 @@ pub fn Host.shade_draw<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame)
     }
     let what = shade_read(h.app.view.tree.attr_str(i.to_u32(), K_SHADE))
     let pipe = h.shade_pipe(what)
-    // The color that stands in for it is there already.
-    if pipe == 0 { return }
+    if pipe == 0 {
+        // The color that stands in for it is there already, below the one from before.
+        if old.raw != 0 {
+            Kit.leave_layer(old)
+            h.pieces[slot].shade = 0
+        }
+        return
+    }
     let layer = old
     if layer.raw == 0 {
         if Kit.class_if(c"BoneShade") == 0 {
@@ -39,6 +45,8 @@ pub fn Host.shade_draw<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame)
         layer = Kit.make(Kit.class(c"BoneShade"))
         Kit.shade_set_device(layer, Obj { raw: h.shade.device })
         Kit.shade_set_solid(layer, false)
+        // Without this its corners stay sharp.
+        Kit.set_cut(layer, true)
         Kit.insert_layer(Kit.layer(o), layer, 0)
         // The layer around it holds it now.
         Kit.release(layer)

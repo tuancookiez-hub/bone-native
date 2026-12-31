@@ -54,7 +54,7 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
     }
     if ask.what != "may" && ask.what != "ask" && ask.what != "steps" { return .Unknown }
     let m = droid_may(a, it.asked)
-    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(may_text(m)) }
+    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(bone.addon_one(m.word())) }
     if m == .No || m == .Missing { return .No(refused(m)) }
     if m == .Ask { it.droid_wait(a, Waits { id: ask.id, what: ask.what.clone(), args: ask.args.clone() }) } else { it.droid_steps(a, Waits { id: ask.id, what: "steps", args: ask.args.clone() }) }
     .Later
@@ -160,10 +160,10 @@ priv fn today(d: bone.Droid) -> str needs { bone.Vm, std.Unsafe } {
 
 pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
     if heard.name == "allowed" && heard.what == ASKED_PERSON {
-        it.asked = true
-        let m = droid_may(a, true)
+        if a.was_asked(heard) { it.asked = true }
+        let m = droid_may(a, it.asked)
         for w in std.mem.take(mut it.waits) {
-            if w.what == "count" { it.waits.push(w.clone()) } else if w.what == "ask" { a.answer(w.id, true, may_text(m)) } else if w.what == "watch" {
+            if w.what == "count" { it.waits.push(w.clone()) } else if w.what == "ask" { a.answer(w.id, true, bone.addon_one(m.word())) } else if w.what == "watch" {
                 if m != .Yes && it.wants(4) { it.droid_cannot(a, 4, refused(m)) }
             } else if m == .Yes { it.droid_steps(a, w) } else { a.answer(w.id, false, refused(m)) }
         }

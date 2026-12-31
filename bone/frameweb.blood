@@ -2,8 +2,10 @@
 /// meant for it. `bone.Page` and `bone.Chrome` from tools/classes.blood pass on what the page tells.
 namespace bone
 
-/// What `bone.say` uses. A page that asks a person something never says this.
-priv const WEB_SAYS: str = "bone:say"
+/// What `bone.say` uses, and behind it the key of the view. A page that asks a person something never says this. An advertisement in a frame may ask as well, but
+/// Android gives the script with the key only to the page itself.
+priv const WEB_SAYS: str = "bone:say "
+priv const WEB_KEY: Java = Java { at: 2931, on: c"java/util/UUID", name: c"randomUUID", sig: c"()Ljava/util/UUID;" }
 
 /// The listener that hears everything of one of our own Java classes, or 0 when the app does not have it.
 priv fn web_ear(d: Droid, m: Java, kind: u32, about: u64) -> u64 needs { Vm, std.Unsafe } { if d.knows(m.on) { d.make(m, [d.ear(d.get(D_CLASS), kind, about)]) } else { 0 } }
@@ -33,7 +35,8 @@ pub fn DroidHost.web_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u3
     let goes_on = std.mem.take(mut h.frame.webs[k].goes_on)
     if html.len() > 0 {
         let from = if base == "asset:" { WEB_HOME.clone() } else { base.clone() }
-        d.run(web, WEB_WORDS, [if from.len() == 0 { 0 } else { d.words(from) }, d.words(web_bridged(html)), d.words("text/html"), d.words("utf-8"), 0])
+        h.frame.webs[k].own = true
+        d.run(web, WEB_WORDS, [if from.len() == 0 { 0 } else { d.words(from) }, d.words(web_bridged(html, h.frame.webs[k].key)), d.words("text/html"), d.words("utf-8"), 0])
     } else if goes_on.len() > 0 {
         d.run(web, WEB_LOAD, [d.words(goes_on)])
     } else if address.starts_with("asset:") {
@@ -46,14 +49,14 @@ pub fn DroidHost.web_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u3
 }
 
 /// The app's own page has `bone.say` from its first script on. Others get it as soon as they are there.
-priv fn web_bridged(html: str) -> str {
-    let bridge = "<script>${web_bridge()}</script>"
+priv fn web_bridged(html: str, key: str) -> str {
+    let bridge = "<script>${web_bridge(key)}</script>"
     let at = web_after(html, "<head")
     if at == 0 { at = web_after(html, "<!doctype") }
     "${html[0..at]}$bridge${html[at..html.len()]}"
 }
 
-priv fn web_bridge() -> str { frame_bridge("prompt('$WEB_SAYS',t)") }
+priv fn web_bridge(key: str) -> str { frame_bridge("prompt('$WEB_SAYS$key',t)") }
 
 /// Where a tag of a page ends, or 0 when it is not there. Only the first signs are looked at.
 priv fn web_after(html: str, tag: str) -> u64 {
@@ -90,6 +93,7 @@ pub fn DroidHost.web_begin<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) -> bool nee
     let web = d.hold(d.make(NEW_WEB, [d.get(D_ACTIVITY)]))
     if web == 0 { return false }
     h.frame.webs[k].web = web
+    h.frame.webs[k].key = d.str(d.still(WEB_KEY, [0]))
     let setup = d.obj(web, WEB_SETUP, [0])
     for one in [SETUP_SCRIPTS, SETUP_STORE, SETUP_WIDE, SETUP_WHOLE, SETUP_ZOOM] { d.run(setup, one, [1]) }
     for one in [SETUP_NO_BUTTONS, SETUP_FILES] { d.run(setup, one, [0]) }
@@ -121,7 +125,7 @@ priv fn web_answer(d: Droid, args: u64) -> u64 needs { Vm, std.Unsafe } {
     }
     // Yes: the app has seen it. Otherwise Android would end the app together with the page.
     if name == "onRenderProcessGone" { return d.box_bool(true) }
-    if name == "onJsPrompt" && d.str(d.item(args, 3)) == WEB_SAYS {
+    if name == "onJsPrompt" && d.str(d.item(args, 3)).starts_with(WEB_SAYS) {
         d.run(d.item(args, 5), PROMPT_YES, [d.words("")])
         return d.box_bool(true)
     }
@@ -140,15 +144,17 @@ pub fn DroidHost.web_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, id: u6
         "onPageStarted" => {
             h.frame.webs[k].failed = false
             h.frame.webs[k].title = ""
-            d.run(web, WEB_RUN, [d.words(web_bridge()), 0])
+            // A page of somebody else may give its key away, so the next page gets another.
+            if !std.mem.take(mut h.frame.webs[k].own) { h.frame.webs[k].key = d.str(d.still(WEB_KEY, [0])) }
+            d.run(web, WEB_RUN, [d.words(web_bridge(h.frame.webs[k].key)), 0])
             view_says(mut w, slot, "loading ${d.str(d.item(args, 2))}")
         }
         "doUpdateVisitedHistory" => {
-            d.run(web, WEB_RUN, [d.words(web_bridge()), 0])
+            d.run(web, WEB_RUN, [d.words(web_bridge(h.frame.webs[k].key)), 0])
             h.web_place(mut w, k)
         }
         "onPageFinished" => {
-            d.run(web, WEB_RUN, [d.words(web_bridge()), 0])
+            d.run(web, WEB_RUN, [d.words(web_bridge(h.frame.webs[k].key)), 0])
             h.web_place(mut w, k)
             // Android says this after a fault too.
             if !h.frame.webs[k].failed { view_says(mut w, slot, "done") }
@@ -183,7 +189,7 @@ pub fn DroidHost.web_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, id: u6
             if d.yes(asked, ASKED_MAIN, [0]) && !frame_opens(address, false, other, WEB_HOME) { view_says(mut w, slot, "refused $address") }
         }
         "onJsPrompt" => {
-            if d.str(d.item(args, 3)) == WEB_SAYS { view_says(mut w, slot, "says ${d.str(d.item(args, 4))}") }
+            if h.frame.webs[k].key.len() > 0 && d.str(d.item(args, 3)) == "$WEB_SAYS${h.frame.webs[k].key}" { view_says(mut w, slot, "says ${d.str(d.item(args, 4))}") }
         }
         _ => {}
     }

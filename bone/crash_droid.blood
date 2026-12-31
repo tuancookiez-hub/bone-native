@@ -14,10 +14,6 @@ priv const CRASH_PLACES: Java = Java { at: 3304, on: c"java/lang/Throwable", nam
 priv const CRASH_PLACE: Java = Java { at: 3305, on: c"java/lang/StackTraceElement", name: c"toString", sig: c"()Ljava/lang/String;" }
 priv const CRASH_CLASS: Java = Java { at: 3306, on: c"java/lang/Object", name: c"getClass", sig: c"()Ljava/lang/Class;" }
 priv const CRASH_NAME: Java = Java { at: 3307, on: c"java/lang/Class", name: c"getName", sig: c"()Ljava/lang/String;" }
-priv const CRASH_PACKAGES: Java = Java { at: 3308, on: c"android/content/Context", name: c"getPackageManager", sig: c"()Landroid/content/pm/PackageManager;" }
-priv const CRASH_PACKAGE: Java = Java { at: 3309, on: c"android/content/pm/PackageManager", name: c"getPackageInfo", sig: c"(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;" }
-priv const CRASH_NUMBER: Java = Java { at: 3310, on: c"android/content/pm/PackageInfo", name: c"getLongVersionCode", sig: c"()J" }
-priv const CRASH_HOME: Java = Java { at: 3311, on: c"android/content/Context", name: c"getFilesDir", sig: c"()Ljava/io/File;" }
 
 pub extern service CrashDroid { @c_symbol("bone_crash_droid") fn on_signal() -> std.ffi.CFn<fn(i32, u64, u64) -> ()>; }
 
@@ -43,13 +39,13 @@ pub fn crash_open_droid(env: u64, at: u64) {
         let d = Droid { env, at }
         d.frame()
         let me = d.get(D_ACTIVITY)
-        let info = d.obj(d.obj(me, CRASH_PACKAGES, [0]), CRASH_PACKAGE, [d.words(d.package()), 0])
+        let info = d.obj(d.obj(me, PACKAGES, [0]), PACKAGE_FACTS, [d.words(d.package()), 0])
         let version = d.str(d.held(info, c"android/content/pm/PackageInfo", c"versionName", c"Ljava/lang/String;"))
         let system = d.str(d.constant(c"android/os/Build$$VERSION", c"RELEASE", c"Ljava/lang/String;"))
         let maker = d.str(d.constant(c"android/os/Build", c"MANUFACTURER", c"Ljava/lang/String;"))
         let model = d.str(d.constant(c"android/os/Build", c"MODEL", c"Ljava/lang/String;"))
-        let about: Vec<str> = ["$version (${d.long(info, CRASH_NUMBER, [0])})", "Android $system", "$maker $model"]
-        let news = crash_begin("${d.str(d.obj(me, CRASH_HOME, [0]))}/bone_crash", about, ours)
+        let about: Vec<str> = ["$version (${d.long(info, BUILD_NUMBER, [0])})", "Android $system", "$maker $model"]
+        let news = crash_begin("${d.str(d.obj(me, FILES_DIR, [0]))}/bone_crash", about, ours)
         // `struct sigaction`: the flags SA_SIGINFO and SA_ONSTACK, the function, and which signals wait meanwhile. Android gives each thread a stack for this.
         crash_listen([0x0800_0004, ours, 0, 0], 32, 7)
         let old = d.still(CRASH_OLD, [0])

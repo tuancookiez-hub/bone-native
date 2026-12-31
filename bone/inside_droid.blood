@@ -9,24 +9,21 @@ namespace bone
 /// Words of the other app, on the main thread.
 pub const AT_HOST: u32 = 4430
 
-priv const INSIDE_INTENT: Java = Java { at: 2512, on: c"android/app/Activity", name: c"getIntent", sig: c"()Landroid/content/Intent;" }
-priv const INSIDE_WORDS: Java = Java { at: 2513, on: c"android/content/Intent", name: c"getStringExtra", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
 priv const INSIDE_SEEN: Java = Java { at: 2514, on: c"android/content/Intent", name: c"getBooleanExtra", sig: c"(Ljava/lang/String;Z)Z" }
-priv const INSIDE_SEE: Java = Java { at: 2515, on: c"android/content/Intent", name: c"putExtra", sig: c"(Ljava/lang/String;Z)Landroid/content/Intent;" }
 priv const INSIDE_ENDS: Java = Java { at: 2516, on: c"android/app/Activity", name: c"isFinishing", sig: c"()Z" }
 priv const INSIDE_FINISH: Java = Java { at: 2517, on: c"android/app/Activity", name: c"finish", sig: c"()V" }
 priv const INSIDE_FORGET: Java = Java { at: 2518, on: c"android/os/Handler", name: c"removeCallbacksAndMessages", sig: c"(Ljava/lang/Object;)V" }
 
 /// Whether the other app opened this page, and Android did not only make it again, such as in another language.
-pub fn Droid.inside_is_new(d: Droid) -> bool needs { Vm, std.Unsafe } { !d.yes(d.obj(d.get(D_ACTIVITY), INSIDE_INTENT, [0]), INSIDE_SEEN, [d.words("bone.seen"), 0]) }
+pub fn Droid.inside_is_new(d: Droid) -> bool needs { Vm, std.Unsafe } { !d.yes(d.obj(d.get(D_ACTIVITY), PAGE_INTENT, [0]), INSIDE_SEEN, [d.words("bone.seen"), 0]) }
 
 /// The app is there: the first words, once.
 pub fn DroidHost.inside_first<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
     let d = h.d
     if !d.inside_is_new() { return }
-    let asks = d.obj(d.get(D_ACTIVITY), INSIDE_INTENT, [0])
-    let _ = d.obj(asks, INSIDE_SEE, [d.words("bone.seen"), 1])
-    let words = d.obj(asks, INSIDE_WORDS, [d.words("bone.words")])
+    let asks = d.obj(d.get(D_ACTIVITY), PAGE_INTENT, [0])
+    let _ = d.obj(asks, INTENT_YES, [d.words("bone.seen"), 1])
+    let words = d.obj(asks, INTENT_TEXT, [d.words("bone.words")])
     if words != 0 { say_news(mut w, "$HOST_SAYS${d.str(words)}") }
 }
 
@@ -51,10 +48,14 @@ pub fn DroidHost.inside_end<S, Msg>(mut h: DroidHost<S, Msg>) -> u64 needs { Aud
     h.sound.shared
 }
 
-/// The sound does not outlive the screen.
+/// Neither sound nor film nor camera outlives the screen.
 pub fn DroidHost.inside_quiet<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm, std.Unsafe } {
+    if HAS_RECORD && h.record.recorder != 0 { let _ = h.record_call("stop", "[]") }
+    if HAS_PLAYER { let _ = h.player_call("do", "[\"end\",\"0\"]") }
     let _ = h.night_stop()
     h.sound.close_droid()
+    // Films, web pages and the camera run as long as somebody holds them.
+    for slot in 0..h.parts.len() { if h.parts[slot].obj != 0 && is_more(h.parts[slot].view) { h.more_drop(h.parts[slot].obj, slot, h.parts[slot].view) } }
 }
 
 /// Whether the page leaves for good and is not only covered.

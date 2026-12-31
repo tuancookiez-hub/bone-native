@@ -91,10 +91,7 @@ pub fn addon_ear(class: std.ffi.CStr, promises: Vec<std.ffi.CStr>, methods: Vec<
 }
 
 /// A constant of iOS that is an object, such as c"CNContactGivenNameKey", or 0 when its framework is not in the app.
-pub fn addon_constant(name: std.ffi.CStr) -> u64 needs { Kit, std.Unsafe } {
-    let at = Kit.symbol(-2, name)
-    if at == 0 { 0 } else { std.ffi.MutPtr.from_raw<u64>(at).read() }
-}
+pub fn addon_constant(name: std.ffi.CStr) -> u64 needs { Kit, std.Unsafe } { constant(name) }
 
 /// The text of an object of iOS that may be none.
 pub fn addon_text(o: u64) -> str needs { Kit } { if o == 0 { "" } else { Kit.utf8(Obj { raw: o }) ?? "" } }
@@ -139,7 +136,7 @@ pub fn addon_sight(root: u64, seen: bool) needs { Kit } { Kit.on_main(Obj { raw:
 
 /// For the front door: what is for the add-ons and no question of the app. The first is the name of the add-on, or "" for all of them.
 pub fn addon_inside(text: u64) -> Option<(str, bool, AddonPhoneHeard)> needs { Kit } {
-    let s = if text == 0 { "" } else { Kit.utf8(Obj { raw: text }) ?? "" }
+    let s = addon_text(text)
     if s.len() == 0 || s.byte(0) != 1 { return .None }
     let (kind, rest) = addon_cut(s[1..s.len()])
     if kind == "sight" { return .Some(("", rest == "1", AddonPhoneHeard { what: 0 })) }
@@ -198,7 +195,7 @@ pub fn addon_done(block: u64, ok: u64, text: u64) {
     provide { std.Unsafe } { provide { Kit } {
         let pool = Kit.pool()
         let id = std.ffi.MutPtr.from_raw<u64>(block + 40).read()
-        addon_answer((id & 0xFFFF_FFFF).to_u32(), ok & 255 != 0, if text == 0 { "" } else { Kit.utf8(Obj { raw: text }) ?? "" })
+        addon_answer((id & 0xFFFF_FFFF).to_u32(), ok & 255 != 0, addon_text(text))
         Kit.end_pool(pool)
     } }
 }

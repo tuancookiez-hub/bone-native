@@ -7,7 +7,7 @@
 
 It changes names that only became others, from the lists that come with Blood, and from tools/renames.txt for Bone Native. Beside those lists it
 knows nothing: what else a new version wants, `bone test` says afterwards. It installs nothing, and Blood itself stays as it is."""
-import difflib, pathlib, re, shutil, sys
+import difflib, pathlib, re, shutil
 
 import doctor
 from addons import Wrong, sure

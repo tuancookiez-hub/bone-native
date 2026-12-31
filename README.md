@@ -8,8 +8,8 @@
 </h1>
 
 **Bone Native makes iPhone and Android apps in the [Blood](https://blood-lang.org) language.** You describe the screen once, and it keeps the phone's own
-views in step with it. There is no Java, Kotlin or JavaScript file, neither in your app nor in the framework. The only Swift is the iPhone's alarm, which Apple offers
-to nothing else.
+views in step with it. There is no Java, Kotlin or JavaScript file, neither in your app nor in the framework. The only Swift is the iPhone's alarm, and small parts of the kits for
+widgets and Siri, which Apple offers to nothing else.
 
 Early work. [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073), an app made with it, is in the App Store. On Android it has only [run in the emulator](#limits) so far, and no app made with it is in Google Play.
 An independent project, not affiliated with the Blood team.
@@ -143,7 +143,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 ## New, tried only by a test app
 
 These are new. A test app (`examples/check`) went through most of them on an Android emulator and an iPhone simulator, and most worked. Some were seen on one of the two only, and a few are only compiled, such as filling in passwords, signing in with Apple or Google,
-own server keys, new code on a real iPhone and Bone Player. No person has used them yet, and none ran on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
+own server keys, new code on a real iPhone and Bone Player. We have not tried them on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
 
 - **Lists:** rows that keep their views when others go or move, chats, grids, headings that stay, swiped pages, zooming, headers that shrink.
 - **Pages and parts:** menus, a theme, checkboxes, choices, drop-downs, short messages, cards, forms, tables, 95 icons, a drawer, two pages side by side, sheets of any height, a search field in the header.
@@ -163,22 +163,23 @@ The kits for widgets and Siri have a small part in Swift, because Apple offers t
 
 ## Known problems
 
-- **iPhone:** once in about ten runs of the test app, the text of `v.keep_state` was gone after a restart. We do not know why yet. Keep what must not be lost with `cmds.save` or in a file.
-- **Android:** the kit `away` told of no area in the emulator. Not tried on a real phone.
+- **iPhone:** what is new in `v.keep_state` can still be lost when the app is ended without a warning. Before it was also written at the moment of leaving, a test in a simulator lost it in 7 of 90 tries; since then in none of 45, each ended after a second. The older text stayed each time. Keep what must not be lost with `cmds.save` or in a file.
+- **Android:** the kit `away` told of its area in the last run in the emulator, and of none in those before. Not tried on a real phone.
 - **iPhone:** swiping back from the edge worked in earlier versions. In this one nobody has seen it, because our test tool cannot make that swipe.
 - **iPhone:** once, reading aloud did not say which word it was at.
+- **iPhone:** in the last two runs of the test app, a recording once told no loudness, and `cmds.mark` once marked nothing in a field that was just getting the keyboard. Each passed in the other run. The second time the simulator stood still for some seconds before; we do not know the cause for certain.
 
 ## Not yet
 
 - Everything marked "not yet" above.
-- A real Android phone, VoiceOver used by a person, real purchases and push messages.
+- This version on a real phone by us, VoiceOver used by a person, real purchases and push messages. @riixly runs a music player made with a copy of Bone Native on a Pixel 10.
 - Web, desktop, watches and TVs: Bone Native is for phones and tablets.
 
 If you need any of this today, take React Native.
 
 ## Size and speed
 
-**The sizes in the pictures and tables belong to an older version, that of 26 December 2026.** The version after it made the same screen 0.44 MB on the iPhone and 0.43 MB on Android. The present one makes it 0.42 MB on Android,
+**The sizes in the pictures and tables belong to an older version, that of 26 December 2026.** The version after it made the same screen 0.44 MB on the iPhone and 0.43 MB on Android. That of 29 December makes it 0.42 MB on Android,
 37 KB more than before the last big merge, and 0.47 MB on the iPhone, 51 KB more. Memory stayed about the same: 32 MB on Android and 14 MB on the iPhone. Measured on
 29 December in a busy emulator and simulator. Memory and start times are
 from the build of 25 December.
@@ -252,7 +253,7 @@ git clone https://github.com/tuancookiez-hub/bone-native.git
 cd bone-native
 ```
 
-Or take the zip of the [latest release](https://github.com/tuancookiez-hub/bone-native/releases/latest), which has the framework, the examples and the tools. What each version brings is in [CHANGELOG.md](CHANGELOG.md).
+Or take the zip of the [latest release](https://github.com/tuancookiez-hub/bone-native/releases/latest), which has the framework, the kits, the examples and the tools. What each version brings is in [CHANGELOG.md](CHANGELOG.md).
 
 ### One command
 
@@ -316,7 +317,7 @@ To build it without that, or to run its tests without a phone:
 ```sh
 tools/iphone.sh sim ../my-app
 tools/android.sh ../my-app
-python tools/names.py ../my-app && blood test              # its tests, without a phone
+bin/bone test ../my-app                                    # its tests, without a phone
 ```
 
 An app that sets an alarm (`cmds.alarm_set`) says so in its `Info.plist` with `<key>BoneAlarm</key><true/>`. Only then does the Android app get the permissions,
@@ -377,7 +378,7 @@ In a test, `t.sock_opens("chat")`, `t.sock_says("chat", "hi")`, `t.sock_closes("
 ### Updates without a store
 
 An app can bring its own code up to date: it asks while its first page plays, loads the update, and starts anew into it. [`examples/update`](examples/update/app.blood) does that, and shows the number of the
-update at the bottom left.
+update at the bottom left. On Android only, `BoneUpdateAuto` of `true` lets the framework ask by itself.
 
 ```blood
 v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.what) }
@@ -386,6 +387,7 @@ v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.
 - It asks while `draw` has it. The answer is `.Nothing`, `.Ready`, `.Late` or `.Failed`, with `u.number`, `u.note` and `u.why`. After `wait` seconds it is `.Late` in any case, and the download goes on for the
   next start. With `now` the app starts into an update at once; without it at the next start, or when you call `cmds.use_update()`.
 - `v.env.update` is the number that runs, and 0 the version from the store.
+- On Android, `BoneUpdateAuto` of `true` asks by itself. Without it, and on the iPhone, only `v.updates` asks. A development build does not ask by itself.
 
 To publish one you need the program `openssl`, which comes with Git for Windows, on a Mac also `brew install llvm lld`, because Apple's compiler cannot make WebAssembly, and any web server with https that shows a folder:
 
@@ -403,6 +405,8 @@ The private key stays in `~/.bone/keys`, outside your project. Whoever has it ca
 | `BoneUpdateURL` | the folder on your server, with https |
 | `BoneUpdateKey` | your public key. Both are in the compiled app, so an update cannot change them |
 | `BoneUpdateNumber` | for a new version in the stores: the last update that it has in it already. Phones then take only later ones |
+| `BoneUpdateWhen` | Android, with `BoneUpdateAuto`: `quiet` (the usual) or `now`. Quiet waits until nobody has looked for ten minutes and nothing plays or records |
+| `BoneUpdateAuto` | Android only. `true` lets the framework ask by itself. Without it, false |
 
 - **Checked twice.** An app takes only what was signed with your key, for this app, with a higher number than it ever had, and with the right size and SHA-256. It checks the signature and the sum again before
   each start.
@@ -429,7 +433,7 @@ Apps you build for others have none of this in them.
 For the iPad, add 2 to `UIDeviceFamily` in the `Info.plist`; the script adds the icons and that the app turns in all directions there, which Apple wants.
 
 For an icon, add `icon.png` (1024 by 1024) beside `app.blood`. Both phones get theirs from it, and Android cuts it into its own shape. Layers of your own, dark and tinted icons and a start screen with a logo are in
-[Icon and start screen](docs/guide/icon-and-start.md), several languages in [Languages](docs/guide/languages.md). These are new and only compiled so far.
+[Icon and start screen](docs/guide/icon-and-start.md), several languages in [Languages](docs/guide/languages.md). Languages were tried in the simulator and the emulator, icons and start screens are only compiled so far.
 
 `blood check` and `blood test` need no phone tools and also work on Windows. GitHub runs them for every example after each push, and builds for both phones.
 
@@ -470,7 +474,7 @@ In short here, and in full in [docs/architecture.md](docs/architecture.md).
   byte with a Blood program, [`classes.blood`](tools/classes.blood). So there is no Java file and no Java compiler. An app with an alarm gets two more, which ring without
   the app, and one with notifications gets two others. For the alarm, Android's alarm clock starts our own sound, softly, and a minute later a second alarm checks that it plays. If not, a notification rings instead.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
-- **Some things Apple offers to Swift only,** such as Live Activities. Bone Native has only the alarm, in [`tools/ios`](tools/ios), but an app may bring its own `ios/build.sh`:
+- **Some things Apple offers to Swift only,** such as Live Activities. The core has only the alarm, in [`tools/ios`](tools/ios), and the kits for widgets and Siri have their own parts. An app may bring its own `ios/build.sh`:
   [`tools/iphone.sh`](tools/iphone.sh) runs it and links what it makes. Calls of a module that Bone Native does not know go to the app's class `BoneAddon`.
   It answers by posting the notification `BoneNews` with a text, which `v.on_news` hears, once the framework has called its module `app` with `ready`
   and posted `BoneReady`. After its alarm rang, sound that the alarm cut off stays off; after a call it comes back.
@@ -505,8 +509,8 @@ For each step the update gets what the phone has to say, and answers with the fi
 ## Limits
 
 - **We have tried it on one real iPhone, with one app, and on no real Android phone.** Not checked there yet: sound with the screen locked, and the sleep timer.
-- **One app made with it has been through App Store review:** [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073). None has been through that of Google Play, for which the build still lacks the file format `.aab` and the version of the app: on Android that is always 0.1. Use Blood 0.0.23 or newer: programs from 0.0.22 contain two
-  private Apple calls (`___ulock_wait`, `___ulock_wake`).
+- **One app made with it has been through App Store review:** [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073). None has been through that of Google Play.
+- **It needs Blood 0.0.28.** `bone doctor` says when yours is another.
 - **An alarm on Android is lost when the person ends the app with "Force stop"** in the settings, until the app is opened again. Android does that to every app.
   On a phone with a PIN it rings before the first unlock after a restart, but the app itself can only show after it.
 - **Notifications on Android may come some minutes late** while the phone sleeps, and "Force stop" ends them too. They show the system's bell, not the app's icon.
@@ -514,7 +518,7 @@ For each step the update gets what the phone has to say, and answers with the fi
 - **Android builds are arm64 only.** `BONE_ABIS="arm64-v8a x86_64"` is there for emulators, but Blood cannot build for Android on x86_64 yet
   ([its issue](https://github.com/anomalyco/blood/issues/335)). When Android ends the whole app, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
-- **What an app may write can still change** between versions. It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.
+- **What an app may write can still change** between versions. It is version 0.2.0, and Blood itself is an early pre-alpha. Expect both to change.
 
 ## Credits
 

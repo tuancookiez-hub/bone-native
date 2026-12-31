@@ -1,6 +1,6 @@
 Package {
     name: "bone"
-    version: "0.1.0"
+    version: "0.2.0"
     ffi: Ffi {
         symbols: [
             "@indirect"
@@ -121,6 +121,7 @@ Package {
             "addSubview:"
             "addTarget:action:"
             "addTarget:action:forControlEvents:"
+            "addTimer:forMode:"
             "addToRunLoop:forMode:"
             "addTransactionObserver:"
             "addUserScript:"
@@ -673,6 +674,7 @@ Package {
             "mainRunLoop"
             "makeKeyAndVisible"
             "makeView:args:say:"
+            "markedTextRange"
             "maximumPossibleForce"
             "mediaSelectionGroupForMediaCharacteristic:"
             "memberAnnotations"
@@ -1037,7 +1039,6 @@ Package {
             "setPermittedArrowDirections:"
             "setPitchEnabled:"
             "setPixelFormat:"
-            "setPlaceholder:"
             "setPlayer:"
             "setPreferredAssetRepresentationMode:"
             "setPreferredDatePickerStyle:"
@@ -1215,6 +1216,7 @@ Package {
             "superlayer"
             "superview"
             "symbolicTraits"
+            "synchronize"
             "sysctlbyname"
             "systemBackgroundColor"
             "systemFontOfSize:weight:"

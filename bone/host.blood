@@ -143,7 +143,7 @@ pub struct Host<S, Msg> {
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
     bars: BarsPhone = BarsPhone {}
-    own: OwnPhone = OwnPhone {}
+    own: OwnViews = OwnViews {}
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -193,7 +193,10 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if h.moving && h.link == 0 { h.want_frame() }
         if HAS_OTA && !h.started && h.far.box == 0 { h.ota_run_pick() }
         let env = h.read_env()
-        if env.width <= 0.0 || h.started && env == h.env { return }
+        if env.width <= 0.0 || h.started && env == h.env {
+            if h.started && h.replies.is_owed() { h.send(Wire {}, draw, on) }
+            return
+        }
         let keys = h.env.keyboard
         h.env = env
         if HAS_GLIDE && h.started && keys != env.keyboard { h.tie_keys(keys) }
@@ -258,12 +261,15 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_ENTER || what == AT_LEAVE || what == AT_SUBMIT {
         if HAS_KEYS && what != AT_SUBMIT { h.keys_field(slot_of(Obj { raw: a }), what == AT_ENTER) }
         if !h.still_there(a) { return }
+        if HAS_LIMIT && what != AT_ENTER { h.field_ends(slot_of(Obj { raw: a })) }
         view_did(mut w, if what == AT_ENTER { E_FOCUS } else if what == AT_LEAVE { E_BLUR } else { E_SUBMIT_EDITING }, slot_of(Obj { raw: a }))
     } else if what == AT_PICK {
         let picked = Kit.big_number_of(Obj { raw: a })
         say_reply(mut w, (picked & 0xFFFF_FFFF).to_u32(), true, (picked >> 32).to_u32(), "")
     } else if what >= AT_REFRESH {
         if HAS_OTA && what == AT_SLEEP { h.ota_run_lived() }
+        // The person begins to leave, or iOS ends the app now. Some apps are ended before iOS says that they are out of sight.
+        if HAS_KEEP && what == AT_REST { h.keep_give(draw, on) }
         if !h.phone_news(mut w, what, a) { return }
     } else if what == AT_DONE {
         h.job_ended()
@@ -279,7 +285,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             end_work(at)
             // A picture may have told that it is there.
             if !HAS_PICTURE || h.replies.words.is_empty() { return }
-            h.send(std.mem.replace(mut h.replies, Wire {}), draw, on)
+            h.send(Wire {}, draw, on)
             return
         }
         say_reply(mut w, j.token.to_u32(), j.status > 0, j.status.to_u32(), if j.result == 0 { "" } else { Kit.utf8(Obj { raw: j.result }) ?? "" })
@@ -302,6 +308,8 @@ priv fn Host.send<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut h: Host<S, Msg>, move news: Wire, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
     let w = move news
+    // What was answered outside `apply`, or had no turn left the last time.
+    w.join(std.mem.replace(mut h.replies, Wire {}))
     let turns: u32 = 0
     while !w.words.is_empty() && turns < 8 {
         turns += 1
@@ -310,6 +318,11 @@ priv fn Host.send<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.replies.words.clear()
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
+    }
+    // The rest comes in the phone's next turn, so that the page stays alive: an app may load one thing after the other.
+    if w.is_owed() {
+        h.replies = move w
+        again_later(h.root, c"layoutSubviews", 0)
     }
 }
 
@@ -458,7 +471,9 @@ priv fn Host.want_frame<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
 
 pub fn Host.later<S, Msg>(h: Host<S, Msg>, token: u32, ms: f32) needs { Kit } {
     let info = Kit.number(Kit.class(c"NSNumber"), token)
-    let _ = Kit.later(Kit.class(c"NSTimer"), ms.to_f64() / 1000.0, Obj { raw: h.root }, Kit.sel(c"boneTimer:"), info, false)
+    let timer = Kit.later(Kit.class(c"NSTimer"), ms.to_f64() / 1000.0, Obj { raw: h.root }, Kit.sel(c"boneTimer:"), info, false)
+    // By itself it would stand still while a finger scrolls or holds a slider.
+    Kit.time_in(Kit.main_loop(Kit.class(c"NSRunLoop")), timer, words("UITrackingRunLoopMode"))
 }
 
 priv fn Host.measure<S, Msg>(mut h: Host<S, Msg>, slot: u32) needs { Kit } {
@@ -925,6 +940,21 @@ pub fn Tree.words_in(t: Tree, i: u64) -> str {
     out
 }
 
+/// See `field_over`.
+priv fn Host.field_waits<S, Msg>(h: Host<S, Msg>, slot: u64, want: str) -> bool needs { Kit } {
+    let node = h.app.view.tree.find_slot(slot.to_u32())
+    if node == NONE { return false }
+    field_over(want, Kit.utf8(Obj { raw: Kit.text(Obj { raw: h.pieces[slot].obj }) }) ?? "", h.app.view.tree.attr_num(node, K_MAX_LENGTH).to_u32())
+}
+
+/// The person leaves a field, perhaps in the middle of a word: now it shows what the app has.
+priv fn Host.field_ends<S, Msg>(h: Host<S, Msg>, slot: u32) needs { Kit } {
+    let node = h.app.view.tree.find_slot(slot)
+    if node == NONE { return }
+    let want = h.app.view.tree.attr_str(node, K_TEXT)
+    if h.field_waits(slot.to_u64(), want) { Kit.set_text(Obj { raw: h.pieces[slot.to_u64()].obj }, words(want)) }
+}
+
 priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) needs { Kit } {
     let o = Obj { raw: h.pieces[slot].obj }
     let n = list_numbers(args)
@@ -940,7 +970,7 @@ priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) n
     if name == C_BLUR { let _ = Kit.blur(o) }
     if name == C_SET_TEXT_AND_SELECTION {
         let texts = list_words(args)
-        if texts.len() == 1 { Kit.set_text(o, words(texts[0])) }
+        if texts.len() == 1 && !(HAS_LIMIT && Kit.unfinished(o) != 0 && h.field_waits(slot, texts[0])) { Kit.set_text(o, words(texts[0])) }
     }
     if HAS_TYPING && name == C_MARK && n.len() == 2 { mark_phone(o, n[0], n[1]) }
 }
@@ -1008,15 +1038,7 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
 }
 
 /// The controller that is on top, so that a question can show above everything.
-pub fn Host.top<S, Msg>(h: Host<S, Msg>) -> Obj needs { Kit } {
-    let c = Obj { raw: Kit.root_of(Obj { raw: Kit.window(Obj { raw: h.root }) }) }
-    let next = Obj { raw: Kit.presented(c) }
-    while next.raw != 0 {
-        c = next
-        next = Obj { raw: Kit.presented(c) }
-    }
-    c
-}
+pub fn Host.top<S, Msg>(h: Host<S, Msg>) -> Obj needs { Kit } { Obj { raw: page_top(h.root) } }
 
 /// Gives a text to another part of the phone.
 priv fn Host.pass_on<S, Msg>(h: Host<S, Msg>, module: str, text: str) needs { Kit } {

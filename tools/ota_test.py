@@ -1,5 +1,5 @@
 """Tests of tools/ota.py: python tools/ota_test.py. The keys are made for them and thrown away."""
-import contextlib, io, os, pathlib, plistlib, re, sys, tempfile, unittest, urllib.request, threading
+import contextlib, io, pathlib, plistlib, sys, tempfile, unittest, urllib.request, threading
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bone, ota

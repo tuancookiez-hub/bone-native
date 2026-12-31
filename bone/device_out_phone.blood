@@ -80,19 +80,6 @@ priv fn out_texts(list: Vec<str>) -> Obj needs { Kit } {
     Kit.array(Kit.class(c"NSArray"), all, all.len())
 }
 
-/// The page on top of all others, so that one more can show above it. 0 when the app has no window.
-priv fn device_top() -> u64 needs { Kit } {
-    let page = page_now()
-    let window = if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
-    let c = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
-    while c != 0 {
-        let next = Kit.presented(Obj { raw: c })
-        if next == 0 { break }
-        c = next
-    }
-    c
-}
-
 /// Opens an address of another app.
 priv fn device_open(link: str) -> bool needs { Kit } {
     let url = Kit.url(Kit.class(c"NSURL"), words(link))
@@ -179,7 +166,7 @@ pub fn out_go(method_at: u64, args_at: u64) -> u64 needs { Kit, OutKit, std.Unsa
         if how != .Opened { tell_page(out_says(.Print, how)) }
         return if how == .Opened { 1 } else { 0 }
     }
-    let top = device_top()
+    let top = page_top(page_now())
     if method == "mail" && t.len() == 4 {
         let class = Kit.class_if(c"MFMailComposeViewController")
         if class == 0 || top == 0 || !OutKit.can_mail(Obj { raw: class }) {

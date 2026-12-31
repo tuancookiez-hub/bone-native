@@ -1,7 +1,7 @@
 """Makes the inside of an update: python3 tools/ota_module.py examples/hello -o hello.wasm
 
 The result is the app's own code with the part of the framework that draws, as WebAssembly without a single import. Its last line of output is the
-fingerprint: only an app that was built with the same one can run it (`ota_fingerprint`). An app without `v.updates` has none, so for tests there is --any.
+fingerprint: only an app that was built with the same one can run it (`ota_fingerprint`). An app without updates has none, so for tests there is --any.
 
 The framework is copied to build/ota first, so nothing here changes. Needs Blood with its wasm-ld, on any computer."""
 import argparse, os, pathlib, re, shutil, subprocess, sys
@@ -86,7 +86,7 @@ def main():
     parts = (tree / "bone/parts.blood").read_text("utf-8")
     mark = re.search(r'OTA_MARK: str = "([^"]*)"', parts)[1]
     if not mark and not args.any:
-        sys.exit("This app takes no updates: it has no `v.updates`. See docs.")
+        sys.exit("This app takes no updates: it has no BoneUpdateURL and BoneUpdateKey in Info.plist. See docs.")
     space = (tree / "workspace.blood").read_text("utf-8")
     place = re.search(r'"([^"]+)"\] \}', space)[1]
     # The add-ons too, because the app calls their functions. What they do on the phone stays in the compiled app.

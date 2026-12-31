@@ -61,10 +61,11 @@ v.ask_addon("power", "battery.get", "[]") { move r => .Battery(r) }   // asks on
 - `class` is only for Swift, Objective-C, Java or Kotlin. That class answers instead of the Blood. What it looks like is in `battery`.
 - `rights` are entitlements. The App ID at Apple must have them too.
 - Android in Blood may also have `Addon.droid_heard` for listeners, other pages and permissions, and `Addon.droid_work` for another thread: `bone/addondroid.blood`.
+  After a question to the person, `a.was_asked(heard)` says whether it was on the screen at all.
 - A key or a permission may be a table instead of a sentence: `{ "why": "..", "optional": true }` for the iPhone when only a part of the add-on needs it, and
   `{ "why": "..", "with": "NSContactsUsageDescription" }` for Android, which asks for it only when the app's Info.plist has that key. `until` and `flags` go into the manifest.
 - An app also sees the namespace of an add-on in Blood, so give it functions with types: `bone.addon_out()` writes the fields of a question or an answer, `bone.addon_in(text)`
-  reads them in the same order, and `bone.AddonMay` says what the person allows. [kits/contacts](../../kits/contacts) shows it.
+  reads them in the same order, `bone.addon_one(text)` is an answer of one text only, and `bone.AddonMay` says what the person allows. [kits/contacts](../../kits/contacts) shows it.
 - On the iPhone `Addon.phone_heard` hears what a block or a delegate sent with `bone.addon_tell_phone`, `Addon.phone_job` is another thread, and `Addon.phone_sight` tells when the
   app goes out of sight: `bone/addonphone.blood`. Android has `Addon.droid_job` and `Addon.droid_sight` too.
 - `tellers` name abstract classes of Android that call the add-on back, without Java. [kits/speech](../../kits/speech) has one.

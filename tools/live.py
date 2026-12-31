@@ -406,7 +406,10 @@ def sense(path):
     """What of a file can change the app: without comments, empty lines and spaces at the ends. Tests change nothing in it."""
     if path.name.endswith("_tests.blood"):
         return ""
-    data = path.read_bytes()
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None                             # an editor is just writing it, or it is gone again
     if path.suffix != ".blood":
         return data
     text = data.decode("utf-8", "replace").replace("\r", "")
@@ -422,6 +425,19 @@ def sense(path):
 
 
 # ---------------------------------------------------------------- the development build
+
+
+def copy_framework(folders, own):
+    """Copies them to TREE, and takes away the Blood code there that is gone here. `own`: what TREE has in their place or besides, from somewhere else."""
+    for folder in folders:
+        here = {path.relative_to(ROOT) for path in files(ROOT / folder) if path.name != "package.blood"}
+        for path in here:
+            if path.parts[:2] != ("tools", "live") and path.as_posix() not in own:
+                put(TREE / path, (ROOT / path).read_bytes())
+        for path in list(files(TREE / folder)) if (TREE / folder).is_dir() else []:
+            name = path.relative_to(TREE)
+            if name not in here and name.suffix == ".blood" and name.name != "package.blood" and name.as_posix() not in own:
+                path.unlink()
 
 
 class Build:
@@ -440,25 +456,12 @@ class Build:
 
     def framework(self):
         """The framework, with the development part in it."""
-        for folder in ("bone", "entry", "droid", "tools"):
-            here = {path.relative_to(ROOT) for path in files(ROOT / folder) if path.name != "package.blood"}
-            for path in here:
-                if path.parts[:2] != ("tools", "live") and path.as_posix() not in ("entry/door.blood", "droid/door.blood", "bone/look_in.blood"):
-                    put(TREE / path, (ROOT / path).read_bytes())
-            if (TREE / folder).is_dir():
-                for path in list(files(TREE / folder)):
-                    name = path.relative_to(TREE)
-                    if name not in here and name.suffix == ".blood" and name.name != "package.blood" and name.as_posix() not in PARTS.values() and name.as_posix() != "bone/live_key.blood":
-                        path.unlink()
+        copy_framework(("bone", "entry", "droid", "tools"), {*PARTS.values(), "bone/live_key.blood"})
         for name, to in PARTS.items():
             put(TREE / to, (ROOT / "tools/live" / name).read_bytes())
         # The interpreter, for an app that takes updates.
         for path in [*files(ROOT / "ota"), *files(ROOT / "tools/ota/none")]:
             put(TREE / path.relative_to(ROOT), path.read_bytes())
-        script = TREE / "tools/android.sh"
-        text = script.read_text("utf-8")
-        if "BONE_BUILD" not in text:
-            put(script, re.sub(r"--release --opt=\$\{BONE_OPT:-z\} --lto=full", "${BONE_BUILD:---release --opt=z --lto=full}", text))
         self.key_for(self.port)
 
     def key_for(self, port):
@@ -471,7 +474,10 @@ class Build:
         for path in files(self.app):
             name = path.relative_to(self.app)
             here.add(name)
-            data = path.read_bytes()
+            try:
+                data = path.read_bytes()
+            except OSError as error:
+                raise Broken(f"{name.as_posix()} cannot be read: {error.strerror}. Save it once more.")
             if name.as_posix() == "package.blood":
                 data = re.sub(rb'(name: "bone", source: \.Path \{ path: ")[^"]*', rb"\1../bone", data)
             put(TREE / "app" / name, data)
@@ -543,14 +549,13 @@ def run(words, **more):
 
 
 def bash():
-    """Git's own on Windows. The one on the PATH there may be that of WSL."""
+    """The one that `bone build` takes, see tools/doctor.py."""
     if not WINDOWS:
         return "bash"
-    git = shutil.which("git")
-    for up in pathlib.Path(git).resolve().parents if git else []:
-        if (up / "bin/bash.exe").is_file():
-            return str(up / "bin/bash.exe")
-    raise RuntimeError("Git for Windows is needed: its bash runs tools/android.sh")
+    found = doctor.bash()
+    if not found:
+        raise RuntimeError("Git for Windows is needed: its bash runs tools/android.sh")
+    return found
 
 
 def send(port, key, kind, data=b"", patient=False):
@@ -801,6 +806,28 @@ def look(folder):
     return out
 
 
+class Watch:
+    """The files of an app, and what in them counts."""
+
+    def __init__(self, app):
+        self.app, self.was = app, look(app)
+        self.meant = {name: sense(app / name) for name in self.was}
+
+    def saved(self, pause=0.05, asked=False):
+        """Once the editor has written everything: the files that are not as they were the last time, and whether that changes the app. A comment or a test does not.
+        None when all is as it was, unless somebody `asked` for a new build."""
+        now = look(self.app)
+        if now == self.was and not asked:
+            return None
+        while (later := look(self.app)) != now or time.sleep(pause):
+            now = later
+        names = {n for n in {*self.was, *now} if self.was.get(n) != now.get(n)}
+        before, self.was = self.meant, now
+        if names:
+            self.meant = {name: sense(self.app / name) for name in now if (self.app / name).is_file()}
+        return names, any(before.get(n, "") != self.meant.get(n, "") for n in {*before, *self.meant})
+
+
 def only_code(names):
     # An add-on may hold a state of its own, which new code could not read. So it is installed anew.
     return all(n.endswith(".blood") and not n.startswith("addons/") and n.split("/")[-1] not in ("package.blood", "workspace.blood") for n in names)
@@ -869,8 +896,7 @@ def main():
     except (Broken, RuntimeError) as e:
         sys.exit(str(e))
 
-    was, meant = look(app), {name: sense(app / name) for name in look(app)}
-    wrong = False
+    watch, wrong = Watch(app), False
     for place in places:
         say(f"{place.name}: building {build.name}")
         try:
@@ -901,19 +927,14 @@ def main():
                 wrong = changed(places, "fresh")
                 recorder.go_on()
                 continue
-            now = look(app)
-            if key != "b" and now == was:
+            news = watch.saved(asked=key == "b")
+            if not news:
                 continue
-            # Until the editor has written everything.
-            while (later := look(app)) != now or time.sleep(0.05):
-                now = later
-            names = {n for n in {*was, *now} if was.get(n) != now.get(n)}
-            was = now
+            names, counts = news
             if names:
                 say("saved: " + ", ".join(sorted(names)[:5]))
-                before_, meant = meant, {name: sense(app / name) for name in now if (app / name).is_file()}
-                # A comment or a test. After a mistake it is built all the same, so that nobody waits for nothing.
-                if key != "b" and not wrong and not {n for n in {*before_, *meant} if before_.get(n, "") != meant.get(n, "")}:
+                # After a mistake it is built all the same, so that nobody waits for nothing.
+                if key != "b" and not wrong and not counts:
                     say("nothing in it changes the app")
                     continue
             build.saves += 1

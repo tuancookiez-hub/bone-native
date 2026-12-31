@@ -5,9 +5,14 @@ namespace bone
 pub fn Host.keep_give<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut h: Host<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) needs { Kit, std.Unsafe } {
+    // An app that leaves before its first drawing has nothing to say yet, and what an earlier run kept stays.
+    if !h.started { return }
     let text = if HAS_OTA { h.ota_run_text(draw, on) } else { h.app.keep_text(draw, on) }
     if text.len() > KEEP_MOST { text = "" }
-    Kit.save(Kit.defaults(Kit.class(c"NSUserDefaults")), words(text), words("bone.kept"))
+    let store = Kit.defaults(Kit.class(c"NSUserDefaults"))
+    Kit.save(store, words(text), words("bone.kept"))
+    // iOS writes settings a moment later by itself. It may put the app to sleep before that, and end it in its sleep, so this waits for it.
+    let _ = Kit.save_now(store)
 }
 
 /// Before the first drawing.

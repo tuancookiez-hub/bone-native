@@ -1,0 +1,17 @@
+namespace bone
+
+test "a cookie goes to its server and to those below it, not to one whose name only ends the same" {
+    assert cookie_home("Bank.com", "bank.com")
+    assert cookie_home("www.bank.com", "bank.com")
+    assert cookie_home("www.bank.com", ".bank.com")
+    assert !cookie_home("evilbank.com", "bank.com")
+    assert !cookie_home("bank.com", "www.bank.com")
+    assert !cookie_home("com", "bank.com")
+    assert cookie_home("localhost", "localhost.local")
+    assert cookie_parked("evilbank.com", "bank.com") == "..bank.com"
+    assert cookie_parked("evilbank.com", "..bank.com") == "..bank.com"
+    assert cookie_parked("bank.com", "..bank.com") == "bank.com"
+    assert cookie_parked("other.test", "bank.com") == "bank.com"
+    assert cookie_parked("evilbank.com", ".bank.com") == ".bank.com"
+    assert cookie_parked("", "..bank.com") == "bank.com"
+}

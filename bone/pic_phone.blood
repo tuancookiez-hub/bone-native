@@ -133,6 +133,9 @@ priv fn pic_decode(mut o: PicOrder, data: u64) -> u64 needs { Kit } {
     if !(size.x >= 1.0 && size.y >= 1.0) { return 0 }
     let (w, h, best) = pic_size(size.x.to_u32(), size.y.to_u32(), o.box())
     let made = if w < size.x.to_u32() || h < size.y.to_u32() { Kit.pic_smaller(whole, Pair { x: w.to_f64(), y: h.to_f64() }) } else { Kit.pic_ready(whole) }
+    o.huge = if pic_huge(size.x.to_u32(), size.y.to_u32()) { 1 } else { 0 }
+    // iOS could not make it smaller. To show it as it is would take all memory.
+    if made == 0 && o.huge != 0 { return 0 }
     let picture = if made == 0 { whole } else { Obj { raw: made } }
     let now = Kit.image_size(picture)
     let k = Kit.scale(picture)

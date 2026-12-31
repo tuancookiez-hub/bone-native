@@ -2,51 +2,38 @@
 /// questions to the person the numbers 1700 and 1701.
 namespace bone
 
-priv const PHOTO_OPTIONS: Java = Java { at: 765, on: c"android/graphics/BitmapFactory$$Options", name: c"<init>", sig: c"()V" }
 priv const PHOTO_DECODE: Java = Java { at: 766, on: c"android/graphics/BitmapFactory", name: c"decodeFile", sig: c"(Ljava/lang/String;Landroid/graphics/BitmapFactory$$Options;)Landroid/graphics/Bitmap;" }
 priv const PHOTO_EXIF: Java = Java { at: 767, on: c"android/media/ExifInterface", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
 priv const PHOTO_EXIF_INT: Java = Java { at: 768, on: c"android/media/ExifInterface", name: c"getAttributeInt", sig: c"(Ljava/lang/String;I)I" }
-priv const PHOTO_MATRIX: Java = Java { at: 769, on: c"android/graphics/Matrix", name: c"<init>", sig: c"()V" }
 priv const PHOTO_SCALE: Java = Java { at: 770, on: c"android/graphics/Matrix", name: c"postScale", sig: c"(FF)Z" }
 priv const PHOTO_TURN: Java = Java { at: 771, on: c"android/graphics/Matrix", name: c"postRotate", sig: c"(F)Z" }
 priv const PHOTO_PART: Java = Java { at: 772, on: c"android/graphics/Bitmap", name: c"createBitmap", sig: c"(Landroid/graphics/Bitmap;IIIILandroid/graphics/Matrix;Z)Landroid/graphics/Bitmap;" }
-priv const PHOTO_WIDE: Java = Java { at: 773, on: c"android/graphics/Bitmap", name: c"getWidth", sig: c"()I" }
-priv const PHOTO_HIGH: Java = Java { at: 774, on: c"android/graphics/Bitmap", name: c"getHeight", sig: c"()I" }
 priv const PHOTO_PRESS: Java = Java { at: 775, on: c"android/graphics/Bitmap", name: c"compress", sig: c"(Landroid/graphics/Bitmap$$CompressFormat;ILjava/io/OutputStream;)Z" }
 priv const PHOTO_END: Java = Java { at: 776, on: c"android/graphics/Bitmap", name: c"recycle", sig: c"()V" }
-priv const PHOTO_OUT: Java = Java { at: 777, on: c"java/io/FileOutputStream", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
 
 priv const PHOTO_LAT_LON: Java = Java { at: 778, on: c"android/media/ExifInterface", name: c"getAttribute", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
 priv const PHOTO_NOTE: Java = Java { at: 779, on: c"android/media/ExifInterface", name: c"setAttribute", sig: c"(Ljava/lang/String;Ljava/lang/String;)V" }
 priv const PHOTO_NOTED: Java = Java { at: 780, on: c"android/media/ExifInterface", name: c"saveAttributes", sig: c"()V" }
 // The library.
-priv const PHOTO_ROOM: Java = Java { at: 781, on: c"android/content/Context", name: c"getContentResolver", sig: c"()Landroid/content/ContentResolver;" }
-priv const PHOTO_VALUES: Java = Java { at: 782, on: c"android/content/ContentValues", name: c"<init>", sig: c"()V" }
-priv const PHOTO_SET_TEXT: Java = Java { at: 783, on: c"android/content/ContentValues", name: c"put", sig: c"(Ljava/lang/String;Ljava/lang/String;)V" }
-priv const PHOTO_ADD: Java = Java { at: 784, on: c"android/content/ContentResolver", name: c"insert", sig: c"(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;" }
 priv const PHOTO_INTO: Java = Java { at: 785, on: c"android/content/ContentResolver", name: c"openOutputStream", sig: c"(Landroid/net/Uri;)Ljava/io/OutputStream;" }
-priv const PHOTO_COPY_OUT: Java = Java { at: 786, on: c"java/nio/file/Files", name: c"copy", sig: c"(Ljava/nio/file/Path;Ljava/io/OutputStream;)J" }
 priv const PHOTO_UPDATE: Java = Java {
     at: 787, on: c"android/content/ContentResolver", name: c"update"
     sig: c"(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I"
 }
-priv const PHOTO_DROP: Java = Java { at: 788, on: c"android/content/ContentResolver", name: c"delete", sig: c"(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I" }
 priv const PHOTO_ASK: Java = Java {
     at: 789, on: c"android/content/ContentResolver", name: c"query"
     sig: c"(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;"
 }
 priv const PHOTO_ROW: Java = Java { at: 790, on: c"android/database/Cursor", name: c"moveToPosition", sig: c"(I)Z" }
-priv const PHOTO_CELL: Java = Java { at: 791, on: c"android/database/Cursor", name: c"getLong", sig: c"(I)J" }
-priv const PHOTO_CLOSE: Java = Java { at: 792, on: c"android/database/Cursor", name: c"close", sig: c"()V" }
-priv const PHOTO_FROM: Java = Java { at: 793, on: c"android/content/ContentResolver", name: c"openInputStream", sig: c"(Landroid/net/Uri;)Ljava/io/InputStream;" }
-priv const PHOTO_COPY_IN: Java = Java { at: 794, on: c"java/nio/file/Files", name: c"copy", sig: c"(Ljava/io/InputStream;Ljava/nio/file/Path;[Ljava/nio/file/CopyOption;)J" }
-priv const PHOTO_CLOSE_IN: Java = Java { at: 795, on: c"java/io/InputStream", name: c"close", sig: c"()V" }
 
 /// Work that waits for the person's answer.
 pub struct PhotoDroid { waiting: Vec<(str, str)> = [] }
 
 priv const PHOTO_ASKS: u32 = 1700
 priv const PHOTO_MAY_WRITE: str = "android.permission.WRITE_EXTERNAL_STORAGE"
+
+/// What is still being written. A folder of its own: the thread of the files empties theirs.
+priv fn Droid.photo_parts(d: Droid) -> str needs { Vm, std.Unsafe } { "${d.files_folder(.Parts)}_photo" }
 
 /// How the camera held the picture, 1 to 8 as Exif counts. 1 when nothing is written.
 priv fn Droid.photo_held(d: Droid, path: str) -> i32 needs { Vm, std.Unsafe } {
@@ -66,7 +53,7 @@ priv fn Droid.photo_change(d: Droid, picture: u64, x: i32, y: i32, wide: i32, hi
 /// The picture in a file, upright, and with no side longer than `most` dots; 0 leaves its size. 0 when it is none, or too large for the phone's memory.
 /// `photo_end` gives its memory back.
 pub fn Droid.photo_open(d: Droid, path: str, most: i32) -> u64 needs { Vm, std.Unsafe } {
-    let how = d.make(PHOTO_OPTIONS, [0])
+    let how = d.make(PIC_OPTIONS, [0])
     let class = c"android/graphics/BitmapFactory$$Options"
     d.set_bool_field(how, class, c"inJustDecodeBounds", true)
     let _ = d.still(PHOTO_DECODE, [d.words(path), how])
@@ -79,11 +66,11 @@ pub fn Droid.photo_open(d: Droid, path: str, most: i32) -> u64 needs { Vm, std.U
     d.set_int_field(how, class, c"inSampleSize", step)
     let picture = d.still(PHOTO_DECODE, [d.words(path), how])
     if picture == 0 { return 0 }
-    let (wide, high) = (d.int(picture, PHOTO_WIDE, [0]), d.int(picture, PHOTO_HIGH, [0]))
+    let (wide, high) = (d.int(picture, PIC_W, [0]), d.int(picture, PIC_H, [0]))
     let held = d.photo_held(path)
     let k: f32 = if most > 0 && std.num.max(wide, high) > most { most.to_f32() / std.num.max(wide, high).to_f32() } else { 1.0 }
     if held == 1 && k == 1.0 { return picture }
-    let m = d.make(PHOTO_MATRIX, [0])
+    let m = d.make(NEW_MATRIX, [0])
     // 2, 4, 5 and 7 are seen in a mirror.
     let mirror = held == 2 || held == 4 || held == 5 || held == 7
     let _ = d.yes(m, PHOTO_SCALE, [jf(if mirror { -k } else { k }), jf(k)])
@@ -94,7 +81,7 @@ pub fn Droid.photo_open(d: Droid, path: str, most: i32) -> u64 needs { Vm, std.U
 
 /// Writes it as JPEG, `quality` from 0 to 100, or as PNG. Nothing of what the camera noted is in the file.
 pub fn Droid.photo_write(d: Droid, picture: u64, path: str, png: bool, quality: i32) -> bool needs { Vm, std.Unsafe } {
-    let out = d.make(PHOTO_OUT, [d.words(path)])
+    let out = d.make(FILE_OUT, [d.words(path)])
     if out == 0 { return false }
     let form = d.constant(c"android/graphics/Bitmap$$CompressFormat", if png { c"PNG" } else { c"JPEG" }, c"Landroid/graphics/Bitmap$$CompressFormat;")
     let ok = d.yes(picture, PHOTO_PRESS, [form, ji(quality), out])
@@ -106,7 +93,7 @@ pub fn Droid.photo_end(d: Droid, picture: u64) needs { Vm, std.Unsafe } { d.run(
 
 /// How large the picture in a file is, as it is seen. None when it is no picture.
 priv fn Droid.photo_size(d: Droid, path: str) -> Option<(f64, f64)> needs { Vm, std.Unsafe } {
-    let how = d.make(PHOTO_OPTIONS, [0])
+    let how = d.make(PIC_OPTIONS, [0])
     let class = c"android/graphics/BitmapFactory$$Options"
     d.set_bool_field(how, class, c"inJustDecodeBounds", true)
     let _ = d.still(PHOTO_DECODE, [d.words(path), how])
@@ -128,8 +115,8 @@ priv fn Droid.photo_edit_now(d: Droid, args: str, mark: str) -> str needs { Vm, 
     let k = p.scale(size.0, size.1)
     let picture = d.photo_open(from, if k < 1.0 { std.num.max((std.num.max(size.0, size.1) * k).round(), 1.0).to_i32() } else { 0 })
     if picture == 0 { return photo_failed(p.file) }
-    let (x, y, wide, high) = p.part(d.int(picture, PHOTO_WIDE, [0]).to_f64(), d.int(picture, PHOTO_HIGH, [0]).to_f64())
-    let m = d.make(PHOTO_MATRIX, [0])
+    let (x, y, wide, high) = p.part(d.int(picture, PIC_W, [0]).to_f64(), d.int(picture, PIC_H, [0]).to_f64())
+    let m = d.make(NEW_MATRIX, [0])
     if p.turns > 0 { let _ = d.yes(m, PHOTO_TURN, [jf(p.turns.to_f32() * 90.0)]) }
     if p.mirror { let _ = d.yes(m, PHOTO_SCALE, [jf(-1.0), jf(1.0)]) }
     let made = d.photo_change(picture, x.to_i32(), y.to_i32(), wide.to_i32(), high.to_i32(), m)
@@ -146,12 +133,12 @@ priv fn Droid.photo_edit_now(d: Droid, args: str, mark: str) -> str needs { Vm, 
             if value != 0 { place.push((name.clone(), d.str(value))) }
         }
     }
-    let parts = d.files_folder(.Parts)
+    let parts = d.photo_parts()
     d.files_make_folder(parts)
     d.files_make_folder(files_above(to))
     let part = "$parts/photo-$mark"
     let ok = d.photo_write(made, part, p.png, (p.quality * 100.0).round().to_i32())
-    let (last_w, last_h) = (d.int(made, PHOTO_WIDE, [0]), d.int(made, PHOTO_HIGH, [0]))
+    let (last_w, last_h) = (d.int(made, PIC_W, [0]), d.int(made, PIC_H, [0]))
     d.photo_end(made)
     if ok && !place.is_empty() {
         let facts = d.make(PHOTO_EXIF, [d.words(part)])
@@ -177,33 +164,33 @@ priv fn Droid.photo_save(d: Droid, file: str, film: bool) -> str needs { Vm, std
     let kind = pick_ending(place.1)
     let mime = if kind.len() > 0 { pick_mime(d, kind) } else { "" }
     if !mime.starts_with(if film { "video/" } else { "image/" }) { mime = if film { "video/mp4" } else { "image/jpeg" } }
-    let room = d.obj(d.whole(), PHOTO_ROOM, [0])
-    let about = d.make(PHOTO_VALUES, [0])
+    let room = d.obj(d.whole(), RESOLVER, [0])
+    let about = d.make(NEW_VALUES, [0])
     let name = place.1[if place.1.contains("/") { files_above(place.1).len() + 1 } else { 0u64 }..place.1.len()].clone()
-    d.run(about, PHOTO_SET_TEXT, [d.words("_display_name"), d.words(name)])
-    d.run(about, PHOTO_SET_TEXT, [d.words("mime_type"), d.words(mime)])
+    d.run(about, PUT_VALUE, [d.words("_display_name"), d.words(name)])
+    d.run(about, PUT_VALUE, [d.words("mime_type"), d.words(mime)])
     let hides = d.get(D_SDK) >= 29
     // Nobody sees it before all of it is there.
     if hides {
-        d.run(about, PHOTO_SET_TEXT, [d.words("relative_path"), d.words(if film { "Movies" } else { "Pictures" })])
-        d.run(about, PHOTO_SET_TEXT, [d.words("is_pending"), d.words("1")])
+        d.run(about, PUT_VALUE, [d.words("relative_path"), d.words(if film { "Movies" } else { "Pictures" })])
+        d.run(about, PUT_VALUE, [d.words("is_pending"), d.words("1")])
     }
-    let uri = d.obj(room, PHOTO_ADD, [d.photo_shelf(film), about])
+    let uri = d.obj(room, RESOLVER_ADD, [d.photo_shelf(film), about])
     if uri == 0 { return photo_failed(file) }
     let fault: u64 = 0
     let out = d.attempt(room, PHOTO_INTO, JAVA_OBJECT, [uri], mut fault)
     if out != 0 {
-        let _ = d.still_attempt(PHOTO_COPY_OUT, JAVA_STILL_LONG, [d.files_path(path), out], mut fault)
+        let _ = d.still_attempt(FILE_COPY_OUT, JAVA_STILL_LONG, [d.files_path(path), out], mut fault)
         // A full phone may only be noticed here.
         let _ = d.attempt(out, OUT_CLOSE, JAVA_NOTHING, [0], mut fault)
     }
     if out == 0 || fault != 0 {
-        let _ = d.int(room, PHOTO_DROP, [uri, 0, 0])
+        let _ = d.int(room, RESOLVER_DROP, [uri, 0, 0])
         return photo_failed(file)
     }
     if hides {
-        let done = d.make(PHOTO_VALUES, [0])
-        d.run(done, PHOTO_SET_TEXT, [d.words("is_pending"), d.words("0")])
+        let done = d.make(NEW_VALUES, [0])
+        d.run(done, PUT_VALUE, [d.words("is_pending"), d.words("0")])
         let _ = d.int(room, PHOTO_UPDATE, [uri, done, 0, 0])
     }
     "photo saved ${off_list([file.clone()])}"
@@ -214,18 +201,18 @@ priv fn Droid.photo_list_now(d: Droid, t: Vec<str>) -> str needs { Vm, std.Unsaf
     let count = pick_number(t[1])
     let columns: Vec<u64> = []
     for c in ["_id", "width", "height", "datetaken", "date_added"] { columns.push(d.words(c)) }
-    let rows = d.obj(d.obj(d.whole(), PHOTO_ROOM, [0]), PHOTO_ASK, [d.photo_shelf(false), d.list(c"java/lang/String", columns), 0, 0, d.words("date_added DESC, _id DESC")])
+    let rows = d.obj(d.obj(d.whole(), RESOLVER, [0]), PHOTO_ASK, [d.photo_shelf(false), d.list(c"java/lang/String", columns), 0, 0, d.words("date_added DESC, _id DESC")])
     if rows == 0 { return photo_failed("") }
     let out: Vec<LibraryPhoto> = []
     for i in from..from + count {
         if !d.yes(rows, PHOTO_ROW, [i]) { break }
-        let taken = d.long(rows, PHOTO_CELL, [3])
+        let taken = d.long(rows, ROW_LONG, [3])
         out.push(LibraryPhoto {
-            id: "${d.long(rows, PHOTO_CELL, [0])}", wide: d.long(rows, PHOTO_CELL, [1]), high: d.long(rows, PHOTO_CELL, [2])
-            at: if taken > 0 { taken } else { d.long(rows, PHOTO_CELL, [4]) * 1000 }
+            id: "${d.long(rows, ROW_LONG, [0])}", wide: d.long(rows, ROW_LONG, [1]), high: d.long(rows, ROW_LONG, [2])
+            at: if taken > 0 { taken } else { d.long(rows, ROW_LONG, [4]) * 1000 }
         })
     }
-    d.run(rows, PHOTO_CLOSE, [0])
+    d.run(rows, ROWS_END, [0])
     photo_list_says(from.to_i64(), out)
 }
 
@@ -233,13 +220,13 @@ priv fn Droid.photo_get_now(d: Droid, t: Vec<str>, mark: str) -> str needs { Vm,
     // Only a number, so that no other address can be asked for.
     let uri = d.still(URI, [d.words("content://media/external/images/media/${pick_number(t[0])}")])
     let fault: u64 = 0
-    let from = d.attempt(d.obj(d.whole(), PHOTO_ROOM, [0]), PHOTO_FROM, JAVA_OBJECT, [uri], mut fault)
+    let from = d.attempt(d.obj(d.whole(), RESOLVER, [0]), RESOLVER_OPEN, JAVA_OBJECT, [uri], mut fault)
     if from == 0 { return photo_failed(t[0]) }
-    let parts = d.files_folder(.Parts)
+    let parts = d.photo_parts()
     d.files_make_folder(parts)
     let part = "$parts/library-$mark"
-    let _ = d.still_attempt(PHOTO_COPY_IN, JAVA_STILL_LONG, [from, d.files_path(part), pick_no(d, c"java/nio/file/CopyOption")], mut fault)
-    d.run(from, PHOTO_CLOSE_IN, [0])
+    let _ = d.still_attempt(FILE_COPY, JAVA_STILL_LONG, [from, d.files_path(part), pick_no(d, c"java/nio/file/CopyOption")], mut fault)
+    d.run(from, STREAM_END, [0])
     let picture = if fault == 0 { d.photo_open(part, pick_number(t[1]).to_i32()) } else { 0 }
     let _ = d.files_drop(part)
     if picture == 0 { return photo_failed(t[0]) }
@@ -255,6 +242,8 @@ priv fn Droid.photo_get_now(d: Droid, t: Vec<str>, mark: str) -> str needs { Vm,
 pub fn Droid.photo_work(d: Droid, j: OffJob) -> str needs { Vm, std.Unsafe } {
     let t = list_words(j.args)
     let mark = "${d.still_long(CLOCK, [0])}-${j.serial}"
+    // What an earlier run left half done.
+    if j.serial == 1 { let _ = d.files_drop(d.photo_parts()) }
     if j.method == "edit" { return d.photo_edit_now(j.args, mark) }
     if (j.method == "save" || j.method == "save_film") && t.len() == 1 { return d.photo_save(t[0], j.method == "save_film") }
     if j.method == "list" && t.len() == 2 { return d.photo_list_now(t) }

@@ -55,6 +55,8 @@ pub fn Droid.inside_lost(d: Droid) needs { Audio, Vm, std.Unsafe } {
     // Its timers, and the back gesture.
     if d.get(D_HANDLER) != 0 { d.run(d.get(D_HANDLER), INSIDE_FORGET, [0]) }
     if d.get(D_BACK) != 0 { d.hear_back(false) }
+    // Also what a film on the whole screen had asked for.
+    d.set(D_BACK, 0)
     d.set(D_INSIDE, 0)
     d.end_frame()
 }

@@ -98,7 +98,7 @@ priv fn ask_person() needs { bone.Kit, Book, std.Unsafe } {
 pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Book, std.Unsafe } {
     if ask.what == "pick" { return it.phone_pick(ask) }
     let m = may()
-    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(may_text(m)) }
+    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(bone.addon_one(m.word())) }
     if ask.what != "ask" && !needs_may(ask.what) { return .Unknown }
     if m == .Ask {
         it.waits.push(Waits { id: ask.id, what: ask.what.clone(), args: ask.args.clone() })
@@ -115,7 +115,7 @@ pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bon
         let m = may()
         for w in std.mem.take(mut it.waits) {
             if w.what == "ask" {
-                bone.addon_answer(w.id, true, may_text(m))
+                bone.addon_answer(w.id, true, bone.addon_one(m.word()))
             } else if m == .Yes || m == .Partly {
                 bone.addon_job("contacts", w.id, "${w.what} ${w.args}")
             } else {

@@ -15,15 +15,10 @@ priv const DRAW_AGAIN: Java = Java { at: 2723, on: c"android/view/View", name: c
 pub const BACK_OF: Java = Java { at: 2724, on: c"android/view/View", name: c"getBackground", sig: c"()Landroid/graphics/drawable/Drawable;" }
 priv const LEFT_OF: Java = Java { at: 2725, on: c"android/view/View", name: c"getLeft", sig: c"()I" }
 priv const TOP_OF: Java = Java { at: 2726, on: c"android/view/View", name: c"getTop", sig: c"()I" }
-priv const AT_X: Java = Java { at: 2727, on: c"android/view/View", name: c"getTranslationX", sig: c"()F" }
-priv const AT_Y: Java = Java { at: 2728, on: c"android/view/View", name: c"getTranslationY", sig: c"()F" }
 priv const SEEN: Java = Java { at: 2729, on: c"android/view/View", name: c"getVisibility", sig: c"()I" }
 priv const CLEARNESS: Java = Java { at: 2730, on: c"android/view/View", name: c"getAlpha", sig: c"()F" }
 priv const DRAW_VIEW: Java = Java { at: 2731, on: c"android/view/View", name: c"draw", sig: c"(Landroid/graphics/Canvas;)V" }
 priv const CHIP: Java = Java { at: 2732, on: c"android/graphics/Canvas", name: c"isHardwareAccelerated", sig: c"()Z" }
-priv const KEEP_PLACE: Java = Java { at: 2733, on: c"android/graphics/Canvas", name: c"save", sig: c"()I" }
-priv const PLACE_BACK: Java = Java { at: 2734, on: c"android/graphics/Canvas", name: c"restore", sig: c"()V" }
-priv const GO_TO: Java = Java { at: 2735, on: c"android/graphics/Canvas", name: c"translate", sig: c"(FF)V" }
 priv const CUT_TO: Java = Java { at: 2746, on: c"android/graphics/Canvas", name: c"clipRect", sig: c"(IIII)Z" }
 priv const ROLLS: Java = Java { at: 2747, on: c"android/view/View", name: c"canScrollVertically", sig: c"(I)Z" }
 priv const NEW_NODE: Java = Java { at: 2736, on: c"android/graphics/RenderNode", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
@@ -33,7 +28,6 @@ priv const NODE_END: Java = Java { at: 2739, on: c"android/graphics/RenderNode",
 priv const NODE_EFFECT: Java = Java { at: 2740, on: c"android/graphics/RenderNode", name: c"setRenderEffect", sig: c"(Landroid/graphics/RenderEffect;)Z" }
 priv const BLUR_OF: Java = Java { at: 2741, on: c"android/graphics/RenderEffect", name: c"createBlurEffect", sig: c"(FFLandroid/graphics/Shader$$TileMode;)Landroid/graphics/RenderEffect;" }
 priv const DRAW_NODE: Java = Java { at: 2742, on: c"android/graphics/Canvas", name: c"drawRenderNode", sig: c"(Landroid/graphics/RenderNode;)V" }
-priv const CLIP_BACK: Java = Java { at: 2743, on: c"android/view/View", name: c"setClipToOutline", sig: c"(Z)V" }
 /// How soft it is, in dots, as the level of the drawable. Its own class needs no memory for it.
 priv const SET_LEVEL: Java = Java { at: 2744, on: c"android/graphics/drawable/Drawable", name: c"setLevel", sig: c"(I)Z" }
 priv const LEVEL: Java = Java { at: 2745, on: c"android/graphics/drawable/Drawable", name: c"getLevel", sig: c"()I" }
@@ -74,7 +68,7 @@ pub fn DroidHost.dress_glass<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64
     // Its gradient and its border stay on top.
     if was != 0 && (blurs && s.gradient_to.argb != 0 || s.border_width != UNSET) { list.push(was) }
     d.run(o, SET_BACK, [d.make(NEW_PILE, [d.list(c"android/graphics/drawable/Drawable", list)])])
-    if s.is_round() { d.run(o, CLIP_BACK, [1]) }
+    if s.is_round() { d.run(o, SET_CLIP, [1]) }
 }
 
 /// The page changed or scrolled, so what lies behind may be another picture.
@@ -111,8 +105,8 @@ priv fn Droid.glass_draw(d: Droid, view: u64, canvas: u64, by: f32) needs { Vm, 
     while !d.same(child, d.get(D_ROOT)) && around.len() < 64 {
         let up = d.obj(child, PARENT, [0])
         if up == 0 { break }
-        x += d.int(up, SCROLL_X, [0]).to_f32() - d.int(child, LEFT_OF, [0]).to_f32() - d.float(child, AT_X, [0])
-        y += d.int(up, SCROLL_Y, [0]).to_f32() - d.int(child, TOP_OF, [0]).to_f32() - d.float(child, AT_Y, [0])
+        x += d.int(up, SCROLL_X, [0]).to_f32() - d.int(child, LEFT_OF, [0]).to_f32() - d.float(child, MOVED_X, [0])
+        y += d.int(up, SCROLL_Y, [0]).to_f32() - d.int(child, TOP_OF, [0]).to_f32() - d.float(child, MOVED_Y, [0])
         around.push((up, child, x, y))
         child = up
     }
@@ -130,14 +124,14 @@ priv fn Droid.glass_draw(d: Droid, view: u64, canvas: u64, by: f32) needs { Vm, 
         if back != 0 {
             d.glass_at(paper, left - d.int(up, SCROLL_X, [0]).to_f32(), top - d.int(up, SCROLL_Y, [0]).to_f32())
             d.run(back, DRAW_IT, [paper])
-            d.run(paper, PLACE_BACK, [0])
+            d.run(paper, RESTORE, [0])
         }
         for k in 0..std.num.max(d.int(up, COUNT, [0]), 0) {
             let one = d.obj(up, CHILD_AT, [ji(k)])
             if one == 0 || d.same(one, inside) { break }
             if d.int(one, SEEN, [0]) == 0 && d.float(one, CLEARNESS, [0]) > 0.01 {
-                let at_x = left + d.int(one, LEFT_OF, [0]).to_f32() + d.float(one, AT_X, [0])
-                let at_y = top + d.int(one, TOP_OF, [0]).to_f32() + d.float(one, AT_Y, [0])
+                let at_x = left + d.int(one, LEFT_OF, [0]).to_f32() + d.float(one, MOVED_X, [0])
+                let at_y = top + d.int(one, TOP_OF, [0]).to_f32() + d.float(one, MOVED_Y, [0])
                 // Only what is near enough to show.
                 let far = by * 3.0
                 if at_x < w.to_f32() + far && at_y < h.to_f32() + far && at_x + d.int(one, WIDTH, [0]).to_f32() > 0.0 - far && at_y + d.int(one, HEIGHT, [0]).to_f32() > 0.0 - far {
@@ -146,10 +140,10 @@ priv fn Droid.glass_draw(d: Droid, view: u64, canvas: u64, by: f32) needs { Vm, 
                     if roll_x != 0 || roll_y != 0 || d.yes(one, ROLLS, [ji(1)]) {
                         // Who draws a view that scrolls has to move and to cut its inside.
                         let _ = d.yes(paper, CUT_TO, [0, 0, ji(d.int(one, WIDTH, [0])), ji(d.int(one, HEIGHT, [0]))])
-                        d.run(paper, GO_TO, [jf(0.0 - roll_x.to_f32()), jf(0.0 - roll_y.to_f32())])
+                        d.run(paper, SHIFT_PLACE, [jf(0.0 - roll_x.to_f32()), jf(0.0 - roll_y.to_f32())])
                     }
                     d.run(one, DRAW_VIEW, [paper])
-                    d.run(paper, PLACE_BACK, [0])
+                    d.run(paper, RESTORE, [0])
                 }
             }
             d.drop_local(one)
@@ -162,6 +156,6 @@ priv fn Droid.glass_draw(d: Droid, view: u64, canvas: u64, by: f32) needs { Vm, 
 }
 
 priv fn Droid.glass_at(d: Droid, paper: u64, x: f32, y: f32) needs { Vm, std.Unsafe } {
-    let _ = d.int(paper, KEEP_PLACE, [0])
-    d.run(paper, GO_TO, [jf(x), jf(y)])
+    let _ = d.int(paper, SAVE_PLACE, [0])
+    d.run(paper, SHIFT_PLACE, [jf(x), jf(y)])
 }

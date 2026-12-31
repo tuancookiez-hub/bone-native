@@ -5,7 +5,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
 BLOOD = "0.0.28"
 # Of Bone Native itself. tools/names.py writes it into the packages, and a release has the same as its tag.
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 
 def hear(*words, cwd=None):
@@ -67,9 +67,11 @@ def bash():
 
 
 def newest(folder):
-    """The folder in it with the highest number, or None."""
+    """The folder in it with the highest number, or None. tools/here.sh asks here too, so that a build takes the one that `bone doctor` names."""
     def number(path):
-        return [int(n) for n in re.findall(r"\d+", path.name)]
+        # 36.1 comes after 36-ext19, which is 36 with more in it.
+        found = re.search(r"(\d+(?:\.\d+)*)(.*)", path.name)
+        return found and [[int(n) for n in re.findall(r"\d+", part)] for part in found.groups()]
     found = [p for p in folder.iterdir() if p.is_dir() and number(p)] if folder and folder.is_dir() else []
     return max(found, key=number, default=None)
 
@@ -218,3 +220,9 @@ def tell():
             print(f"  missing  {line}")
         ready = ready and not (lack and title.startswith("Writing"))
     return ready
+
+
+if __name__ == "__main__":
+    # python tools/doctor.py newest FOLDER
+    if at := newest(pathlib.Path(sys.argv[2])):
+        print(at.as_posix())

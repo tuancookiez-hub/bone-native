@@ -77,7 +77,7 @@ pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { 
         let .Some(kind) = kind_of(i.str()) else { return .Unknown }
         let from = i.whole()
         let to = i.whole()
-        let most = i.count()
+        let most = std.num.clamp(i.whole(), 1, 5000).to_u64()
         if to <= from { return .No("It ends before it begins.") }
         // 0: also what only partly lies in it.
         let which = Store.between(bone.Kit.class(c"HKQuery"), date_of(from), date_of(to), 0)

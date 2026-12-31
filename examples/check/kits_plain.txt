@@ -169,7 +169,10 @@ fn plain_heard(mut s: State, move n: PlainNews, mut c: bone.Cmds<Msg>) {
             if name == "away.watch" {
                 match r {
                     // From far away into the area, which only somebody outside can do.
-                    .Watches(n) => if n == 1 { let _ = s.asks("place", "37.3349 -122.0090") }
+                    .Watches(n) => if n == 1 && s.n == 0 {
+                        s.n = 1
+                        if s.asks("place", "37.3349 -122.0090") { c.after(4000.0, .Turn(true)) }
+                    }
                     .Happened(e) => if e.id == "park" && e.what == .Entered {
                         s.line("asks: place 48.8584 2.2945")
                         s.pass()

@@ -33,12 +33,19 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
     it.writes = ask.what == "write"
     it.ask = ask.id
     it.busy = false
-    // 15: all four families of tags.
-    let look = bone.java(ADAPTER, c"enableReaderMode", c"(Landroid/app/Activity;Landroid/nfc/NfcAdapter$$ReaderCallback;ILandroid/os/Bundle;)V")
-    a.d.run(nfc, look, [a.page(), a.listener_any(c"android/nfc/NfcAdapter$$ReaderCallback", FOUND), bone.ji(15), 0])
+    look_for(a)
     a.say("nfc.waits", "[]")
     .Later
 }
+
+/// 15: all four families of tags.
+priv fn look_for(a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    let look = bone.java(ADAPTER, c"enableReaderMode", c"(Landroid/app/Activity;Landroid/nfc/NfcAdapter$$ReaderCallback;ILandroid/os/Bundle;)V")
+    a.d.run(adapter(a), look, [a.page(), a.listener_any(c"android/nfc/NfcAdapter$$ReaderCallback", FOUND), bone.ji(15), 0])
+}
+
+/// Android looks for a page and not for the app, so one that was made anew has to ask again.
+pub fn Addon.droid_sight(mut it: Addon, a: bone.AddonDroid, seen: bool) needs { bone.Vm, std.Unsafe } { if seen && it.ask != 0 && !it.busy { look_for(a) } }
 
 priv fn look_away(a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } { a.d.run(adapter(a), bone.java(ADAPTER, c"disableReaderMode", c"(Landroid/app/Activity;)V"), [a.page()]) }
 
@@ -60,19 +67,20 @@ pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHea
     0
 }
 
-/// On another thread: reads or writes, answers, and then tells the main thread that it is over.
+/// On another thread: reads or writes, tells the main thread that it is over, and answers. In this order, because the app may ask for the next tag at once.
 pub fn Addon.droid_job(a: bone.AddonDroid, what: u32, text: str) needs { bone.Vm, std.Unsafe } {
     let i = bone.addon_in(text)
     let tag = std.num.parse_u64(i.str()) ?? 0
     let writes = i.yes()
     let bytes = unhex(i.str())
-    match if writes { write_tag(a, tag, bytes) } else { read_tag(a, tag) } {
-        .Yes(said) => a.answer(what, true, said)
+    let said = if writes { write_tag(a, tag, bytes) } else { read_tag(a, tag) }
+    a.d.let_go(tag)
+    a.d.run(a.page(), bone.java(c"android/app/Activity", c"runOnUiThread", c"(Ljava/lang/Runnable;)V"), [a.listener(c"java/lang/Runnable", DONE)])
+    match said {
+        .Yes(text) => a.answer(what, true, text)
         .No(why) => a.answer(what, false, why)
         _ => {}
     }
-    a.d.let_go(tag)
-    a.d.run(a.page(), bone.java(c"android/app/Activity", c"runOnUiThread", c"(Ljava/lang/Runnable;)V"), [a.listener(c"java/lang/Runnable", DONE)])
 }
 
 /// Android throws when the tag is taken away in the middle of it.
