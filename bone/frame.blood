@@ -423,19 +423,24 @@ pub fn frame_pins(text: str) -> Vec<MapPin> {
     out
 }
 
+/// The places among these numbers, from the number `at` on.
+pub fn map_spots(n: Vec<f64>, at: u64) -> Vec<MapSpot> {
+    let out: Vec<MapSpot> = []
+    let i = at
+    while i + 1 < n.len() {
+        out.push(MapSpot { lat: n[i], lon: n[i + 1] })
+        i += 2
+    }
+    out
+}
+
 pub fn frame_lines(text: str) -> Vec<MapLine> {
     let out: Vec<MapLine> = []
     if text.len() == 0 { return out }
     for one in frame_parts(text, FRAME_NEXT) {
         let n = list_numbers(one)
         if n.len() < 6 { continue }
-        let points: Vec<MapSpot> = []
-        let i: u64 = 2
-        while i + 1 < n.len() {
-            points.push(MapSpot { lat: n[i], lon: n[i + 1] })
-            i += 2
-        }
-        out.push(MapLine { points: move points, color: Color { argb: n[0].to_u32() }, width: n[1].to_f32() })
+        out.push(MapLine { points: map_spots(n, 2), color: Color { argb: n[0].to_u32() }, width: n[1].to_f32() })
     }
     out
 }

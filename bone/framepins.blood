@@ -66,21 +66,14 @@ pub fn map_shapes_read(text: str) -> Vec<MapShape> {
     for one in frame_parts(text, FRAME_NEXT) {
         let n = list_numbers(one)
         if n.len() < 6 { continue }
-        let points: Vec<MapSpot> = []
-        let i: u64 = 4
-        while i + 1 < n.len() {
-            points.push(MapSpot { lat: n[i], lon: n[i + 1] })
-            i += 2
-        }
-        out.push(MapShape { meters: n[0], fill: Color { argb: n[1].to_u32() }, color: Color { argb: n[2].to_u32() }, width: n[3].to_f32(), points: move points })
+        out.push(MapShape { meters: n[0], fill: Color { argb: n[1].to_u32() }, color: Color { argb: n[2].to_u32() }, width: n[3].to_f32(), points: map_spots(n, 4) })
     }
     out
 }
 
 /// The places in the arguments of `map_fit`, or those of the pins when there are none.
 pub fn map_fit_asked(n: Vec<f64>, pins: Vec<MapPin>) -> Vec<MapSpot> {
-    let out: Vec<MapSpot> = []
-    for i in 0..n.len() / 2 { out.push(MapSpot { lat: n[i * 2], lon: n[i * 2 + 1] }) }
+    let out = map_spots(n, 0)
     if out.is_empty() { for p in pins { out.push(MapSpot { lat: p.lat, lon: p.lon }) } }
     out
 }

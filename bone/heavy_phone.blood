@@ -33,7 +33,7 @@ pub fn work_thread(job: u64) {
         let pool = Kit.pool()
         let serial = std.hot.with_box_mut<WorkJob, u64>(job) { mut j => j.serial }
         let said = Kit.work_guarded(job)
-        if said == 0 { said = work_failed(serial, work_why(Kit.crash_why())) }
+        if said == 0 { said = work_failed(serial, stop_text(Kit.crash_why(), 400)) }
         tell_page("\u{1}work $said")
         Kit.end_pool(pool)
     } }

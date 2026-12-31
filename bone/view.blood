@@ -12,7 +12,6 @@ pub const P_TEXT: u32 = 1
 pub const P_FLAG: u32 = 2
 pub const P_REPLY: u32 = 3
 pub const P_NUM: u32 = 4
-pub const P_POINT: u32 = 5
 pub const P_NEWS: u32 = 6
 pub const P_DRAG: u32 = 7
 pub const P_PINCH: u32 = 8
@@ -386,14 +385,7 @@ priv fn View.attr<Msg>(mut v: View<Msg>, node: u32, key: u32, kind: u32, bits: u
     v.link(node, Attr { key, kind, bits })
 }
 
-pub fn View.link<Msg>(mut v: View<Msg>, node: u32, move a: Attr) {
-    let at = v.tree.attrs.len().to_u32()
-    v.tree.attrs.push(move a)
-    let n = node.to_u64()
-    let last = v.tree.nodes[n].last_attr
-    if last == NONE { v.tree.nodes[n].attrs = at } else { v.tree.attrs[last.to_u64()].next = at }
-    v.tree.nodes[n].last_attr = at
-}
+pub fn View.link<Msg>(mut v: View<Msg>, node: u32, move a: Attr) { v.tree.link(node.to_u64(), move a) }
 
 pub fn View.set_num<Msg>(mut v: View<Msg>, node: u32, key: u32, value: f32) { v.attr(node, key, T_NUM, value.to_bits()) }
 

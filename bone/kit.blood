@@ -538,7 +538,6 @@ pub extern service Kit {
     @objc("allTouches") fn touches(o: Obj) -> Obj;
 
     // Typing.
-    @objc("setPlaceholder:") fn set_hint(o: Obj, s: Obj);
     @objc("setAttributedPlaceholder:") fn set_hint_look(o: Obj, s: Obj);
     @objc("alloc") fn alloc(class: Obj) -> Obj;
     @objc("initWithString:attributes:") fn styled(o: Obj, s: Obj, looks: Obj) -> Obj;

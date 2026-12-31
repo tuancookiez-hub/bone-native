@@ -72,14 +72,8 @@ pub const D_APP: u64 = 4
 pub const D_ROOT: u64 = 5
 pub const D_HANDLER: u64 = 6
 pub const D_SCALE: u64 = 7
-pub const D_WORKERS: u64 = 8
-pub const D_FIELD: u64 = 9
-pub const D_INVOKE: u64 = 10
-pub const D_FRAMES: u64 = 11
 pub const D_BACK: u64 = 12
-pub const D_SOUND: u64 = 13
 pub const D_FONTS: u64 = 14
-pub const D_KEYBOARD: u64 = 15
 pub const D_SDK: u64 = 24
 /// Whether the finger that moves now is pulling the page.
 pub const D_PULL: u64 = 25

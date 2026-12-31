@@ -14,7 +14,6 @@ pub const ADD: Java = Java { at: 29, on: c"android/view/ViewGroup", name: c"addV
 pub const REMOVE: Java = Java { at: 30, on: c"android/view/ViewGroup", name: c"removeView", sig: c"(Landroid/view/View;)V" }
 pub const PARENT: Java = Java { at: 31, on: c"android/view/View", name: c"getParent", sig: c"()Landroid/view/ViewParent;" }
 pub const CHILD_AT: Java = Java { at: 32, on: c"android/view/ViewGroup", name: c"getChildAt", sig: c"(I)Landroid/view/View;" }
-pub const BRING: Java = Java { at: 33, on: c"android/view/View", name: c"bringToFront", sig: c"()V" }
 pub const SET_TAG: Java = Java { at: 34, on: c"android/view/View", name: c"setId", sig: c"(I)V" }
 pub const TAG: Java = Java { at: 35, on: c"android/view/View", name: c"getId", sig: c"()I" }
 pub const SET_BACK: Java = Java { at: 36, on: c"android/view/View", name: c"setBackground", sig: c"(Landroid/graphics/drawable/Drawable;)V" }

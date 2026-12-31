@@ -154,19 +154,6 @@ pub fn work_does(box: u64, work: |Work| -> str) -> u64 {
     std.hot.box_new_shared<WorkSaid>(WorkSaid { serial: j.serial, ok: true, text: move text })
 }
 
-/// Why the thread that asks this stopped last: a text of C.
-priv fn work_why(at: u64) -> str needs { std.Unsafe } {
-    let out = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while at != 0 && i < 400 {
-        let c = std.ffi.MutPtr.from_raw<u8>(at + i).read()
-        if c == 0 { break }
-        out.push_byte(c)
-        i += 1
-    }
-    out.into_str_lossy()
-}
-
 /// After a fault.
 priv fn work_failed(serial: u64, why: str) -> u64 { std.hot.box_new_shared<WorkSaid>(WorkSaid { serial, ok: false, text: if why.len() > 0 { why.clone() } else { "stopped" } }) }
 

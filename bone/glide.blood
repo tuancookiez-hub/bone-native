@@ -12,13 +12,8 @@ pub fn View.glide<Msg>(mut v: View<Msg>, motion: Motion) { v.set_str(v.parent(),
 /// The view that is open can be dragged, and those that say `with_finger` with its path go along. The app is not asked, but may hear of the drag through
 /// `v.on_drag` too.
 pub fn View.holds_finger<Msg>(mut v: View<Msg>, o: DragOptions) {
-    let ways = match o.way {
-        .Both => M_ACROSS | M_DOWN
-        .Sideways => M_ACROSS
-        .UpDown => M_DOWN
-    }
     let node = v.parent()
-    v.want(node, M_TIED | ways | (if o.firm { M_FIRM } else { 0 }) | (if o.hold { M_HELD } else { 0 }))
+    v.want(node, M_TIED | o.wants())
 }
 
 /// The view that is open goes with the finger that drags the view at `path`, which may be itself. The numbers of a move are how far the finger went, to the
