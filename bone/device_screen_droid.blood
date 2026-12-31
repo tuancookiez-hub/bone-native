@@ -5,7 +5,7 @@ priv const AT_SCREEN_TAKEN: u32 = 1610
 priv const AT_SCREEN_RECORDED: u32 = 1611
 
 /// Our two listeners, while the app wants news.
-pub struct ScreenDroid { taken: u64 = 0, recorded: u64 = 0, on: bool = false }
+pub struct ScreenDroid { taken: u64 = 0, recorded: u64 = 0, on: bool = false, hides: bool = false }
 
 /// Android 14 and later.
 priv const SCREEN_HEAR: Java = Java {
@@ -25,6 +25,7 @@ pub fn DroidHost.screens_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, arg
     let me = d.get(D_ACTIVITY)
     let on = list_numbers(args) == [1.0]
     if method == "hide" {
+        h.screens.hides = on
         // FLAG_SECURE. It counts for the whole window, and so for the app switcher as well.
         d.run(d.obj(me, WINDOW, [0]), if on { FLAGS_ON } else { FLAGS_OFF }, [ji(8192)])
         return .Yes
@@ -53,6 +54,14 @@ pub fn DroidHost.screens_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, arg
         h.screens.on = false
     }
     .Yes
+}
+
+/// A new activity has taken the place of the one that is gone, with a window that hides nothing. For `DroidHost.again`.
+pub fn DroidHost.screens_again<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let me = d.get(D_ACTIVITY)
+    if h.screens.hides { d.run(d.obj(me, WINDOW, [0]), FLAGS_ON, [ji(8192)]) }
+    if h.screens.taken != 0 { d.run(me, SCREEN_HEAR, [d.obj(me, MAIN_THREAD, [0]), h.screens.taken]) }
 }
 
 pub fn DroidHost.screens_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, args: u64) -> bool needs { Vm, std.Unsafe } {
