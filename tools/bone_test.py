@@ -133,6 +133,22 @@ class Bone(unittest.TestCase):
         with self.assertRaises(SystemExit):
             replay.step("wait 1.0);other(2.0", 1)
 
+    def test_what_was_saved(self):
+        file, more = self.at / "app.blood", self.at / "app_tests.blood"
+        file.write_bytes(b"one")
+        watch = live.Watch(self.at)
+        self.assertIsNone(watch.saved())
+        self.assertEqual(watch.saved(asked=True), (set(), False))
+        file.write_bytes(b"one // said")
+        self.assertEqual(watch.saved(), ({"app.blood"}, False))
+        more.write_bytes(b"a test")
+        self.assertEqual(watch.saved(), ({"app_tests.blood"}, False))
+        file.write_bytes(b"three")
+        self.assertEqual(watch.saved(), ({"app.blood"}, True))
+        self.assertIsNone(watch.saved())
+        file.unlink()
+        self.assertEqual(watch.saved(), ({"app.blood"}, True))
+
     def test_file_that_is_gone(self):
         self.assertIsNone(live.sense(self.at / "gone.blood"))
 

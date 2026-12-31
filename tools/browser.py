@@ -205,8 +205,7 @@ def main(app, words):
             return True
 
     build.framework()
-    was = live.look(app)
-    meant = {name: live.sense(app / name) for name in was}
+    watch = live.Watch(app)
     page = serve(app, build.name, now)
     live.say(f"the app in a browser on this computer: {page}\n          Save a file to see the change. b builds again, q ends")
     if not said.no_open:
@@ -218,14 +217,7 @@ def main(app, words):
         key = None if keys.empty() else keys.get()
         if key == "q":
             return 0
-        there = live.look(app)
-        if key != "b" and there == was:
-            continue
-        # Until the editor has written everything.
-        while (later := live.look(app)) != there or time.sleep(0.05):
-            there = later
-        was, before = there, meant
-        meant = {name: live.sense(app / name) for name in there if (app / name).is_file()}
-        # A comment or a test changes nothing. After a mistake it is built all the same.
-        if key == "b" or wrong or any(before.get(n, "") != meant.get(n, "") for n in {*before, *meant}):
+        news = watch.saved(asked=key == "b")
+        # After a mistake it is built all the same.
+        if news and (key == "b" or wrong or news[1]):
             wrong = make()

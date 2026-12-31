@@ -810,6 +810,28 @@ def look(folder):
     return out
 
 
+class Watch:
+    """The files of an app, and what in them counts."""
+
+    def __init__(self, app):
+        self.app, self.was = app, look(app)
+        self.meant = {name: sense(app / name) for name in self.was}
+
+    def saved(self, pause=0.05, asked=False):
+        """Once the editor has written everything: the files that are not as they were the last time, and whether that changes the app. A comment or a test does not.
+        None when all is as it was, unless somebody `asked` for a new build."""
+        now = look(self.app)
+        if now == self.was and not asked:
+            return None
+        while (later := look(self.app)) != now or time.sleep(pause):
+            now = later
+        names = {n for n in {*self.was, *now} if self.was.get(n) != now.get(n)}
+        before, self.was = self.meant, now
+        if names:
+            self.meant = {name: sense(self.app / name) for name in now if (self.app / name).is_file()}
+        return names, any(before.get(n, "") != self.meant.get(n, "") for n in {*before, *self.meant})
+
+
 def only_code(names):
     # An add-on may hold a state of its own, which new code could not read. So it is installed anew.
     return all(n.endswith(".blood") and not n.startswith("addons/") and n.split("/")[-1] not in ("package.blood", "workspace.blood") for n in names)
@@ -878,8 +900,7 @@ def main():
     except (Broken, RuntimeError) as e:
         sys.exit(str(e))
 
-    was, meant = look(app), {name: sense(app / name) for name in look(app)}
-    wrong = False
+    watch, wrong = Watch(app), False
     for place in places:
         say(f"{place.name}: building {build.name}")
         try:
@@ -910,19 +931,14 @@ def main():
                 wrong = changed(places, "fresh")
                 recorder.go_on()
                 continue
-            now = look(app)
-            if key != "b" and now == was:
+            news = watch.saved(asked=key == "b")
+            if not news:
                 continue
-            # Until the editor has written everything.
-            while (later := look(app)) != now or time.sleep(0.05):
-                now = later
-            names = {n for n in {*was, *now} if was.get(n) != now.get(n)}
-            was = now
+            names, counts = news
             if names:
                 say("saved: " + ", ".join(sorted(names)[:5]))
-                before_, meant = meant, {name: sense(app / name) for name in now if (app / name).is_file()}
-                # A comment or a test. After a mistake it is built all the same, so that nobody waits for nothing.
-                if key != "b" and not wrong and not {n for n in {*before_, *meant} if before_.get(n, "") != meant.get(n, "")}:
+                # After a mistake it is built all the same, so that nobody waits for nothing.
+                if key != "b" and not wrong and not counts:
                     say("nothing in it changes the app")
                     continue
             build.saves += 1

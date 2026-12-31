@@ -167,8 +167,7 @@ def main(app, words):
             live.say("the player does not have:\n" + "\n".join(f"            {m}" for m in missing))
         return False
 
-    was = live.look(app)
-    meant = {n: live.sense(app / n) for n in was}
+    watch = live.Watch(app)
     wrong = build()
     if said.once:
         return 1 if wrong else 0
@@ -190,12 +189,6 @@ def main(app, words):
         time.sleep(0.1)
         if not keys.empty() and keys.get() == "q":
             return 0
-        there = live.look(app)
-        if there == was:
-            continue
-        while (later := live.look(app)) != there or time.sleep(0.1):
-            there = later
-        was, before = there, meant
-        meant = {n: live.sense(app / n) for n in there if (app / n).is_file()}
-        if wrong or any(before.get(n, "") != meant.get(n, "") for n in {*before, *meant}):
+        news = watch.saved(pause=0.1)
+        if news and (wrong or news[1]):
             wrong = build()
