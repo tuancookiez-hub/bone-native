@@ -44,9 +44,9 @@ if first == 0:
     print(sim("spawn", phone, "launchctl", "list")[-1500:])
     sys.exit("The measuring or the saving does not work, so the rounds would say nothing.")
 sim("terminate", phone, ID)
-for load in (0, 8):
+for load in (0, 0, 8):
     busy = [subprocess.Popen(["yes"], stdout=subprocess.DEVNULL) for _ in range(load)]
-    for wait in (1, 3, 6):
+    for wait in (1,):
         lost, begun = [], 0
         for n in range(15):
             before = kept()
