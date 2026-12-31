@@ -1,0 +1,101 @@
+/// In the place of bone/look_in.blood while tools/match.py builds the app of this folder, and in no other app: before each step it tells the app where all
+/// texts and controls stand on the screen, as the phone itself says. The app writes that down. One JSON object for the screen, then one for each view.
+namespace bone
+
+pub const DEV: bool = false
+
+pub struct LookKeys {}
+
+pub struct LookIn<Msg> {}
+
+pub fn Tree.look_key(mut t: Tree, key: str) { }
+
+pub fn Tree.look_again(mut t: Tree, old: Tree, i: u64) { }
+
+pub fn Runtime.look_news<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, input: [u8]) { }
+
+pub fn Runtime.look_msg<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, msg: Msg) { }
+
+priv const MATCH_LINES: Java = Java { at: 1928, on: c"android/widget/TextView", name: c"getLineCount", sig: c"()I" }
+
+pub fn Host.look_step<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, input: [u8], draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Kit, std.Unsafe } {
+    let out = match_screen(h.env)
+    for i in 0..h.app.view.tree.nodes.len() {
+        let kind = match_kind(h.app.view.tree.nodes[i].view)
+        if kind == "" || h.app.view.tree.nodes[i].slot == NONE { continue }
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        if slot >= h.pieces.len() || h.pieces[slot].obj == 0 { continue }
+        let o = Obj { raw: h.pieces[slot].obj }
+        let r = Kit.convert(o, Kit.bounds(o), Obj { raw: h.root })
+        let text = match_text(h.app.view.tree, i)
+        let lines: i64 = 0
+        if kind == "text" {
+            // UIKit does not say how many lines there are. All are equally high here, so the height tells it, beside that of the text with all the room in the world.
+            let (left, _, right, _) = h.app.view.tree.nodes[i].style.insides()
+            let high = Kit.fits(o, Pair { x: r.c - (left + right).to_f64() + 0.01, y: FREE.to_f64() }).y
+            let one = Kit.fits(o, Pair { x: FREE.to_f64(), y: FREE.to_f64() }).y / text.split("\n").len().to_f64()
+            if one > 0.0 { lines = (high / one).round().to_i64() }
+        }
+        match_view(mut out, kind, text, [r.a, r.b, r.c, r.d], lines)
+    }
+    h.app.step(match_told(input, out).view_of(), draw, on)
+}
+
+pub fn DroidHost.look_step<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: DroidHost<S, Msg>, input: [u8], draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Vm, std.Unsafe } {
+    let out = match_screen(h.env)
+    let k = h.env.scale.to_f64()
+    for i in 0..h.app.view.tree.nodes.len() {
+        let kind = match_kind(h.app.view.tree.nodes[i].view)
+        if kind == "" || h.app.view.tree.nodes[i].slot == NONE { continue }
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        if slot >= h.parts.len() || h.parts[slot].obj == 0 { continue }
+        let o = h.parts[slot].obj
+        let spot = h.d.ints([0, 0])
+        h.d.run(o, ON_SCREEN, [spot])
+        let (x, y) = h.d.two(spot)
+        let lines: i64 = if kind == "text" { h.d.int(o, MATCH_LINES, [0]).to_i64() } else { 0 }
+        let (w, high) = (h.d.int(o, WIDTH, [0]).to_f64(), h.d.int(o, HEIGHT, [0]).to_f64())
+        match_view(mut out, kind, match_text(h.app.view.tree, i), [x.to_f64() / k, y.to_f64() / k, w / k, high / k], lines)
+    }
+    h.app.step(match_told(input, out).view_of(), draw, on)
+}
+
+priv fn match_kind(view: u32) -> str {
+    if view == V_TEXT { "text" } else if view == V_INPUT || view == V_INPUT_ANDROID { "field" } else if view == V_SWITCH || view == V_SWITCH_ANDROID { "switch" } else if view == V_SLIDER { "slider" } else if view == V_SPINNER || view == V_SPINNER_ANDROID { "spinner" } else if view == V_DATE { "date" } else if view == V_WHEEL || view == V_LENGTH { "wheel" } else { "" }
+}
+
+priv fn match_number(v: f64) -> str { std.text.fmt_f64_fixed(v, 2) }
+
+priv fn match_screen(e: Env) -> str {
+    let n: Vec<str> = []
+    for x in [e.width, e.height, e.scale, e.top, e.bottom, e.left] { n.push(match_number(x.to_f64())) }
+    // Three signs, because a text size such as 1.353 moves letters.
+    let letters = std.text.fmt_f64_fixed(e.font_scale.to_f64(), 3)
+    "{\"system\":\"${if e.platform is .Android { "android" } else { "iphone" }}\",\"os\":${e.os},\"w\":${n[0]},\"h\":${n[1]},\"scale\":${std.text.fmt_f64_fixed(e.scale.to_f64(), 4)},\"top\":${n[3]},\"bottom\":${n[4]},\"side\":${n[5]},\"letters\":$letters,\"dark\":${e.dark}}"
+}
+
+/// All of a text, also when it has parts with other looks.
+priv fn match_text(t: Tree, i: u64) -> str {
+    let out = ""
+    for c in i + 1..t.nodes[i].end.to_u64() { if t.nodes[c].view == V_RAW_TEXT { out.push(t.attr_str(c.to_u32(), K_TEXT)) } }
+    out
+}
+
+priv fn match_view(mut out: str, kind: str, text: str, f: [f64; 4], lines: i64) {
+    let words = quoted(text)
+    out.push("\n{\"kind\":\"$kind\",\"text\":$words,\"x\":${match_number(f[0])},\"y\":${match_number(f[1])},\"w\":${match_number(f[2])},\"h\":${match_number(f[3])},\"lines\":$lines}")
+}
+
+/// The same news, and behind them those of the places.
+priv fn match_told(input: [u8], text: str) -> std.bytes.Bytes {
+    let w = Wire {}
+    say_news(mut w, "match $text")
+    let all = std.bytes.Bytes.with_capacity(input.len + w.words.len() * 4)
+    all.push_bytes(input)
+    for word in w.words { all.push_u32_le(word) }
+    all
+}

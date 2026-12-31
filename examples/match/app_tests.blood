@@ -1,0 +1,20 @@
+namespace app
+
+test "a link and a file choose the page, and others change nothing" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    for name in PAGES.split(" ") {
+        t.news("link bonematch://page/$name")
+        assert t.app.state.page == name
+    }
+    t.news("link bonematch://page/nowhere")
+    assert t.app.state.page == "large"
+    t.news("files text [\"page.txt\",\"cards\\n\"]")
+    assert t.app.state.page == "cards"
+}
+
+test "the places are written down once" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.news("match {}\n{}")
+    t.news("match {}\n{}")
+    assert t.app.state.turn == 1
+}
