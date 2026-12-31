@@ -25,8 +25,9 @@ h2 { font-size: 12px; margin: 16px 0 4px }
 /* The letters of the phones. Apple does not allow its own font outside its systems, so Inter stands in, with each letter as wide as
    Apple's, see fonts/fit.py. Android's font is free, so that one is the real one. */
 @font-face { font-family: "Bone iPhone"; src: url("inter.woff2"); font-weight: 100 900; ascent-override: 95.218%; descent-override: 24.124%; line-gap-override: 0.000% }
-@font-face { font-family: "Bone Android"; src: url("roboto.ttf"); font-weight: 100 900; font-stretch: 75% 100% }
-@font-face { font-family: "Bone Android Narrow"; src: url("roboto.ttf"); font-weight: 100 900; font-variation-settings: "wdth" 75 }
+@font-face { font-family: "Bone Android"; src: url("roboto.woff2"); font-weight: 100 900; font-stretch: 75% 100% }
+@font-face { font-family: "Bone Android"; src: url("roboto-italic.woff2"); font-weight: 100 900; font-stretch: 75% 100%; font-style: italic }
+@font-face { font-family: "Bone Android Narrow"; src: url("roboto.woff2"); font-weight: 100 900; font-variation-settings: "wdth" 75 }
 #root { position: absolute; inset: 0; font-family: "Bone iPhone", system-ui, sans-serif }
 #screen.android #root { font-family: "Bone Android", system-ui, sans-serif }
 #bar { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: 0 24px; font: 600 17px/1 "Bone iPhone", system-ui, sans-serif; pointer-events: none; z-index: 2 }
@@ -96,6 +97,8 @@ input.field, textarea.field { border: 0; background: none; color: inherit; outli
 .band { position: absolute; left: 9px; right: 9px; top: calc(50% - 17px); height: 34px; border-radius: 17px; background: var(--band) } .android .band { height: 50px; top: calc(50% - 25px); box-sizing: border-box; border-radius: 0; background: none; border: solid #4a4b50; border-width: 1.7px 0; left: calc(50% - 96px); right: calc(50% - 96px) } .android.dark .band { border-color: #c4c6d0 } .android .drum { width: 64px }
 .drum { position: relative; width: 60px; touch-action: none; cursor: grab } .drum.long { width: 130px } .drum.year { width: 74px } .drum.half { width: 58px }
 .tooth { position: absolute; inset: calc(50% - 16px) 6px auto; height: 32px; line-height: 32px; font-size: 23px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none } .half .tooth, .android .tooth { text-align: center } .android .tooth { font-size: 24px; inset: calc(50% - 16px) 0 auto }
+/* The columns of a clock, as far from the middle as on the phone. */
+.clock .drum { position: absolute; top: 0; bottom: 0 } .clock .hours { right: calc(50% + 57px) } .clock .minutes { right: calc(50% - 11px) } .clock .half { left: calc(50% + 34px) } .clock .half .tooth { text-align: left }
 .unit { position: relative; align-self: center; font-weight: 600; margin: 2px 6px 0 2px }
 
 .pull { pointer-events: none } .pull:not(.around):not(.busy) { visibility: hidden }

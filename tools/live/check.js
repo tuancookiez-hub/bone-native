@@ -77,7 +77,7 @@ async function tryOut(code, most, seconds) {
       if (b.w < 1 || b.h < 1 || b.y > p.height || b.y + b.h < 0 || b.x >= p.width || b.x + b.w <= 0 || !sees(v, b)) continue;
       const free = !inside(v, "across") && !shifted(v);
       if (free && (b.x < -2 || b.x + b.w > p.width + 2)) fault("bad", "outside", words(v), "a part of these words is outside the screen");
-      else if (!(val(v, N.K_NUMBER_OF_LINES, 0) > 0) && needed(v) > v.f[3] + 3) fault("bad", "cut", words(v), "the words do not fit into their box and are cut off");
+      else if (!(val(v, N.K_NUMBER_OF_LINES, 0) > 0) && needed(v) > v.f[3] + Math.max(3, lineHigh(v) * 0.25)) fault("bad", "cut", words(v), "the words do not fit into their box and are cut off");
     }
     for (const [v] of usable()) {
       const b = box(v.el), slop = val(v, N.K_HIT_SLOP, 0), over = hit(v, b);

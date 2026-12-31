@@ -32,7 +32,7 @@ function wheel(parent, rows, at, look, done) {
 
 /** The wheels for a time, or for how long something takes. */
 function timeWheels(e, minute, length, change) {
-  const half = !length && halves(), box = bit("wheels", e), hour = Math.floor(minute / 60);
+  const half = !length && halves(), box = bit(half && !phone().android ? "wheels clock" : "wheels", e), hour = Math.floor(minute / 60);
   bit("band", box);
   let h = half ? (hour + 11) % 12 : hour, m = minute % 60, pm = hour > 11 ? 1 : 0;
   const tell = () => change((half ? (h + 1) % 12 + 12 * pm : h) * 60 + m);

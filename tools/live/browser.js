@@ -314,6 +314,7 @@ function place() {
       s.transition = slide && !v.first ? ["left", "top", "width", "height"].map(k => `${k} ${slide.ms}ms ${slide.bouncy ? "cubic-bezier(.3,1.5,.6,1)" : "ease"}`).join() : "";
       [s.left, s.top, s.width, s.height] = f.map(x => x + "px");
       v.f = f; v.first = false;
+      if (v.kind === N.V_DATE) { v.drawn = ""; datePicker(v); }
     }
     if (redraw) news.word(N.EV_REDRAW);
     break;
@@ -328,7 +329,8 @@ function place() {
   for (const run of later.splice(0)) run();
 }
 
-const up = x => Math.ceil(x * 3 - 0.001) / 3;
+/** Up to the next whole dot of this phone. */
+const up = x => Math.ceil(x * phone().scale - 0.01) / phone().scale;
 
 function sizes(r, asks) {
   const all = new Map();
@@ -342,6 +344,7 @@ function sizes(r, asks) {
     for (const job of jobs) {
       const v = job[0];
       if (v?.kind !== N.V_TEXT) continue;
+      if (phone().android) { v.gap = gap(v); letters(v, v.el.style); }
       job[3] = v.el.style.cssText;
       v.el.style.cssText += `;padding:0;transition:none;transform:none;width:max-content;height:auto;max-width:${Math.max(0, Math.min(job[2], 100000))}px`;
     }
@@ -373,7 +376,7 @@ function natural(v, room) {
   if (SPIN.has(v.kind)) return [20, 20];
   if (v.kind === N.V_SLIDER) return [Math.min(room, 160), android ? 17.9 : 34];
   if (WHEEL.has(v.kind)) return [Math.min(room, 320), android ? 180 : 216];
-  if (FIELD.has(v.kind)) return [Math.min(room, 160), Math.ceil(lineHigh(v)) * (yes(v, N.K_MULTILINE) ? Math.max(1, v.el.value.split("\n").length) : 1)];
+  if (FIELD.has(v.kind)) return [Math.min(room, 160), (Math.ceil(lineHigh(v)) + (android ? 0 : 1)) * (yes(v, N.K_MULTILINE) ? Math.max(1, v.el.value.split("\n").length) : 1)];
   return [Math.min(room, 100), 40];
 }
 
@@ -393,7 +396,11 @@ const FIT = { [N.S_COVER]: "cover", [N.S_CONTAIN]: "contain", [N.S_STRETCH]: "fi
 const KEYBOARD = { [N.S_EMAIL_ADDRESS]: "email", [N.S_URL]: "url", [N.S_NUMBER_PAD]: "numeric", [N.S_DECIMAL_PAD]: "decimal", [N.S_PHONE_PAD]: "tel", [N.S_WEB_SEARCH]: "search" };
 const ROLE = { [N.S_BUTTON]: "button", [N.S_LINK]: "link", [N.S_HEADER]: "heading", [N.S_IMAGE]: "img", [N.S_SWITCH]: "switch", [N.S_CHECKBOX]: "checkbox", [N.S_PROGRESS]: "progressbar", [N.S_TAB]: "tab", [N.S_SLIDER]: "slider", [N.S_SEARCH]: "search", [N.S_ALERT]: "alert" };
 
-const lineHigh = v => val(v, N.K_LINE_HEIGHT, val(v, N.K_FONT_SIZE, 14) * (phone().android ? 1.171875 : 1.19336));
+const lineHigh = v => {
+  const size = val(v, N.K_FONT_SIZE, 14), d = phone().scale;
+  // Android rounds what is above and below the line, each for itself.
+  return val(v, N.K_LINE_HEIGHT, phone().android ? (Math.round(size * d * 0.927734) + Math.round(size * d * 0.244141)) / d : size * 1.19336);
+};
 
 function flow(text) {
   const n = list(text), stops = [];
@@ -409,6 +416,21 @@ function apple(size) {
   return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
 
+/** Android draws its letters in whole dots: the size is cut to one, and each letter is as wide as so many. Small text comes out a little narrower for that.
+ *  Seen on Android 15: eleven texts, all but one right to a dot or two. Returns what to add behind each letter. */
+const dots = new Map(), pen = document.createElement("canvas").getContext("2d");
+function gap(v) {
+  const d = phone().scale, size = Math.trunc(val(v, N.K_FONT_SIZE, 14) * d), weight = WEIGHT[val(v, N.K_FONT_WEIGHT)] || 400, font = `${weight} ${size}px "Bone Android"`, text = [...v.el.textContent];
+  let wide = dots.get(font);
+  if (!wide) dots.set(font, wide = new Map());
+  let off = 0;
+  for (const c of text) {
+    if (!wide.has(c)) { pen.font = font; const w = pen.measureText(c).width; wide.set(c, Math.round(w) - w); }
+    off += wide.get(c);
+  }
+  return text.length ? off / text.length / d : 0;
+}
+
 function letters(v, s) {
   // The framework has made them as large as the person wants already, as on the phones.
   const size = v.p.get(N.K_FONT_SIZE);
@@ -421,7 +443,12 @@ function letters(v, s) {
   // The room between the letters belongs to the phone's own font only.
   const high = val(v, N.K_FONT_SIZE, 14), own = !phone().android && (face === undefined || !(face in FONT) && face < N.NAME_COUNT);
   if (own && (size || v.kind !== N.V_SPAN)) { const [way, room] = apple(high); s.fontVariationSettings = `"opsz" ${14 + 18 * way}`; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + room * high + "px"; }
-  else if (has(v, N.K_LETTER_SPACING)) s.letterSpacing = val(v, N.K_LETTER_SPACING) + "px";
+  else if (phone().android && v.kind === N.V_TEXT && (face === undefined || !(face in FONT) && face < N.NAME_COUNT)) {
+    const d = phone().scale; s.fontSize = Math.trunc(high * d) / d + "px"; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + (v.gap || 0) + "px";
+  } else if (has(v, N.K_LETTER_SPACING)) s.letterSpacing = val(v, N.K_LETTER_SPACING) + "px";
+  if ((face === N.S_UI_MONOSPACE || face === N.S_MONOSPACE) && v.kind !== N.V_SPAN) { pen.font = `${high}px ${FONT[face]}`; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + high * (phone().android ? 0.583 : 0.618) - pen.measureText("0").width + "px"; }
+  // The same for letters with feet: Apple's New York and Android's Noto Serif are not here, so another one is spaced like them.
+  if ((face === N.S_UI_SERIF || face === N.S_SERIF) && v.kind !== N.V_SPAN) { const some = "A serif for a change"; pen.font = `${high}px ${FONT[face]}`; s.letterSpacing = val(v, N.K_LETTER_SPACING, 0) + high * (phone().android ? 0.4572 : 0.4451) - pen.measureText(some).width / some.length + "px"; }
   if (has(v, N.K_FONT_STYLE)) s.fontStyle = "italic";
   if (has(v, N.K_FONT_VARIANT)) s.fontVariantNumeric = "tabular-nums";
   const line = val(v, N.K_TEXT_DECORATION_LINE);

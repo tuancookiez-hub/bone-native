@@ -53,10 +53,10 @@ for u, name in cmap.items():
     key = f"{u if u != 0x20 else 0xA0:x}"
     if key in data["widths"]["17-400"]:
         names[name] = [round(data["widths"][k][key] * EM) for k in FROM]
-# Digits of one width: as wide as Apple's, which are all as wide as its zero in this font.
+# Digits of one width: as wide as Apple's, which are a little narrower than its zero.
 for name in font.getGlyphOrder():
     if name.endswith(".tf") or name.endswith(".tnum"):
-        names.setdefault(name, names["zero"] if name.split(".")[0] in ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine") else whole(name))
+        names.setdefault(name, [w + round(-0.0013 * EM) for w in names["zero"]] if name.split(".")[0] in ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine") else whole(name))
 
 old = {n: whole(n) for n in font.getGlyphOrder()}
 # Half of the change goes to each side, so that a letter stays in the middle of its place.
