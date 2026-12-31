@@ -61,7 +61,8 @@ def main():
         return
     live = [sys.executable, str(ROOT / "tools/live.py"), str(app)]
     if said.no_run:
-        print(f"To see it: python {os.path.relpath(live[1])} {said.folder}")
+        # The whole path: on Windows there is no other from one drive to the next.
+        print(f'To see it: python "{live[1]}" "{app}"')
         return
     sys.exit(subprocess.run(live, env=doctor.settings()).returncode)
 
