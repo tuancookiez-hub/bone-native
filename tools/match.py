@@ -391,6 +391,19 @@ def write_page(out, page, screen, views):
     (out / f"{page}.json").write_text(json.dumps({"page": page, "screen": screen, "views": views}, indent=1, ensure_ascii=False), "utf-8")
 
 
+def still(it, page):
+    """Opens the page and waits until it stands still: two looks, one like the other, on the page that was asked for. None after a minute."""
+    it.open(page)
+    begun, before = time.monotonic(), None
+    while time.monotonic() - begun < 60:
+        time.sleep(1.5)
+        now = it.told()
+        if now and now[0] == page and now == before and time.monotonic() - begun > 4:
+            return now
+        before = now
+    return None
+
+
 def phone(kind, out, only=()):
     it = Iphone() if kind == "ios" else Android()
     out.mkdir(parents=True, exist_ok=True)
@@ -399,21 +412,11 @@ def phone(kind, out, only=()):
     try:
         for page in pages(only):
             it.look(*wants(page))
-            it.open(page)
-            begun, before = time.monotonic(), None
-            while True:
-                time.sleep(1.5)
-                now = it.told()
-                # It stands still: two looks, one like the other, on the page that was asked for.
-                if now and now[0] == page and now == before and time.monotonic() - begun > 4:
-                    break
-                before = now
-                if time.monotonic() - begun > 60:
-                    now = None
-                    break
+            # Twice, because Android's log may lose a line, and a busy machine may take long.
+            now = still(it, page) or still(it, page)
             if not now:
                 bad.append(page)
-                print(f"{page}: the phone told nothing whole in a minute. Last: {before and before[0]}\n{it.why()}", flush=True)
+                print(f"{page}: the phone told nothing whole about it\n{it.why()}", flush=True)
                 continue
             it.picture(out / f"{page}.png")
             write_page(out, page, now[1], now[2])
