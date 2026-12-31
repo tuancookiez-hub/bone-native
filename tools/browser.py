@@ -41,13 +41,7 @@ class Build(live.Build):
             self.tool.update(brew)
 
     def framework(self):
-        here = {path.relative_to(ROOT) for folder in ("bone", "tools") for path in live.files(ROOT / folder) if path.name != "package.blood" and path.parent != HERE}
-        for path in here:
-            live.put(TREE / path, (ROOT / path).read_bytes())
-        for path in list(live.files(TREE / "bone")) if (TREE / "bone").is_dir() else []:
-            name = path.relative_to(TREE)
-            if name not in here and name.as_posix() not in (*PARTS.values(), "bone/package.blood", "bone/live_types.blood"):
-                path.unlink()
+        live.copy_framework(("bone", "tools"), {*PARTS.values(), "bone/live_types.blood"})
         for name, to in PARTS.items():
             live.put(TREE / to, (HERE / name).read_bytes())
         for door in ("entry", "droid"):

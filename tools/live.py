@@ -427,6 +427,19 @@ def sense(path):
 # ---------------------------------------------------------------- the development build
 
 
+def copy_framework(folders, own):
+    """Copies them to TREE, and takes away the Blood code there that is gone here. `own`: what TREE has in their place or besides, from somewhere else."""
+    for folder in folders:
+        here = {path.relative_to(ROOT) for path in files(ROOT / folder) if path.name != "package.blood"}
+        for path in here:
+            if path.parts[:2] != ("tools", "live") and path.as_posix() not in own:
+                put(TREE / path, (ROOT / path).read_bytes())
+        for path in list(files(TREE / folder)) if (TREE / folder).is_dir() else []:
+            name = path.relative_to(TREE)
+            if name not in here and name.suffix == ".blood" and name.name != "package.blood" and name.as_posix() not in own:
+                path.unlink()
+
+
 class Build:
     def __init__(self, app, port, key):
         self.app, self.port, self.key = app, port, key
@@ -443,16 +456,7 @@ class Build:
 
     def framework(self):
         """The framework, with the development part in it."""
-        for folder in ("bone", "entry", "droid", "tools"):
-            here = {path.relative_to(ROOT) for path in files(ROOT / folder) if path.name != "package.blood"}
-            for path in here:
-                if path.parts[:2] != ("tools", "live") and path.as_posix() not in ("entry/door.blood", "droid/door.blood", "bone/look_in.blood"):
-                    put(TREE / path, (ROOT / path).read_bytes())
-            if (TREE / folder).is_dir():
-                for path in list(files(TREE / folder)):
-                    name = path.relative_to(TREE)
-                    if name not in here and name.suffix == ".blood" and name.name != "package.blood" and name.as_posix() not in PARTS.values() and name.as_posix() != "bone/live_key.blood":
-                        path.unlink()
+        copy_framework(("bone", "entry", "droid", "tools"), {*PARTS.values(), "bone/live_key.blood"})
         for name, to in PARTS.items():
             put(TREE / to, (ROOT / "tools/live" / name).read_bytes())
         # The interpreter, for an app that takes updates.
