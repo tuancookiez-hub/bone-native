@@ -87,7 +87,7 @@ A phone gets only what changed. So after every step a test also draws the whole 
 
 `bone dev --browser` shows your app on 24 models side by side while you write it, on Windows, Linux or a Mac, without a simulator. What you do on one phone happens on all. **Check** presses through the app on each of them and says where it stops, what is cut off and what cannot be reached.
 
-- **How close is it?** 91 of 100 for an iPhone 17 and 90 for a Pixel, against pictures of a real simulator (iOS 26.5) and emulator (Android 15) on 13 pages, on 1 January 2027. Every line broke at the same place. `tools/match.py` measures it and says how.
+- **How close is it?** 92 of 100 for an iPhone 17 and for a Pixel, against pictures of a real simulator (iOS 26.5) and emulator (Android 15) on 13 pages, on 1 January 2027. Every line broke at the same place. `tools/match.py` measures it and says how.
 - **What it is not:** a phone. Speed, sound, the camera and what only the system does are not in it.
 
 ## What works

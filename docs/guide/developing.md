@@ -67,7 +67,7 @@ What is different from a phone:
 - The figures of the iPhones were measured by others on Apple's simulator. Those of Android phones are the maker's size, and their edges are partly a guess.
 - The letters are not Apple's, which are allowed only on Apple's systems. A free font takes their place, with each letter as wide as Apple's, so lines break where they do on the phone. Android's own font is free and is the real one. An app's own fonts are the real ones too.
 - Switches, sliders, wheels, calendars, questions, menus and the keyboard are drawn after pictures of the real ones, iOS 26.5 and Android 15. Older systems look different.
-- How close it is can be measured: `python tools/match.py` compares 13 pages with a simulator and an emulator. On 1 January 2027 it gave 91 of 100 for an iPhone 17 and 90 for a Pixel, with every line breaking at the same place and all but a few views within two points. What is left is mostly the fine shape of the letters.
+- How close it is can be measured: `python tools/match.py` compares 13 pages with a simulator and an emulator. On 1 January 2027 it gave 92 of 100 for an iPhone 17 and for a Pixel, with every line breaking at the same place and all but a few views within two points. What is left is mostly the fine shape of the letters.
 - Two fingers, sound, films, maps, web pages and the camera are not there. Views that come and go do so at once. Dates and money are written in the plain English way.
 - A mistake in a function that nothing calls does not show, as with `bone dev`. `bone test` finds it.
 

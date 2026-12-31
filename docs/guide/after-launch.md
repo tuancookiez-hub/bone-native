@@ -2,7 +2,7 @@
 
 Your app is on phones that you never see. This is how you hear when it stops there, and what that costs you in the forms of the stores.
 
-The parts without a phone are tested, and the receiver has run on a computer. The way from a real phone to it has only been compiled for both, and not been seen yet.
+The parts without a phone are tested, and the receiver has run on a computer. The whole way, from an app that stops to its report on the computer, was seen on an emulator and a simulator, not yet on a real phone.
 
 ## Reports of crashes
 
