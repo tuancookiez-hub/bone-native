@@ -61,8 +61,22 @@ pub fn inside_told(root: u64, text: u64) needs { Kit, Blocks, std.Unsafe } {
 }
 
 /// The last thing for the app of a page: what would go on without it ends.
-pub fn Host.inside_end<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+pub fn Host.inside_end<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameKit, std.Unsafe } {
+    // First, so that a recording is a whole file.
+    if HAS_RECORD && h.record.recorder != 0 { let _ = h.record_call("stop", "[]") }
+    if HAS_PLAYER { let _ = h.player_call("do", "[\"end\",\"0\"]") }
     h.sound_end()
+    // The person has the phone's own light again.
+    h.shine_rest()
+    h.shine_sleep()
+    // Films, web pages and the camera run as long as somebody holds them, and that is us. The page holds the views until it has left the screen.
+    for slot in 0..h.pieces.len() {
+        let o = Obj { raw: h.pieces[slot].obj }
+        if o.raw == 0 { continue }
+        if is_more(h.pieces[slot].view) { h.more_drop(o, slot, h.pieces[slot].view) }
+        h.pieces[slot] = Piece {}
+        Kit.release(o)
+    }
     if h.link != 0 { Kit.inside_stop_clock(Obj { raw: h.link }) }
     h.link = 0
 }

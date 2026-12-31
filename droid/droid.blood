@@ -36,8 +36,11 @@ fn begin_page(activity: u64, saved: u64 = 0, size: u64 = 0) needs { bone.Vm, bon
     if before != 0 {
         bone.Vm.give_back(d.at)
         d = bone.Droid { env, at: before }
-        for word in [bone.D_ROOT, bone.D_ACTIVITY] { d.let_go(d.get(word)) }
+        d.let_go(d.get(bone.D_ROOT))
+        let old = d.get(bone.D_ACTIVITY)
         d.set(bone.D_ACTIVITY, page)
+        // A thread that writes a file or asks a server may have taken the old one a moment ago. A screen inside another app throws away what waits.
+        if bone.HAS_INSIDE { d.let_go(old) } else { d.later(bone.AT_OLD_PAGE, old, 10_000) }
         if bone.HAS_INSIDE { d.set(bone.D_INSIDE, 1) }
     } else if !begins(d, bone.AT_BEGIN, std.ffi.MutPtr.from_raw<u32>(activity + 48).read().to_u64()) {
         return
@@ -366,6 +369,10 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
             }
             return 0
         }
+        if e.kind == bone.AT_OLD_PAGE {
+            d.let_go(e.what)
+            return 0
+        }
         if e.kind == bone.AT_MORE {
             hand_over(d)
             return 0
@@ -377,6 +384,8 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
         if live_heard(d, e.kind, args) { return 0 }
         // On the thread of the database, which waits for the answer.
         if bone.HAS_DB && e.kind == bone.AT_DB_CURSOR { return d.db_cursor(e.what, args) }
+        // On the thread of a request, which waits too.
+        if bone.HAS_COOKIES && e.kind == bone.AT_COOKIE { return d.box_bool(d.cookie_may(args)) }
         if d.more_work(e.kind, e.what, args) { return 0 }
         let given = if e.kind >= 100 { d.more_answer(e.kind, name, args) } else { 0 }
         if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {

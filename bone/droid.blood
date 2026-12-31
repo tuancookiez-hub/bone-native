@@ -121,6 +121,10 @@ pub struct DroidHost<S, Msg> {
     areas: Vec<(u32, u32)> = []
     /// All views are new, though the app is not.
     fresh: bool = false
+    /// The page on top is hidden from screenshots, see `device_screen.blood`. This belongs to the window, which a new page of Android has of its own.
+    secret: bool = false
+    /// The page of Android that the app's own Java was told of.
+    greeted: u64 = 0
     pic: PicState = PicState {}
     pick: PickDroid = PickDroid {}
     frame: FrameDroid = FrameDroid {}
@@ -274,7 +278,10 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         d.read_scale()
         if HAS_OTA && !h.started && h.far.box == 0 { h.ota_run_pick() }
         let env = h.read_env()
-        if env.width <= 0.0 || h.started && env == h.env { return }
+        if env.width <= 0.0 || h.started && env == h.env {
+            if h.started && h.replies.is_owed() { h.send(Wire {}, draw, on) }
+            return
+        }
         if env.scale != h.env.scale {
             for i in 0..h.parts.len() {
                 h.parts[i].changed = true
@@ -430,7 +437,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             d.end_job(about)
             // A picture may have told that it is there.
             if !HAS_PICTURE || h.replies.words.is_empty() { return }
-            h.send(std.mem.replace(mut h.replies, Wire {}), draw, on)
+            h.send(Wire {}, draw, on)
             return
         }
         say_reply(mut w, j.token.to_u32(), j.status > 0, j.status.to_u32(), d.str(j.result))
@@ -446,6 +453,8 @@ priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut h: DroidHost<S, Msg>, move news: Wire, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) needs { Audio, Ruler, Vm, std.Unsafe } {
     let w = move news
+    // What was answered outside `apply`, or had no turn left the last time.
+    w.join(std.mem.replace(mut h.replies, Wire {}))
     let turns: u32 = 0
     while !w.words.is_empty() && turns < 8 {
         turns += 1
@@ -454,6 +463,11 @@ priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.replies.words.clear()
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
+    }
+    // The rest comes in the phone's next turn, so that the page stays alive: an app may load one thing after the other.
+    if w.is_owed() {
+        h.replies = move w
+        h.d.later(AT_LAYOUT, 0, 0)
     }
     if HAS_RIPPLE { h.ripple_now() }
 }

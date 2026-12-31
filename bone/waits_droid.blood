@@ -3,6 +3,8 @@ namespace bone
 
 /// There is still news in the list, after a whole list full.
 pub const AT_MORE: u32 = 4704
+/// An activity that another one has replaced is let go now.
+pub const AT_OLD_PAGE: u32 = 4705
 
 /// With this in its number, news comes out of the list.
 pub const WAITED: u64 = 1 << 32

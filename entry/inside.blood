@@ -32,10 +32,10 @@ pub fn screen_say(words: u64) -> u64 {
 @export("BoneScreenClose")
 pub fn screen_close() {
     if !bone.HAS_INSIDE { return }
-    provide { bone.Kit, std.Unsafe } { close_page() }
+    provide { bone.Kit, bone.PickKit, bone.FrameKit, std.Unsafe } { close_page() }
 }
 
-fn close_page() needs { bone.Kit, std.Unsafe } {
+fn close_page() needs { bone.Kit, bone.PickKit, bone.FrameKit, std.Unsafe } {
     let root = bone.page_now()
     if root == 0 { return }
     let box = bone.owner(root)

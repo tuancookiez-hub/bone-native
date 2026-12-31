@@ -51,10 +51,14 @@ pub fn DroidHost.inside_end<S, Msg>(mut h: DroidHost<S, Msg>) -> u64 needs { Aud
     h.sound.shared
 }
 
-/// The sound does not outlive the screen.
+/// Neither sound nor film nor camera outlives the screen.
 pub fn DroidHost.inside_quiet<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm, std.Unsafe } {
+    if HAS_RECORD && h.record.recorder != 0 { let _ = h.record_call("stop", "[]") }
+    if HAS_PLAYER { let _ = h.player_call("do", "[\"end\",\"0\"]") }
     let _ = h.night_stop()
     h.sound.close_droid()
+    // Films, web pages and the camera run as long as somebody holds them.
+    for slot in 0..h.parts.len() { if h.parts[slot].obj != 0 && is_more(h.parts[slot].view) { h.more_drop(h.parts[slot].obj, slot, h.parts[slot].view) } }
 }
 
 /// Whether the page leaves for good and is not only covered.

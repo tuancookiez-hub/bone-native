@@ -16,7 +16,6 @@ priv const COOKIE_NOTE: str = "bone "
 
 priv const COOKIE_NOW: Java = Java { at: 3730, on: c"java/net/CookieHandler", name: c"getDefault", sig: c"()Ljava/net/CookieHandler;" }
 priv const COOKIE_USE: Java = Java { at: 3731, on: c"java/net/CookieHandler", name: c"setDefault", sig: c"(Ljava/net/CookieHandler;)V" }
-priv const COOKIE_NEW: Java = Java { at: 3732, on: c"java/net/CookieManager", name: c"<init>", sig: c"()V" }
 priv const COOKIE_STORE: Java = Java { at: 3733, on: c"java/net/CookieManager", name: c"getCookieStore", sig: c"()Ljava/net/CookieStore;" }
 priv const COOKIE_ALL: Java = Java { at: 3734, on: c"java/net/CookieStore", name: c"getCookies", sig: c"()Ljava/util/List;" }
 priv const COOKIE_FOR: Java = Java { at: 3735, on: c"java/net/CookieStore", name: c"get", sig: c"(Ljava/net/URI;)Ljava/util/List;" }
@@ -65,7 +64,7 @@ priv fn Droid.cookies_uri(d: Droid, url: str) -> u64 needs { Vm, std.Unsafe } {
 pub fn Droid.cookies_on(d: Droid) needs { Vm, std.Unsafe } {
     d.frame()
     if d.still(COOKIE_NOW, [0]) == 0 {
-        let keeper = d.make(COOKIE_NEW, [0])
+        let keeper = d.make(COOKIE_ASKS, [0, d.listener(c"java/net/CookiePolicy", AT_COOKIE, 0)])
         let store = d.obj(keeper, COOKIE_STORE, [0])
         let t = list_words(d.later_read(d.cookies_file()))
         let now = d.still_long(CLOCK, [0]).to_i64()
@@ -90,7 +89,8 @@ priv fn Droid.cookies_back(d: Droid, store: u64, k: Cookie, now: i64) needs { Vm
     if o != 0 && at != 0 {
         // 0 is the kind that all servers use. Java's own choice is another one, with quotes.
         d.run(o, COOKIE_KIND, [0])
-        d.run(o, COOKIE_SET_DOMAIN, [d.words(k.domain)])
+        // A file from before may have some without the dot.
+        d.run(o, COOKIE_SET_DOMAIN, [d.words(cookie_dotted(k.domain))])
         d.run(o, COOKIE_SET_PATH, [d.words(k.path)])
         d.run(o, COOKIE_SET_LASTS, [std.num.max((k.until - now) / 1000, 1).to_u64()])
         d.run(o, COOKIE_SET_SAFE, [jb(k.secure)])

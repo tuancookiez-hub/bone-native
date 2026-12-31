@@ -959,6 +959,7 @@ pub extern service Kit {
     @objc("windowScene") fn scene_of(o: Obj) -> u64;
     @objc("addToRunLoop:forMode:") fn join(o: Obj, loops: Obj, mode: Obj);
     @objc("mainRunLoop") fn main_loop(class: Obj) -> Obj;
+    @objc("addTimer:forMode:") fn time_in(loops: Obj, timer: Obj, mode: Obj);
     @objc("setPaused:") fn set_paused(o: Obj, on: bool);
     @objc("impactOccurred") fn bump(o: Obj);
     @objc("notificationOccurred:") fn notify(o: Obj, kind: i64);

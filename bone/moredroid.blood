@@ -39,7 +39,10 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_PHOTO && module == "photo" { did = h.photo_call(method, args) }
     if HAS_DEVICE && module == "device" { did = h.device_call(method, args) }
     if HAS_DEVICE_PLACE && module == "address" { did = h.address_call(method, args) }
-    if HAS_DEVICE_SCREEN && module == "screens" { did = h.screens_call(method, args) }
+    if HAS_DEVICE_SCREEN && module == "screens" {
+        if method == "hide" { h.secret = args == "[true]" }
+        did = h.screens_call(method, args)
+    }
     if HAS_DEVICE_TRACK && module == "track" { did = h.track_call() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
@@ -151,7 +154,11 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     h.live_look(mut w, first)
     if HAS_INSIDE && first { h.inside_first(mut w) }
     if HAS_FOLD && first { h.fold_open() }
-    if HAS_OWN_JAVA && first { let _ = h.d.addon_own("app", "ready", "[]") }
+    // `first` is each change of the size too, such as when the keyboard opens.
+    if HAS_OWN_JAVA && first && h.greeted != h.d.get(D_ACTIVITY) {
+        h.greeted = h.d.get(D_ACTIVITY)
+        let _ = h.d.addon_own("app", "ready", "[]")
+    }
 }
 
 pub fn Droid.more_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs { Vm, std.Unsafe } {
@@ -162,6 +169,8 @@ pub fn Droid.more_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs
         3 => if HAS_SHOP { d.shop_answer(kind, name, args) } else { 0 }
         4 => d.live_answer(kind, name, args)
         25 => if HAS_MENU { d.menu_answer(kind) } else { 0 }
+        // A file that cannot be played: yes, we know of it. Without an answer Java ends the app.
+        38 => if HAS_PLAYER && kind == AT_PLAYER_BROKE { d.box_bool(true) } else { 0 }
         45 => if HAS_DROP && kind == AT_DROPPED { d.box_bool(true) } else if HAS_KEYS && kind == AT_KEYED { d.box_bool(d.keys_answer(args)) } else if HAS_POINTER && (kind == AT_HOVER || kind == AT_WHEELED) { d.box_bool(d.pointer_answer(kind, args)) } else { 0 }
         _ => 0
     }
