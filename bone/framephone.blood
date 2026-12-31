@@ -690,7 +690,11 @@ priv fn Host.film_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs 
     if h.frame.films[k].player == 0 { return }
     if HAS_CUES || HAS_SMALL { h.film_more(k) }
     let player = Obj { raw: h.frame.films[k].player }
-    if quiet != h.frame.films[k].quiet { FrameKit.set_quiet(player, quiet) }
+    if quiet != h.frame.films[k].quiet {
+        FrameKit.set_quiet(player, quiet)
+        // One that began without sound was heard only while the phone was not set to silent.
+        if !quiet && h.frame.films[k].told == FILM_PLAYS { h.film_speaker(false) }
+    }
     if loops != h.frame.films[k].loops { FrameKit.set_at_end(player, if loops { 2 } else { 1 }) }
     if fit != h.frame.films[k].fit { film_fit(h.frame.films[k].shown, bare, fit) }
     h.frame.films[k].quiet = quiet
@@ -848,6 +852,7 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
     let state = FrameKit.state(item)
     if state == 2 {
         h.frame.films[k].failed = true
+        h.frame.films[k].told = FILM_RESTS
         let error = FrameKit.error(item)
         let why = if error == 0 { "" } else { frame_text(FrameKit.why(Obj { raw: error })) }
         view_says(mut w, slot, "failed $why")
@@ -1359,6 +1364,8 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         if word == "full" || word == "small" { view_says(mut w, slot, "$word $rest") }
         if word == "broke" && !h.frame.films[k].failed {
             h.frame.films[k].failed = true
+            // Else it would begin again when the app comes back, and keep the speaker from others.
+            h.frame.films[k].told = FILM_RESTS
             view_says(mut w, slot, "failed the film broke off")
         }
         if word == "end" {
