@@ -193,34 +193,20 @@ priv const NEW_CHROME_EAR: Java = Java { at: 1880, on: c"bone/Chrome", name: c"<
 
 // What java.blood does not have: calls whose failure matters, and those that answer with long numbers.
 
-/// The function in place `n` of Java's table.
-priv fn frame_f(d: Droid, n: u64) -> u64 needs { std.Unsafe } { frame_peek(frame_peek(d.env, 0), n) }
-
 pub fn frame_peek(at: u64, i: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).read() }
 
 pub fn frame_poke(at: u64, i: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).write(v) }
 
-priv fn frame_member(d: Droid, m: Java) -> u64 needs { Vm, std.Unsafe } {
-    let class = d.class(m.on)
-    if class == 0 { return 0 }
-    let id = Vm.member(frame_f(d, 33), d.env, class, m.name, m.sig)
-    if d.calm() { id } else { 0 }
-}
-
 /// False when Java threw something.
 pub fn frame_try(d: Droid, o: u64, m: Java, args: [u64]) -> bool needs { Vm, std.Unsafe } {
-    let id = frame_member(d, m)
+    let id = d.id(m, false)
     if o == 0 || id == 0 { return false }
-    Vm.call_none(frame_f(d, 63), d.env, o, id, args)
+    Vm.call_none(d.f(63), d.env, o, id, args)
     d.calm()
 }
 
-pub fn frame_long(d: Droid, o: u64, m: Java) -> u64 needs { Vm, std.Unsafe } {
-    let id = frame_member(d, m)
-    if o == 0 || id == 0 { return 0 }
-    let r = Vm.call_word(frame_f(d, 54), d.env, o, id, [0])
-    if d.calm() { r } else { 0 }
-}
+/// A long number that is never below 0.
+pub fn frame_long(d: Droid, o: u64, m: Java) -> u64 needs { Vm, std.Unsafe } { std.num.max(d.long(o, m, [0]), 0).to_u64() }
 
 /// A number of double width, such as a place on earth. The table's own call gives it back where only such numbers live, so Java puts it into an
 /// object first, and that says it as a text.
@@ -228,9 +214,6 @@ pub fn frame_real(d: Droid, o: u64, on: std.ffi.CStr, name: std.ffi.CStr) -> f64
     let n = list_numbers(d.str(d.obj(d.obj(d.class(on), FIND_METHOD, [d.plain(name), 0]), RUN_METHOD, [o, 0])))
     if n.is_empty() { 0.0 } else { n[0] }
 }
-
-/// How many entries a list of Java has.
-pub fn frame_count(d: Droid, list: u64) -> u64 needs { Vm, std.Unsafe } { if list == 0 { 0 } else { Vm.word1(frame_f(d, 171), d.env, list) & 0x7FFF_FFFF } }
 
 /// Fills whatever it is put into.
 priv fn frame_whole(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.make(NEW_PLACE, [ji(-1), ji(-1), ji(119)]) }

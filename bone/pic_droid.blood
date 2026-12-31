@@ -80,7 +80,7 @@ pub fn DroidHost.pic_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, args: u6
 
 /// The picture for the box of the order, held, or 0.
 priv fn Droid.pic_decode(d: Droid, mut o: PicOrder, bytes: u64) -> u64 needs { Vm, std.Unsafe } {
-    let n = frame_count(d, bytes)
+    let n = d.count_bytes(bytes)
     if n == 0 { return 0 }
     // First only the size.
     let how = d.make(PIC_OPTIONS, [0])
@@ -134,7 +134,7 @@ pub fn Droid.pic_from_net(d: Droid, at: u64, link: u64, bytes: u64, status: u64)
         o.until = pic_until(d.str(d.obj(link, NET_HEAD, [d.words("Cache-Control")])), now)
         if o.until == 0 {
             let _ = d.yes(file, FILE_GONE, [0])
-        } else if d.pic_keep(o, file, bytes) { o.wrote = frame_count(d, bytes) }
+        } else if d.pic_keep(o, file, bytes) { o.wrote = d.count_bytes(bytes) }
     } else if picture == 0 && pic_may_be_old(status, bytes != 0) && d.pic_time(file) > 0 {
         picture = d.pic_decode(mut o, d.still(FILE_READ, [d.obj(file, FILE_PATH, [0])]))
         o.until = now + PIC_AGAIN
@@ -159,7 +159,7 @@ pub fn Droid.pic_sweeps(d: Droid, home: u64) needs { Vm, std.Unsafe } {
     d.frame()
     let list = d.obj(d.make(NEW_FILE, [home]), FILE_LIST, [0])
     let files: Vec<PicFile> = []
-    for i in 0..frame_count(d, list) {
+    for i in 0..d.count_bytes(list) {
         d.frame()
         let file = d.item(list, i)
         files.push(PicFile { bytes: std.num.max(d.long(file, FILE_LONG, [0]), 0i64).to_u64(), until: d.pic_time(file) })

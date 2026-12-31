@@ -47,16 +47,7 @@ pub fn Droid.files_look(d: Droid, path: str) -> Option<(u64, bool)> needs { Vm, 
 }
 
 /// The names in a folder.
-pub fn Droid.files_names(d: Droid, path: str) -> Vec<str> needs { Vm, std.Unsafe } {
-    let out: Vec<str> = []
-    let list = d.obj(d.files_at(path), FILES_NAMES, [0])
-    for i in 0..d.count_bytes(list) {
-        let one = d.item(list, i)
-        out.push(d.str(one))
-        d.drop_local(one)
-    }
-    out
-}
+pub fn Droid.files_names(d: Droid, path: str) -> Vec<str> needs { Vm, std.Unsafe } { d.texts(d.obj(d.files_at(path), FILES_NAMES, [0])) }
 
 /// A folder goes with all that is in it. Java deletes only empty ones.
 pub fn Droid.files_drop(d: Droid, path: str) -> bool needs { Vm, std.Unsafe } {

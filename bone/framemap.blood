@@ -899,7 +899,7 @@ priv fn map_fetch(d: Droid, job: u64) needs { Vm, std.Unsafe } {
 /// Pictures of a month ago go, and when there are very many, those of a week ago too.
 priv fn map_sweep(d: Droid, home: u64) needs { Vm, std.Unsafe } {
     let list = d.obj(d.make(NEW_FILE, [home]), FILE_LIST, [0])
-    let count = frame_count(d, list)
+    let count = d.count_bytes(list)
     let keep = if count > 4000 { 7 * MAP_DAY } else { 30 * MAP_DAY }
     let now = d.still_long(CLOCK, [0])
     for i in 0..count {

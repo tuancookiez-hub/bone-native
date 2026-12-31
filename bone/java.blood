@@ -162,7 +162,7 @@ priv fn Droid.home(d: Droid, m: Java) -> u64 needs { Vm, std.Unsafe } {
     kept
 }
 
-priv fn Droid.id(d: Droid, m: Java, still: bool) -> u64 needs { Vm, std.Unsafe } {
+pub fn Droid.id(d: Droid, m: Java, still: bool) -> u64 needs { Vm, std.Unsafe } {
     if m.at == UNNUMBERED {
         let class = d.class(m.on)
         if class == 0 { return 0 }
@@ -287,7 +287,19 @@ pub fn Droid.read_bytes(d: Droid, bytes: u64, n: u64) -> Vec<u8> needs { Vm, std
     out
 }
 
+/// How long a `byte[]` or any other list is.
 pub fn Droid.count_bytes(d: Droid, bytes: u64) -> u64 needs { Vm, std.Unsafe } { if bytes == 0 { 0 } else { Vm.word1(d.f(171), d.env, bytes) & 0x7FFF_FFFF } }
+
+/// All texts of a list.
+pub fn Droid.texts(d: Droid, list: u64) -> Vec<str> needs { Vm, std.Unsafe } {
+    let out: Vec<str> = []
+    for i in 0..d.count_bytes(list) {
+        let one = d.item(list, i)
+        out.push(d.str(one))
+        d.drop_local(one)
+    }
+    out
+}
 
 /// For methods that answer with a long number, such as a time.
 pub fn Droid.long(d: Droid, o: u64, m: Java, args: [u64]) -> i64 needs { Vm, std.Unsafe } {

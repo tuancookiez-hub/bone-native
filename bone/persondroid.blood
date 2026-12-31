@@ -154,7 +154,7 @@ pub fn DroidHost.person_result<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, wh
         h.person_next(mut w)
     }
     // An empty list means that another question was in the way. `person_look` then asks again.
-    if what == AT_ANSWERED && request == ASKS_PLACE.to_u32() && person_count(h.d, intent) > 0 {
+    if what == AT_ANSWERED && request == ASKS_PLACE.to_u32() && h.d.count_bytes(intent) > 0 {
         h.person.asking = false
         h.person.asked = 0
         h.person.refused = !h.d.may(PLACE_ROUGH) && !h.d.may(PLACE_EXACT)
@@ -217,27 +217,9 @@ priv fn DroidHost.person_link<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, int
 
 // Small helps.
 
-/// The function in place `n` of Java's table, for what java.blood has no name for.
-priv fn person_f(d: Droid, n: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(std.ffi.MutPtr.from_raw<u64>(d.env).read() + n * 8).read() }
-
-/// How long a list is.
-priv fn person_count(d: Droid, list: u64) -> u64 needs { Vm, std.Unsafe } { if list == 0 { 0 } else { Vm.word1(person_f(d, 171), d.env, list) & 0x7FFF_FFFF } }
-
 priv fn person_is(d: Droid, o: u64, class: std.ffi.CStr) -> bool needs { Vm, std.Unsafe } {
     let c = d.class(class)
-    o != 0 && c != 0 && Vm.word2(person_f(d, 32), d.env, o, c) & 255 != 0
-}
-
-/// Whether the app's manifest has this permission: tools/features.py leaves it out when the Info.plist does not ask for it.
-priv fn person_has(d: Droid, permission: str) -> bool needs { Vm, std.Unsafe } {
-    let me = d.get(D_ACTIVITY)
-    let info = d.obj(d.obj(me, PERSON_PACKAGES, [0]), PACKAGE_FACTS, [d.obj(me, PACKAGE, [0]), ji(4096)])
-    if info == 0 { return false }
-    let field = Vm.member(person_f(d, 94), d.env, d.class(c"android/content/pm/PackageInfo"), c"requestedPermissions", c"[Ljava/lang/String;")
-    if !d.calm() || field == 0 { return false }
-    let list = Vm.word2(person_f(d, 95), d.env, info, field)
-    for i in 0..person_count(d, list) { if d.str(d.item(list, i)) == permission { return true } }
-    false
+    o != 0 && c != 0 && Vm.word2(d.f(32), d.env, o, c) & 255 != 0
 }
 
 /// Asks an object for a number with 64 bits by the name of the method, as a text. The usual way has no such numbers with a point.
@@ -253,7 +235,7 @@ priv fn DroidHost.person_place<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, me
         h.person_place_end()
         return .Yes
     }
-    if !person_has(h.d, PLACE_ROUGH) {
+    if !allow_has(h.d, PLACE_ROUGH) {
         say_news(mut w, "place missing")
         return .No
     }
@@ -387,7 +369,7 @@ priv fn DroidHost.person_place_end<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm,
 
 /// What a listener for places was given: a place, a list of them, or the name of a source that was turned on or off. 0 for the last.
 priv fn person_place_in(d: Droid, args: u64) -> u64 needs { Vm, std.Unsafe } {
-    if person_count(d, args) == 0 { return 0 }
+    if d.count_bytes(args) == 0 { return 0 }
     let o = d.item(args, 0)
     if person_is(d, o, c"android/location/Location") { return o }
     if !person_is(d, o, c"java/util/List") { return 0 }
@@ -469,7 +451,7 @@ priv fn person_place_words(d: Droid, place: u64) -> str needs { Vm, std.Unsafe }
 priv fn person_secure(d: Droid) -> bool needs { Vm, std.Unsafe } { d.yes(d.system("keyguard"), UNLOCK_SECURE, [0]) }
 
 priv fn DroidHost.person_unlock<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
-    if !person_has(h.d, USE_FACE) {
+    if !allow_has(h.d, USE_FACE) {
         say_news(mut w, "unlock missing")
         return .No
     }
@@ -646,7 +628,7 @@ priv fn DroidHost.person_secret<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, t
         return .Yes
     }
     if method == "lock" && t.len() == 2 {
-        let word = if !person_has(h.d, USE_FACE) { "missing" } else if !person_secure(h.d) { "unset" } else { "" }
+        let word = if !allow_has(h.d, USE_FACE) { "missing" } else if !person_secure(h.d) { "unset" } else { "" }
         if word == "" {
             h.person_begin_job(0, JOB_LOCK, t)
             return .Yes
@@ -664,7 +646,7 @@ priv fn DroidHost.person_secret<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, t
         return .Later
     }
     if method != "open" || t.len() != 2 { return .No }
-    if person_has(h.d, USE_FACE) { h.person_begin_job(token, JOB_FIND, t) } else { reply_later(mut w, token, false, "missing") }
+    if allow_has(h.d, USE_FACE) { h.person_begin_job(token, JOB_FIND, t) } else { reply_later(mut w, token, false, "missing") }
     .Later
 }
 

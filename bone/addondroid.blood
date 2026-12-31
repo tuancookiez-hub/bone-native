@@ -332,9 +332,9 @@ pub fn Droid.addon_class(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } {
 
 /// A method that belongs to such a class, or 0.
 pub fn Droid.addon_method(d: Droid, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
-    let id = Vm.member(person_f(d, 113), d.env, class, name, sig)
-    if Vm.word1(person_f(d, 228), d.env, 0) & 255 == 0 { return id }
-    Vm.none0(person_f(d, 17), d.env)
+    let id = Vm.member(d.f(113), d.env, class, name, sig)
+    if Vm.word1(d.f(228), d.env, 0) & 255 == 0 { return id }
+    Vm.none0(d.f(17), d.env)
     0
 }
 
@@ -346,11 +346,11 @@ pub fn AddonDroid.native(a: AddonDroid, class: str, q: AddonAsk, first: bool) ->
     if ask == 0 { return .No("Android's part of the add-on \"${q.addon}\" is not in this app: there is no $class with a fitting `ask`.") }
     let start = if first { d.addon_method(there, c"start", c"(Landroid/app/Activity;Ljava/util/function/BiConsumer;)V") } else { 0 }
     if start != 0 {
-        Vm.call_none(person_f(d, 143), d.env, there, start, [a.page(), d.listener(c"java/util/function/BiConsumer", AT_ADDON_SAYS, 0)])
+        Vm.call_none(d.f(143), d.env, there, start, [a.page(), d.listener(c"java/util/function/BiConsumer", AT_ADDON_SAYS, 0)])
         let _ = d.calm()
     }
     let answer = d.listener(c"java/util/function/BiConsumer", AT_ADDON_DONE, q.id.to_u64())
-    let knows = Vm.call_word(person_f(d, 119), d.env, there, ask, [a.page(), d.words(q.what), d.words(q.args), answer])
+    let knows = Vm.call_word(d.f(119), d.env, there, ask, [a.page(), d.words(q.what), d.words(q.args), answer])
     // An error in Java is written into the phone's log.
     if !d.calm() { return .No("Android's part of the add-on \"${q.addon}\" stopped with an error at \"${q.what}\". The phone's log has it.") }
     if knows & 255 != 0 { .Later } else { .Unknown }
@@ -368,6 +368,6 @@ pub fn Droid.addon_own(d: Droid, module: str, method: str, args: str) -> bool ne
     let call = if there == 0 { 0 } else { d.addon_method(there, c"call", c"(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Consumer;)Z") }
     if call == 0 { return false }
     let say = d.listener(c"java/util/function/Consumer", AT_ADDON_OWN, 0)
-    let knows = Vm.call_word(person_f(d, 119), d.env, there, call, [d.get(D_ACTIVITY), d.words(module), d.words(method), d.words(args), say])
+    let knows = Vm.call_word(d.f(119), d.env, there, call, [d.get(D_ACTIVITY), d.words(module), d.words(method), d.words(args), say])
     d.calm() && knows & 255 != 0
 }

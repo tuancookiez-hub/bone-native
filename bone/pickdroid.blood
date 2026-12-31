@@ -160,27 +160,12 @@ priv const LENS_CHANNEL: Java = Java { at: 1158, on: c"java/io/FileOutputStream"
 priv const LENS_POUR: Java = Java { at: 1159, on: c"java/nio/channels/FileChannel", name: c"write", sig: c"(Ljava/nio/ByteBuffer;)I" }
 
 /// The function in place `n` of Java's table, for the few calls that `java.blood` has no function for.
-priv fn pick_table(d: Droid, n: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(std.ffi.MutPtr.from_raw<u64>(d.env).read() + n * 8).read() }
-
-/// A call without an answer that may fail: whether it did not.
-priv fn pick_try(d: Droid, o: u64, m: Java, args: [u64]) -> bool needs { Vm, std.Unsafe } {
-    let class = d.class(m.on)
-    if o == 0 || class == 0 { return false }
-    let id = Vm.member(pick_table(d, 33), d.env, class, m.name, m.sig)
-    if !d.calm() || id == 0 { return false }
-    Vm.call_none(pick_table(d, 63), d.env, o, id, args)
-    d.calm()
-}
-
-/// How long a list of Java is.
-priv fn pick_count(d: Droid, list: u64) -> u64 needs { Vm, std.Unsafe } { if list == 0 { 0 } else { Vm.word1(pick_table(d, 171), d.env, list) & 0xFFFF_FFFF } }
-
 /// A look of Android by its name, or 0.
 priv fn pick_style(d: Droid, name: std.ffi.CStr) -> i32 needs { Vm, std.Unsafe } {
     let class = d.class(c"android/R$$style")
-    let id = if class == 0 { 0 } else { Vm.member(pick_table(d, 144), d.env, class, name, c"I") }
+    let id = if class == 0 { 0 } else { Vm.member(d.f(144), d.env, class, name, c"I") }
     if !d.calm() || id == 0 { return 0 }
-    (Vm.word2(pick_table(d, 150), d.env, class, id) & 0xFFFF_FFFF).to_u32().to_i32()
+    (Vm.word2(d.f(150), d.env, class, id) & 0xFFFF_FFFF).to_u32().to_i32()
 }
 
 /// A thread of its own, which arrives in `pick_work`.
@@ -214,7 +199,7 @@ priv fn pick_fresh(d: Droid, mark: u64, ending: str) -> (str, str) needs { Vm, s
 /// Whether a file is there and has nothing in it. A copy that failed also counts 0 bytes.
 priv fn pick_is_empty(d: Droid, path: str) -> bool needs { Vm, std.Unsafe } {
     let all = d.still(FILE_READ, [d.files_path(path)])
-    all != 0 && pick_count(d, all) == 0
+    all != 0 && d.count_bytes(all) == 0
 }
 
 /// Copies what another app offers into our own folder. Its three texts, or nothing.
@@ -330,7 +315,7 @@ priv fn pick_mime(d: Droid, kind: str) -> str needs { Vm, std.Unsafe } {
 }
 
 /// Opens a page that answers with `request`. False when there is none, or it is not allowed.
-priv fn pick_page(d: Droid, go: u64, request: u32) -> bool needs { Vm, std.Unsafe } { pick_try(d, d.get(D_ACTIVITY), GO_ASK, [go, request.to_u64()]) }
+priv fn pick_page(d: Droid, go: u64, request: u32) -> bool needs { Vm, std.Unsafe } { frame_try(d, d.get(D_ACTIVITY), GO_ASK, [go, request.to_u64()]) }
 
 priv fn DroidHost.pick_open<S, Msg>(mut h: DroidHost<S, Msg>, go: u64, request: u32, what: str) -> Did needs { Vm, std.Unsafe } {
     if pick_page(h.d, go, request) { return .Yes }
@@ -647,8 +632,8 @@ priv fn DroidHost.date_field<S, Msg>(h: DroidHost<S, Msg>, node: u32, kind: u32,
 priv fn date_millis(d: Droid, day: Day) -> u64 needs { Vm, std.Unsafe } {
     let clock = d.make(DATE_CLOCK, [ji(day.year.to_i32()), ji(day.month.to_i32() - 1), ji(day.day.to_i32()), ji((day.minute / 60).to_i32()), ji((day.minute % 60).to_i32())])
     if clock == 0 { return 0 }
-    let id = Vm.member(pick_table(d, 33), d.env, d.class(c"java/util/Calendar"), c"getTimeInMillis", c"()J")
-    let ms = Vm.call_word(pick_table(d, 54), d.env, clock, id, [0])
+    let id = Vm.member(d.f(33), d.env, d.class(c"java/util/Calendar"), c"getTimeInMillis", c"()J")
+    let ms = Vm.call_word(d.f(54), d.env, clock, id, [0])
     if d.calm() { ms } else { 0 }
 }
 
@@ -723,7 +708,7 @@ priv fn DroidHost.date_build<S, Msg>(h: DroidHost<S, Msg>, o: u64, slot: u64, no
         d.run(p, WHEEL_MOST, [ji(most)])
         if part == PICK_WHEEL_MONTH {
             let names = d.obj(d.make(DATE_NAMES, [0]), DATE_MONTHS, [0])
-            if pick_count(d, names) >= 12 { d.run(p, WHEEL_WORDS, [names]) }
+            if d.count_bytes(names) >= 12 { d.run(p, WHEEL_WORDS, [names]) }
         } else if part >= PICK_WHEEL_MINUTE || part == PICK_WHEEL_HOUR && h.env.full_day {
             let names: Vec<u64> = []
             for n in least..most + 1 { names.push(d.words(if part == PICK_WHEEL_HALF { if n == 0 { "AM" } else { "PM" } } else if n < 10 { "0$n" } else { "$n" })) }
@@ -937,7 +922,7 @@ priv fn lens_fact(d: Droid, facts: u64, name: std.ffi.CStr) -> u64 needs { Vm, s
 /// The largest of these sizes that is no wider than `most`. With `like` only those of the same shape count.
 priv fn lens_best(d: Droid, sizes: u64, most: i32, like: (i32, i32)) -> (i32, i32) needs { Vm, std.Unsafe } {
     let (wide, high): (i32, i32) = (0, 0)
-    for i in 0..pick_count(d, sizes) {
+    for i in 0..d.count_bytes(sizes) {
         d.frame()
         let size = d.item(sizes, i)
         let w = d.int(size, PICK_SIZE_W, [0])
@@ -959,7 +944,7 @@ priv fn DroidHost.lens_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Un
     let names = d.obj(manager, LENS_ALL, [0])
     let name: u64 = 0
     let facts: u64 = 0
-    for i in 0..pick_count(d, names) {
+    for i in 0..d.count_bytes(names) {
         let one = d.item(names, i)
         let about = d.obj(manager, LENS_FACTS, [one])
         let side = lens_fact(d, about, c"LENS_FACING")
@@ -995,7 +980,7 @@ priv fn DroidHost.lens_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Un
     h.pick.lens.built = if built == 0 { 90 } else { d.int(built, NUMBER, [0]) }
     h.pick.lens.opening = true
     h.lens_fit()
-    if pick_try(d, manager, LENS_OPEN, [name, call, d.get(D_HANDLER)]) { return }
+    if frame_try(d, manager, LENS_OPEN, [name, call, d.get(D_HANDLER)]) { return }
     h.lens_shut()
     h.reply_news("pick failed camera")
 }
@@ -1009,7 +994,7 @@ priv fn DroidHost.lens_start<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.U
     d.run(texture, LENS_BUFFER, [ji(l.wide), ji(l.high)])
     let surface = if texture == 0 { 0 } else { d.make(NEW_SURFACE, [texture]) }
     h.pick.lens.surface = d.hold(surface)
-    let ok = surface != 0 && call != 0 && pick_try(d, l.device, LENS_START, [d.still(AS_LIST, [d.list(c"java/lang/Object", [surface, d.obj(l.reader, LENS_READER_IN, [0])])]), call, d.get(D_HANDLER)])
+    let ok = surface != 0 && call != 0 && frame_try(d, l.device, LENS_START, [d.still(AS_LIST, [d.list(c"java/lang/Object", [surface, d.obj(l.reader, LENS_READER_IN, [0])])]), call, d.get(D_HANDLER)])
     if ok { return }
     h.lens_shut()
     h.reply_news("pick failed camera")
@@ -1066,7 +1051,7 @@ priv fn DroidHost.lens_snap<S, Msg>(mut h: DroidHost<S, Msg>) -> bool needs { Vm
     let order = h.lens_order(2, d.obj(l.reader, LENS_READER_IN, [0]))
     let held = lens_held(d)
     d.lens_wish(order, c"JPEG_ORIENTATION", (l.built + (if l.front { held } else { 360 - held })) % 360)
-    if pick_try(d, l.session, LENS_ONCE, [d.obj(order, LENS_ORDERED, [0]), 0, 0]) { return true }
+    if frame_try(d, l.session, LENS_ONCE, [d.obj(order, LENS_ORDERED, [0]), 0, 0]) { return true }
     h.reply_news("pick failed camera")
     false
 }

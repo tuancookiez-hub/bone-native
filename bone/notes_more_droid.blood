@@ -26,16 +26,7 @@ priv const NOTICE_HEAR: Java = Java {
 priv fn Droid.notice_box(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), PREFS, [d.words(name), 0]) }
 
 /// The keys of such a file.
-priv fn Droid.notice_keys(d: Droid, box: u64) -> Vec<str> needs { Vm, std.Unsafe } {
-    let list = d.obj(d.obj(d.obj(box, NOTICE_ALL, [0]), NOTICE_KEYS, [0]), NOTICE_LIST, [0])
-    let out: Vec<str> = []
-    for i in 0..d.count_bytes(list) {
-        let one = d.item(list, i)
-        out.push(d.str(one))
-        d.drop_local(one)
-    }
-    out
-}
+priv fn Droid.notice_keys(d: Droid, box: u64) -> Vec<str> needs { Vm, std.Unsafe } { d.texts(d.obj(d.obj(d.obj(box, NOTICE_ALL, [0]), NOTICE_KEYS, [0]), NOTICE_LIST, [0])) }
 
 /// Where the pictures of planned notifications are.
 priv fn Droid.notice_folder(d: Droid) -> str needs { Vm, std.Unsafe } { "${d.files_folder(.Own)}_notes" }
