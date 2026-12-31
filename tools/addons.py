@@ -2,7 +2,6 @@
 build and test, and the two build scripts ask for the rest:
 
     python tools/addons.py check iphone|android INFO.plist   stops when the app or this computer lacks what an add-on needs
-    python tools/addons.py frameworks                        prints the frameworks of iOS to link
     python tools/addons.py code iphone|android               prints which add-ons bring code that is not Blood, or libraries
     python tools/addons.py compile iphone                    compiles their Objective-C and Swift into $PARTS
     python tools/addons.py compile android OUT ANDROID.jar TOOLS   and their Java and Kotlin into OUT/jars, after tools/libs.sh open
@@ -1201,8 +1200,6 @@ def main(words):
     what = words[0] if words else ""
     if what == "check":
         check(*words[1:])
-    elif what == "frameworks":
-        print(" ".join(f"-framework {f}" for f in sorted({f for a in brought() if a["iphone"] for f in a["iphone"]["frameworks"]})))
     elif what == "code":
         phone = words[1]
         print(" ".join([a["name"] for a in brought() if a[phone] and (a[phone]["sources"] or a[phone].get("files"))] + (["own"] if phone == "android" and own_java(words[2]) else [])))

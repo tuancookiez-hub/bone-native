@@ -99,6 +99,10 @@ class Bone(unittest.TestCase):
         for name in ("9.0.0", "28.2.13676358", "28.0.1", "notes"):
             (self.at / name).mkdir()
         self.assertEqual(doctor.newest(self.at).name, "28.2.13676358")
+        (self.at / "platforms").mkdir()
+        for name in ("android-9", "android-36", "android-36-ext19", "android-36.1", "android-Baklava"):
+            (self.at / "platforms" / name).mkdir()
+        self.assertEqual(doctor.newest(self.at / "platforms").name, "android-36.1")
 
     def features(self, *words):
         return subprocess.run([sys.executable, str(doctor.ROOT / "tools/features.py"), *map(str, words)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
@@ -128,6 +132,22 @@ class Bone(unittest.TestCase):
         self.assertEqual(replay.step('scroll "page" 1.5e-05', 1), ['t.scroll_to("page", 1.5e-05)'])
         with self.assertRaises(SystemExit):
             replay.step("wait 1.0);other(2.0", 1)
+
+    def test_what_was_saved(self):
+        file, more = self.at / "app.blood", self.at / "app_tests.blood"
+        file.write_bytes(b"one")
+        watch = live.Watch(self.at)
+        self.assertIsNone(watch.saved())
+        self.assertEqual(watch.saved(asked=True), (set(), False))
+        file.write_bytes(b"one // said")
+        self.assertEqual(watch.saved(), ({"app.blood"}, False))
+        more.write_bytes(b"a test")
+        self.assertEqual(watch.saved(), ({"app_tests.blood"}, False))
+        file.write_bytes(b"three")
+        self.assertEqual(watch.saved(), ({"app.blood"}, True))
+        self.assertIsNone(watch.saved())
+        file.unlink()
+        self.assertEqual(watch.saved(), ({"app.blood"}, True))
 
     def test_file_that_is_gone(self):
         self.assertIsNone(live.sense(self.at / "gone.blood"))
