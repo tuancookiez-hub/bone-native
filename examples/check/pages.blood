@@ -134,7 +134,8 @@ fn page_film(mut s: State, move n: bone.VideoNews) {
 
 fn page_web(mut s: State, move n: bone.WebNews) {
     match move n {
-        .Says { text } => s.word = "The page says $text"
+        // A frame inside the page tries it as well, and nobody may hear that.
+        .Says { text } => if text == "hello" { s.word = "The page says $text" } else { s.sign = "failed a frame spoke as the page: $text" }
         .Answer { json, .. } => if json == "42" && s.word.len() > 0 { s.sign = "ok" }
         .Failed { why } => s.sign = "failed $why"
         _ => {}
@@ -482,7 +483,7 @@ fn three_page(s: State, name: str, mut v: bone.View<Msg>) {
         v.video_words(bone.VideoWords { link: "asset:film.vtt" })
         v.video_small { on => .Nothing }
     }
-    if name == "web page" { v.web("site", "", bone.WebLook { html: "<html><head><meta name=viewport content='width=device-width'></head><body style='font-size:24px'><p id=p>...</p><script>document.getElementById('p').innerText='hello from the page';setTimeout(function(){bone.say('hello')},2500)</script></body></html>" }, bone.Style { height: 240.0 }) { move n => .Web(n) } }
+    if name == "web page" { v.web("site", "", bone.WebLook { html: "<html><head><meta name=viewport content='width=device-width'></head><body style='font-size:24px'><p id=p>...</p><iframe style='display:none' srcdoc=\"<script>prompt('bone:say x','frame')</script>\"></iframe><script>document.getElementById('p').innerText='hello from the page';setTimeout(function(){bone.say('hello')},2500)</script></body></html>" }, bone.Style { height: 240.0 }) { move n => .Web(n) } }
     if name == "map" {
         let pins: Vec<bone.MapPin> = [bone.MapPin { id: "shop", lat: 48.8584, lon: 2.2945, title: "Own picture", picture: "asset:mark.png", size: 44.0 }]
         for i in 0..30u32 { pins.push(bone.MapPin { id: "p$i", lat: 48.87 + (i % 7).to_f64() * 0.002, lon: 2.32 + (i / 7).to_f64() * 0.003, title: "Pin $i" }) }
