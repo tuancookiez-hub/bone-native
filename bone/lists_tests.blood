@@ -1,0 +1,60 @@
+/// Rows in the hand while the list changes, pins at the ends of the earth, and addresses that other apps hand over.
+namespace bone
+
+enum OrderMsg { Fewer, Moved(u64, u64) }
+
+struct Order { count: u64 = 8, from: u64 = 99, to: u64 = 99 }
+
+priv fn draw_order(s: Order, mut v: View<OrderMsg>) {
+    v.sort_list("order", s.count, 50.0, Style { flex: 1.0 }, { from, to => .Moved(from, to) }) { mut v, i => v.text("words", "Row $i", Style {}) }
+    v.button("fewer", "Fewer", .Fewer, Style {})
+}
+
+priv fn on_order(mut s: Order, move msg: OrderMsg, mut cmds: Cmds<OrderMsg>) {
+    match move msg {
+        .Fewer => { s.count = 3 }
+        .Moved(from, to) => {
+            s.from = from
+            s.to = to
+        }
+    }
+}
+
+priv fn lift(mut t: Test<Order, OrderMsg>, row: str) {
+    let at = t.app.view.tree.find(Id.of(row))
+    assert at != NONE
+    t.app.sort_begins(GripWish { id: t.app.view.tree.nodes[at.to_u64()].id, slot: t.app.view.tree.nodes[at.to_u64()].slot, wants: M_SORT })
+}
+
+test "a row that is let go lands elsewhere" {
+    let t = Test.open<Order, OrderMsg>(Order {}, draw_order, on_order)
+    lift(mut t, "order/6")
+    t.app.grip.y = -100.0
+    t.app.sort_moves()
+    t.app.sort_ends(true, draw_order, on_order)
+    assert t.app.state.from == 6 && t.app.state.to == 4
+}
+
+test "a row that has gone while it was in the hand is not moved" {
+    let t = Test.open<Order, OrderMsg>(Order {}, draw_order, on_order)
+    lift(mut t, "order/6")
+    t.tap("fewer")
+    t.app.sort_moves()
+    t.app.sort_ends(true, draw_order, on_order)
+    assert t.app.state.count == 3
+    assert t.app.state.from == 99
+}
+
+test "pins at the poles are joined like others" {
+    let pins: Vec<MapPin> = [MapPin { id: "n", lat: 90.0, lon: 0.0 }, MapPin { id: "s", lat: -90.0, lon: 180.0 }]
+    assert map_groups(pins, 12.0).len() == 2
+}
+
+test "an address of our own store is known in every way to write it" {
+    assert drop_is_ours("my.app.share", "my.app")
+    assert drop_is_ours("0@my.app.share", "my.app")
+    assert drop_is_ours("a@0@my.app.share", "my.app")
+    assert !drop_is_ours("my.application.files", "my.app")
+    assert !drop_is_ours("com.photos", "my.app")
+    assert !drop_is_ours("", "my.app")
+}
