@@ -438,6 +438,9 @@ pub fn DroidHost.film_whole<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) 
         let back = d.hold(d.listener(c"android/window/OnBackInvokedCallback", AT_FILM_CLOSE, note))
         d.run(d.obj(d.get(D_ACTIVITY), BACK_CALLS, [0]), ON_BACK, [ji(1_000_000), back])
         h.frame.films[k].back = back
+    } else {
+        // Before Android 13 back is a key, see `hear_keys`.
+        d.set(D_BACK, d.get(D_BACK) | 2)
     }
     h.frame.films[k].full = true
     // No bars at the edges until a finger pulls them in.
@@ -445,11 +448,23 @@ pub fn DroidHost.film_whole<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) 
     view_says(mut h.replies, slot, "full 1")
 }
 
+/// The back key before Android 13. True when a film was on the whole screen and has left it.
+pub fn DroidHost.film_leaves<S, Msg>(mut h: DroidHost<S, Msg>) -> bool needs { Vm, std.Unsafe } {
+    for k in 0..h.frame.films.len() {
+        if h.frame.films[k].full {
+            h.film_whole(k, false)
+            return true
+        }
+    }
+    false
+}
+
 priv fn film_back(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
     if f.control != 0 { d.run(f.control, CONTROL_HIDE, [0]) }
     d.run(d.obj(f.film, PARENT, [0]), REMOVE, [f.film])
     d.run(f.film, REMOVE, [f.close])
     d.let_go(f.close)
+    if d.get(D_SDK) < 33 { d.set(D_BACK, d.get(D_BACK) & 1) }
     if f.back != 0 {
         d.run(d.obj(d.get(D_ACTIVITY), BACK_CALLS, [0]), OFF_BACK, [f.back])
         d.let_go(f.back)

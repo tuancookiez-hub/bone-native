@@ -17,6 +17,8 @@ priv const DROP_LOOK: Java = Java { at: 2926, on: c"android/view/View$$DragShado
 priv const DROP_FILE: Java = Java { at: 2927, on: c"android/content/ClipData", name: c"newUri", sig: c"(Landroid/content/ContentResolver;Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;" }
 priv const DROP_SAY: Java = Java { at: 2928, on: c"java/lang/Object", name: c"toString", sig: c"()Ljava/lang/String;" }
 
+/// What `drop_call` gave along. Android shows it only to the page of the app in which the drag began.
+priv const DROP_LOCAL: Java = Java { at: 2932, on: c"android/view/DragEvent", name: c"getLocalState", sig: c"()Ljava/lang/Object;" }
 priv const DROP_OWNER: Java = Java { at: 2930, on: c"android/net/Uri", name: c"getAuthority", sig: c"()Ljava/lang/String;" }
 
 /// Files of one gift: at most so many.
@@ -35,13 +37,13 @@ pub fn drop_is_ours(owner: str, package: str) -> bool {
 }
 
 /// Tells the app what came, after its files are copied.
-priv fn DroidHost.drop_take<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, head: str, uris: Vec<u64>) needs { Vm, std.Unsafe } {
+priv fn DroidHost.drop_take<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, head: str, uris: Vec<u64>, own: bool) needs { Vm, std.Unsafe } {
     let d = h.d
     let good: Vec<u64> = []
     for uri in uris {
-        // Only what another app hands over. An address of a file, or of our own store, would make us read our own secrets for somebody.
+        // An address of a file, or of our own store, would make us read our own secrets for somebody. Our store counts only when the drag began here (`own`).
         let text = d.str(d.obj(uri, DROP_SAY, [0]))
-        if text.starts_with("content://") && !drop_is_ours(d.str(d.obj(uri, DROP_OWNER, [0])), d.package()) && good.len() < DROP_MOST { good.push(uri) }
+        if text.starts_with("content://") && (own || !drop_is_ours(d.str(d.obj(uri, DROP_OWNER, [0])), d.package())) && good.len() < DROP_MOST { good.push(uri) }
     }
     if good.is_empty() {
         say_came(mut w, "$head]")
@@ -88,7 +90,7 @@ pub fn DroidHost.shared_intent<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, in
             if uri != 0 { uris.push(uri) }
         }
     }
-    h.drop_take(mut w, "shared [${shared_words(text, "")}", uris)
+    h.drop_take(mut w, "shared [${shared_words(text, "")}", uris, false)
 }
 
 /// With `dress_moves`: a view hears of drops from now on.
@@ -142,7 +144,7 @@ pub fn DroidHost.drop_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         let one = d.str(d.obj(uris[0], DROP_SAY, [0]))
         if one.starts_with("http") { link = move one }
     }
-    h.drop_take(mut w, "drop $id [${shared_words(text, link)}", uris)
+    h.drop_take(mut w, "drop $id [${shared_words(text, link)}", uris, d.obj(e, DROP_LOCAL, [0]) != 0)
     true
 }
 
@@ -170,7 +172,7 @@ pub fn DroidHost.drop_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> Did n
         clip = d.still(CLIP, [d.words(""), d.words(text)])
     }
     // 256: also to other apps. 1: which may read the file.
-    if d.yes(o, DROP_GO, [clip, d.make(DROP_LOOK, [o]), 0, ji(256 | 1)]) { .Yes } else { .No }
+    if d.yes(o, DROP_GO, [clip, d.make(DROP_LOOK, [o]), o, ji(256 | 1)]) { .Yes } else { .No }
 }
 
 /// Copies a file to where `bone.Share` reads. The name that it has there, or nothing.

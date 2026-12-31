@@ -227,7 +227,8 @@ pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
 /// Takes the phone's back gesture only while a screen can go back. Otherwise it leaves the app, as everywhere.
 pub fn Droid.hear_back(d: Droid, on: bool) needs { Vm, std.Unsafe } {
     if d.get(D_SDK) < 33 {
-        d.set(D_BACK, if on { 1 } else { 0 })
+        // The second bit is that of a film on the whole screen, see `film_whole`.
+        d.set(D_BACK, d.get(D_BACK) & 2 | (if on { 1 } else { 0 }))
         return
     }
     let calls = d.obj(d.get(D_ACTIVITY), BACK_CALLS, [0])
@@ -356,7 +357,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         hold_news(mut w, slot)
     } else if what == AT_KEY {
         if !d.is_back(args) || !d.key_up(args) { return }
-        w.word(EV_BACK)
+        if !HAS_FRAME || !h.film_leaves() { w.word(EV_BACK) }
     } else if what == AT_RESUME {
         h.night_wake()
         // The person may come back from the settings.
