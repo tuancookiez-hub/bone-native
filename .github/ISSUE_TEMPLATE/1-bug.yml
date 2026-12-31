@@ -17,7 +17,7 @@ body:
     id: version
     attributes:
       label: "What `bone version` says"
-      placeholder: "Bone Native 0.1.0"
+      placeholder: "Bone Native 0.2.0"
     validations:
       required: true
   - type: input
