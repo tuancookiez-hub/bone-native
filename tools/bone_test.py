@@ -1,8 +1,11 @@
 """Tests of tools/bone.py and tools/doctor.py: python tools/bone_test.py"""
-import contextlib, os, pathlib, sys, tempfile, unittest
+import contextlib, os, pathlib, plistlib, subprocess, sys, tempfile, unittest
+import xml.etree.ElementTree as xml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import bone, doctor
+import bone, doctor, live, replay
+
+ANDROID = "{http://schemas.android.com/apk/res/android}"
 
 
 @contextlib.contextmanager
@@ -67,6 +70,38 @@ class Bone(unittest.TestCase):
         for name in ("9.0.0", "28.2.13676358", "28.0.1", "notes"):
             (self.at / name).mkdir()
         self.assertEqual(doctor.newest(self.at).name, "28.2.13676358")
+
+    def features(self, *words):
+        return subprocess.run([sys.executable, str(doctor.ROOT / "tools/features.py"), *map(str, words)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+
+    def test_names_in_the_manifest(self):
+        plist, to = self.at / "Info.plist", self.at / "AndroidManifest.xml"
+        for name, label in (("Tom & Jerry", "Tom & Jerry"), ("A/B", "A/B"), ('x <y> "z"', 'x <y> "z"'), ("Caf\u00e9 \u65e5\u672c", "Caf\u00e9 \u65e5\u672c"), ("@home", "\\@home"), ("{id}", "{id}"), ("a\\1", "a\\\\1")):
+            plist.write_bytes(plistlib.dumps({"CFBundleName": "Other", "CFBundleDisplayName": name, "CFBundleIdentifier": "com.me.app", "BoneDomain": "a.example&b", "CFBundleURLTypes": [{"CFBundleURLSchemes": ['me"&']}]}))
+            done = self.features("begin", plist, to, "1002003", "1.2.3")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            done = self.features("android", plist, to, self.at / "res")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            root = xml.fromstring(to.read_bytes())
+            self.assertEqual((root.get("package"), root.get(ANDROID + "versionCode"), root.get(ANDROID + "versionName")), ("com.me.app", "1002003", "1.2.3"))
+            self.assertEqual(root.find("application").get(ANDROID + "label"), label)
+            self.assertIn("com.me.app.share", [p.get(ANDROID + "authorities") for p in root.iter("provider")])
+            links = [(d.get(ANDROID + "scheme"), d.get(ANDROID + "host")) for d in root.iter("data")]
+            self.assertEqual(links, [('me"&', None), ("https", "a.example&b")])
+
+    def test_id_that_android_does_not_take(self):
+        plist = self.at / "Info.plist"
+        plist.write_bytes(plistlib.dumps({"CFBundleName": "Other", "CFBundleIdentifier": 'com.me-too.app"'}))
+        self.assertIn("Android wants", self.features("begin", plist, self.at / "x.xml", "1", "1").stderr)
+
+    def test_numbers_of_a_recording(self):
+        self.assertEqual(replay.step("wait 30", 1), ["t.wait(30.0)"])
+        self.assertEqual(replay.step('scroll "page" 1.5e-05', 1), ['t.scroll_to("page", 1.5e-05)'])
+        with self.assertRaises(SystemExit):
+            replay.step("wait 1.0);other(2.0", 1)
+
+    def test_file_that_is_gone(self):
+        self.assertIsNone(live.sense(self.at / "gone.blood"))
 
 
 if __name__ == "__main__":

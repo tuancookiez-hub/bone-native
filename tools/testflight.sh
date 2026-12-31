@@ -6,6 +6,8 @@
 set -eu
 app=$(cd "${1:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are, so it may be anywhere
 cd "$(dirname "$0")/.."
+# As for a bundle for Google Play: such an app asks this computer for updates, and nobody else has that.
+if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then echo "BONE_UPDATE_LOCAL is for trying an app on this computer. Leave it out for TestFlight." >&2; exit 1; fi
 name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 bash tools/iphone.sh phone "$app"
@@ -25,7 +27,12 @@ for part in "$inside" "$inside"/PlugIns/*.appex; do
   set_plist CFBundleVersion string "$number"
   set_plist CFBundleShortVersionString string "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")"
   set_plist CFBundleInfoDictionaryVersion string 6.0
-  set_plist CFBundleDevelopmentRegion string en
+  # The app may say another main language, see tools/words.py. $(DEVELOPMENT_LANGUAGE) is a word that only Xcode fills in.
+  region=$(plutil -extract CFBundleDevelopmentRegion raw "$part/Info.plist" 2>/dev/null) || region=
+  case "$region" in
+    [a-zA-Z]*) ;;
+    *) set_plist CFBundleDevelopmentRegion string en ;;
+  esac
   set_plist CFBundleSupportedPlatforms json '["iPhoneOS"]'
   set_plist DTPlatformName string iphoneos
   set_plist DTPlatformVersion string "$sdk"
@@ -42,23 +49,14 @@ done
 python3 tools/features.py rights "$app/Info.plist" production > build/store/rights.plist
 python3 tools/addon_more.py sign "$inside"   # kits2: the extensions of the add-ons, before the app around them
 if [ -s build/store/rights.plist ]; then codesign -s - -f --entitlements build/store/rights.plist "$inside"; fi
-cat > "$pack/Info.plist" <<E
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>ApplicationProperties</key><dict>
-<key>ApplicationPath</key><string>Applications/$name.app</string>
-<key>Architectures</key><array><string>arm64</string></array>
-<key>CFBundleIdentifier</key><string>$id</string>
-<key>CFBundleShortVersionString</key><string>$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")</string>
-<key>CFBundleVersion</key><string>$number</string>
-<key>SigningIdentity</key><string></string>
-</dict>
-<key>ArchiveVersion</key><integer>2</integer>
-<key>CreationDate</key><date>$(date -u +%Y-%m-%dT%H:%M:%SZ)</date>
-<key>Name</key><string>$name</string>
-<key>SchemeName</key><string>$name</string>
-</dict></plist>
+# Python writes it, because a name may have an & in it.
+python3 - "$pack/Info.plist" "$name" "$id" "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" "$number" <<'E'
+import datetime, plistlib, sys
+to, name, id_, version, number = sys.argv[1:]
+about = {"ApplicationPath": f"Applications/{name}.app", "Architectures": ["arm64"], "CFBundleIdentifier": id_, "CFBundleShortVersionString": version, "CFBundleVersion": number, "SigningIdentity": ""}
+now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0)
+with open(to, "wb") as file:
+    plistlib.dump({"ApplicationProperties": about, "ArchiveVersion": 2, "CreationDate": now, "Name": name, "SchemeName": name}, file)
 E
 echo "packed $pack, build $number"
 [ -n "${TEAM:-}" ] || exit 0

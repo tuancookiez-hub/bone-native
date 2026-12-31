@@ -99,7 +99,7 @@ print(number)
 E
 )
 version=$(python3 -c 'import plistlib,re,sys; print(re.sub(r"[^0-9A-Za-z.+-]", "", str(plistlib.load(open(sys.argv[1],"rb")).get("CFBundleShortVersionString", "0.1"))))' "$app/Info.plist")
-sed -e "s/{code}/$number/" -e "s/{version}/$version/" -e "s/{id}/$(plist CFBundleIdentifier)/g" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
+python3 tools/features.py begin "$app/Info.plist" "$out/$name/AndroidManifest.xml" "$number" "$version"
 without() { sed -i.old "/<!-- $1/,/<!-- end of $1/d" "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"; }
 [ -n "$notes" ] || without notes
 [[ "$wants" == *" share "* ]] || without share

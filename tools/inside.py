@@ -42,7 +42,7 @@ def has(name):
 ALWAYS = ["UIKit", "Foundation", "QuartzCore", "CoreGraphics", "CoreText", "AudioToolbox", "AVFAudio", "MediaPlayer", "Network"]
 # For the same reason: the door to an update without a store, which a library does not have. It answers 0.
 NO_DOOR = ".globl _bone_ota_door\n.p2align 2\n_bone_ota_door:\n  mov x0, #0\n  ret\n.subsections_via_symbols\n"
-SOME = {"OTA": ["Security"], "PLAYER": ["AVFoundation", "CoreMedia"], "PHOTO": ["ImageIO"], "PICTURE": ["CoreImage"], "GIF": ["ImageIO"], "SIGN": ["AuthenticationServices"]}
+SOME = {"OTA": ["Security"], "PLAYER": ["AVFoundation", "CoreMedia"], "PHOTO": ["ImageIO"], "PICTURE": ["CoreImage"], "GIF": ["ImageIO"], "SHADE": ["Metal"], "SIGN": ["AuthenticationServices"]}
 
 
 def iphone(app, info):
@@ -274,7 +274,8 @@ def manifest(info_file):
     text = re.sub(r"<uses-sdk [^>]*>", '<uses-sdk android:minSdkVersion="28"/>', text, count=1)
     text = re.sub(r"<application [^>]*>", "<application>", text, count=1)
     page = re.search(r'<activity android:name="bone\.Main".*?</activity>', text, re.S)
-    ours = re.sub(r"\s*<intent-filter.*?</intent-filter>", "", page[0], flags=re.S).replace('android:launchMode="singleTask" android:exported="true"',
+    # So is the menu on the icon, whose files are not in the library.
+    ours = re.sub(r"\s*<intent-filter.*?</intent-filter>|\s*<meta-data android:name=\"android\.app\.shortcuts\"[^>]*/>", "", page[0], flags=re.S).replace('android:launchMode="singleTask" android:exported="true"',
         'android:launchMode="singleTop" android:exported="false" android:enableOnBackInvokedCallback="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"')
     at.write_bytes(text.replace(page[0], ours).encode())
     return at

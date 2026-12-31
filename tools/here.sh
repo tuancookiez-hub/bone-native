@@ -27,7 +27,8 @@ fi
 # The newest of a kind of folder, or a sentence about what is missing. $1 where, $2 the beginning of its name, $3 what it is.
 newest() {
   local found
-  found=$(ls -d "$1/$2"* 2>/dev/null | sort -V | tail -1 || true)
+  # With a number, as in tools/doctor.py: one that is not out yet has a word there, and `sort` would put it last.
+  found=$(ls -d "$1/$2"[0-9]* 2>/dev/null | sort -V | tail -1 || true)
   if [ -z "$found" ]; then echo "The Android SDK in $1 has no $3. \`bone doctor\` says how to get it." >&2; return 1; fi
   echo "$found"
 }
