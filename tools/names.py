@@ -281,7 +281,7 @@ def parts():
     play = bool(info.get("BonePlayer"))
     # Updates without a store bring their own calls of the internet. Keys alone are enough for an app that asks with v.updates.
     # BoneUpdateAuto, off by default, lets Android ask by itself.
-    ota = bool(re.search(r"\.updates\(", code) or info.get("BoneUpdateURL") or info.get("BoneUpdateKey") or info.get("BoneUpdateAuto") or os.environ.get("BONE_UPDATE_LOCAL"))
+    ota = bool(re.search(r"\.updates\(", code) or info.get("BoneUpdateURL") or info.get("BoneUpdateKey") or info.get("BoneUpdateAuto"))
     words = book(source, folders)
     write("bone/wordbook.blood", words.blood())
     for name, sign in SIGNS:
