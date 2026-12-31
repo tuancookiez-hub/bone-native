@@ -221,7 +221,7 @@ def explain(text):
             found = re.search(pattern, s.text)
             line = found and (about(s, found) if callable(about) else about)
             if line:
-                where = f"{s.file.split('/')[-1]}, line {s.line}: " if s.file and not s.ours else ""
+                where = f"{s.file.split('/')[-1]}, line {s.line}: " if s.file and not s.ours and not line.startswith(s.file.split('/')[-1]) else ""
                 if where + line not in out and not any(o.endswith(line) for o in out):
                     out.append(where + line)
                 break

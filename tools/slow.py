@@ -209,7 +209,7 @@ def tell(pages, found, all_numbers, plenty, trouble=""):
     for n, (_, what, do) in enumerate(found, 1):
         lines += [f"{n}. {what}", f"   {do}", ""]
     if not found:
-        lines += ["Nothing here makes it slow.", ""]
+        lines += ["Nothing that was seen makes it slow.", ""]
     if all_numbers:
         lines += [numbers(pages), ""]
     if not plenty:
