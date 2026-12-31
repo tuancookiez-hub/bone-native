@@ -260,22 +260,10 @@ priv fn Host.pick_ear<S, Msg>(mut h: Host<S, Msg>) -> Obj needs { Kit } {
     Obj { raw: h.pick.ear }
 }
 
-/// The page on top, so that another can show above everything.
-priv fn Host.pick_top<S, Msg>(h: Host<S, Msg>) -> u64 needs { Kit } {
-    let window = Kit.window(Obj { raw: h.root })
-    let c = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
-    while c != 0 {
-        let next = Kit.presented(Obj { raw: c })
-        if next == 0 { break }
-        c = next
-    }
-    c
-}
-
 /// Shows a page of the phone and gives it away.
 priv fn Host.pick_open<S, Msg>(mut h: Host<S, Msg>, page: Obj) needs { Kit } {
     Kit.set_delegate(page, h.pick_ear())
-    let top = h.pick_top()
+    let top = page_top(h.root)
     if top == 0 { h.reply_news("pick closed") } else { Kit.present(Obj { raw: top }, page, true, 0) }
     Kit.release(page)
 }

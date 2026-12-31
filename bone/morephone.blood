@@ -7,6 +7,18 @@ pub fn page_now() -> u64 needs { Kit } {
     if home == 0 { 0 } else { Kit.tied(Obj { raw: home }, Kit.sel(c"bonePage")) }
 }
 
+/// The page on top of all others in the window of `page`, so that one more can show above it. 0 when there is no window.
+pub fn page_top(page: u64) -> u64 needs { Kit } {
+    let window = if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
+    let top = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+    while top != 0 {
+        let next = Kit.presented(Obj { raw: top })
+        if next == 0 { break }
+        top = next
+    }
+    top
+}
+
 /// Sends a text to the page from any thread. The app hears it in `View.on_news`; one that begins with "\u{1}" and a part's name goes to
 /// that part's `_news` instead.
 pub fn tell_page(text: str) needs { Kit } {

@@ -362,25 +362,12 @@ pub fn frame_window(this: u64, cmd: u64, web: u64, setup: u64, action: u64, look
     0
 }
 
-/// The controller above all others, or 0.
-priv fn frame_top() -> u64 needs { Kit } {
-    let page = page_now()
-    let window = if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
-    let top = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
-    let next = top
-    while next != 0 {
-        top = next
-        next = Kit.presented(Obj { raw: top })
-    }
-    top
-}
-
 /// `alert` in a page. The page goes on at once and does not wait for the person.
 @c_fn("bone_frame_alert")
 pub fn frame_alert(this: u64, cmd: u64, web: u64, text: u64, from: u64, done: u64) {
     provide { std.Unsafe } { provide { Kit, Blocks } {
         Blocks.none(block_code(done), done)
-        let top = frame_top()
+        let top = page_top(page_now())
         if top == 0 { return }
         let box = Kit.alert(Kit.class(c"UIAlertController"), words(""), Obj { raw: text }, 1)
         Kit.add_action(box, Kit.action(Kit.class(c"UIAlertAction"), words("OK"), 0, 0))
@@ -917,7 +904,7 @@ priv fn Host.film_full<S, Msg>(mut h: Host<S, Msg>, k: u64, on: bool) needs { Ki
         return
     }
     if full != 0 || Kit.class_if(c"AVPlayerViewController") == 0 { return }
-    let top = frame_top()
+    let top = page_top(page_now())
     if top == 0 { return }
     let c = Kit.make(Kit.class(c"AVPlayerViewController"))
     FrameKit.set_player(c, h.frame.films[k].player)

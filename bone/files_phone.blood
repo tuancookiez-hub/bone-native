@@ -187,7 +187,7 @@ pub fn Host.files_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> D
 pub fn Host.files_share<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit } {
     let t = list_words(text)
     if t.len() != 2 { return }
-    let top = h.files_top()
+    let top = page_top(h.root)
     if top == 0 {
         say_news(mut w, files_failed("share", t[0], .Broken))
         return
@@ -198,16 +198,4 @@ pub fn Host.files_share<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) nee
     Kit.present(Obj { raw: top }, sheet, true, 0)
     Kit.release(sheet)
     say_news(mut w, files_done("share", t[0]))
-}
-
-/// The page on top, or 0.
-priv fn Host.files_top<S, Msg>(h: Host<S, Msg>) -> u64 needs { Kit } {
-    let window = Kit.window(Obj { raw: h.root })
-    let c = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
-    while c != 0 {
-        let next = Kit.presented(Obj { raw: c })
-        if next == 0 { break }
-        c = next
-    }
-    c
 }
