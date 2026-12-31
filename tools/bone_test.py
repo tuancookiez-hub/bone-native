@@ -99,6 +99,10 @@ class Bone(unittest.TestCase):
         for name in ("9.0.0", "28.2.13676358", "28.0.1", "notes"):
             (self.at / name).mkdir()
         self.assertEqual(doctor.newest(self.at).name, "28.2.13676358")
+        (self.at / "platforms").mkdir()
+        for name in ("android-9", "android-36", "android-36-ext19", "android-36.1", "android-Baklava"):
+            (self.at / "platforms" / name).mkdir()
+        self.assertEqual(doctor.newest(self.at / "platforms").name, "android-36.1")
 
     def features(self, *words):
         return subprocess.run([sys.executable, str(doctor.ROOT / "tools/features.py"), *map(str, words)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
