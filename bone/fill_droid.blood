@@ -99,5 +99,7 @@ pub fn DroidHost.clear_field<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot
     d.run(h.parts[at].obj, SET_TEXT, [d.words("")])
     // What the field says itself while the app is busy is not heard.
     view_says(mut w, slot, "")
+    // The new text has nobody yet who hears of its cursor.
+    if HAS_TYPING { h.typing_dress(h.parts[at].obj, at) }
     h.dress_cross(at, false)
 }

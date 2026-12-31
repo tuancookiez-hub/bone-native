@@ -4,6 +4,7 @@ namespace bone
 /// The view of this slot has another source, or none any more.
 pub fn Host.pic_fresh<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, had: bool) needs { Kit, std.Unsafe } {
     if HAS_GIF { h.reel_end(slot) }
+    h.pic.soft.retain { s => s != slot }
     // One that showed something keeps it until it is known whether the next one is there already.
     if !had { h.pic_stand_in(o, slot, K_WAITING) }
 }
@@ -129,6 +130,7 @@ priv fn reel_put(at: u64, r: Reel) needs { std.Unsafe } { std.ffi.MutPtr.from_ra
 priv fn Host.reel_begin<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u32) needs { Kit, std.Unsafe } {
     h.reel_end(slot)
     let from = h.app.view.tree.pic_from(node)
+    if from.starts_with("http") && h.pic.pics.stands_still(slot) { return }
     let path = if from.starts_with("asset:") {
         Kit.path_with(Kit.pic_bundle(Kit.bundle(Kit.class(c"NSBundle"))), words(from[6..from.len()]))
     } else if HAS_PICK && from.starts_with("file:") {

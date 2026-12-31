@@ -66,6 +66,8 @@ pub fn DroidHost.reader_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, 
             h.parts[slot].serial = sum
             d.run(o, ANNOUNCE, [d.words(text)])
         }
+        // When it is empty for a while, the same words after that are news again.
+        if text.len() == 0 { h.parts[slot].serial = 0 }
     }
     let wants = acts.len() > 0 || adjusts || role == S_TAB || role == S_SLIDER || role == S_SEARCH
     let sum = if wants { std.hash.fnv1a("$kind $adjusts $acts") | 1 } else { 0 }
@@ -86,7 +88,15 @@ pub fn DroidHost.reader_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, 
 /// A field with a cross that empties it: the same as an action of the screen reader. True when the field has one.
 pub fn DroidHost.reader_clears<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, node: u32, slot: u64, named: u32) -> bool needs { Vm, std.Unsafe } {
     let t = h.app.view.tree
-    if !t.attr_true(node, K_CLEAR_BUTTON_MODE) || !t.attr_true(node, K_EDITABLE) { return false }
+    if !t.attr_true(node, K_CLEAR_BUTTON_MODE) || !t.attr_true(node, K_EDITABLE) {
+        if h.parts[slot].reads != 0 {
+            // It is off now, or has no cross any more. `voice` gives it its name again.
+            h.parts[slot].reads = 0
+            h.parts[slot].role = NONE
+            h.d.run(o, SET_DELEGATE, [0])
+        }
+        return false
+    }
     let sum = std.hash.fnv1a("clear $named") | 1
     if sum == h.parts[slot].reads { return true }
     h.parts[slot].reads = sum
@@ -147,7 +157,8 @@ pub fn DroidHost.reader_news<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, abou
     let node = h.app.view.tree.find_slot(slot)
     if node == NONE { return }
     if HAS_CLEAR && h.app.view.tree.attr_true(node, K_CLEAR_BUTTON_MODE) {
-        h.clear_field(mut w, slot)
+        // It may have been switched off since the person was offered this.
+        if h.app.view.tree.attr_true(node, K_EDITABLE) { h.clear_field(mut w, slot) }
         return
     }
     let names = h.app.view.tree.acts(node)

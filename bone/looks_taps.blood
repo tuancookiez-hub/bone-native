@@ -56,7 +56,7 @@ pub fn Runtime.single<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Run
     let at = r.view.tree.find(id)
     if at == NONE { return }
     let m = r.view.tree.nodes[at.to_u64()].press
-    if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+    if HAS_MENU && m == MENU_OPEN { r.menu_open(at, false) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 
 /// In a test: two quick taps.

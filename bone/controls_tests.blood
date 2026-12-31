@@ -422,3 +422,18 @@ test "a control knows whether it stands on a dark page" {
         assert !tree.on_dark(tree.find(Id.of("day/wheel")), dark)
     }
 }
+
+priv fn draw_short(s: Form, mut v: View<FormMsg>) {
+    v.col("page", Style {}) { mut v => v.field("name", s.name, Field { max_length: 2 }, Style { height: 44.0 }) { move t => .Typed(move t) } }
+}
+
+test "a field takes no more letters than it may have, and a smiley is one" {
+    let t = Test.open<Form, FormMsg>(Form {}, draw_short, on_form)
+    t.type_text("page/name", "\u{1F600}a")
+    assert t.app.state.name == "\u{1F600}a"
+    let before = t.screen.commands.len()
+    t.type_text("page/name", "\u{E9}abc")
+    assert t.app.state.name == "\u{E9}a"
+    // The phone is told, because it shows more.
+    assert t.screen.commands.len() == before + 1
+}

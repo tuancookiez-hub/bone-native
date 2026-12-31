@@ -136,7 +136,7 @@ pub fn text_pieces(text: str) -> Vec<Vec<str>> {
             out.push(std.mem.take(mut word))
         }
         // An accent, a skin color or the next part of a joined picture belongs to the sign before it.
-        let part = c >= 0x300 && c < 0x370 || c == 0x200D || last == 0x200D || c >= 0xFE00 && c < 0xFE10 || c >= 0x1F3FB && c <= 0x1F3FF || is_flag(c) && is_flag(last)
+        let part = c >= 0x300 && c < 0x370 || c >= 0x1AB0 && c < 0x1B00 || c >= 0x1DC0 && c < 0x1E00 || c >= 0x20D0 && c < 0x2100 || c >= 0xE0020 && c < 0xE0080 || c == 0x200D || last == 0x200D || c >= 0xFE00 && c < 0xFE10 || c >= 0x1F3FB && c <= 0x1F3FF || is_flag(c) && is_flag(last)
         let sign = one_sign(c)
         if (part || joined || c == 0x20) && !word.is_empty() {
             let end = word.len() - 1
