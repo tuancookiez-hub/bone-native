@@ -1,0 +1,170 @@
+/// Habits: three tabs, each with pages of its own, and settings that are saved.
+namespace app
+
+pub struct Habit { name: str, done: bool = false, week: u32 }
+
+pub struct State {
+    tab: u64 = 0
+    habits: Vec<Habit> = samples()
+    /// The habit whose page is open, over the first tab.
+    open: Option<u64> = .None
+    about: bool = false
+    name: str = ""
+    sounds: bool = true
+}
+
+pub enum Msg { Tab(u64), Done(u64, bool), Open(u64), Close, About(bool), Name(str), Sounds(bool), LoadedName(str), LoadedSounds(str) }
+
+/// `week` is on how many of the last six days it was done. Put your own here.
+fn samples() -> Vec<Habit> {
+    [
+        Habit { name: "Drink water", done: true, week: 6 }
+        Habit { name: "Read ten pages", week: 4 }
+        Habit { name: "Walk outside", week: 5 }
+        Habit { name: "Call somebody", week: 2 }
+    ]
+}
+
+/// What a message changes.
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Tab(n) => { s.tab = n }
+        .Done(i, yes) => {
+            s.habits[i].done = yes
+            if s.sounds { cmds.blip(if yes { .Success } else { .Tap }) }
+            cmds.haptic(.Light)
+        }
+        .Open(i) => { s.open = .Some(i) }
+        .Close => { s.open = .None }
+        .About(open) => { s.about = open }
+        .Name(text) => {
+            cmds.save("name", text)
+            s.name = move text
+        }
+        .Sounds(yes) => {
+            s.sounds = yes
+            cmds.save("sounds", if yes { "yes" } else { "no" })
+        }
+        .LoadedName(text) => { s.name = move text }
+        // Nothing was saved at the first start, and then it stays on.
+        .LoadedSounds(text) => { s.sounds = text != "no" }
+    }
+}
+
+fn done(s: State) -> u32 {
+    let n: u32 = 0
+    for h in s.habits { if h.done { n += 1 } }
+    n
+}
+
+fn days(h: Habit) -> u32 { h.week + if h.done { 1 } else { 0 } }
+
+/// What the screen looks like now.
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.theme(bone.Theme { light: bone.Colors { accent: bone.rgb(0xA8431E) }, dark: bone.Colors { accent: bone.rgb(0xF2A07B) }, corner: 16.0 })
+    v.call("load-name", "storage", "get", "[\"name\"]") { move r => .LoadedName(r.body.clone()) }
+    v.call("load-sounds", "storage", "get", "[\"sounds\"]") { move r => .LoadedSounds(r.body.clone()) }
+    let tabs: Vec<bone.Tab> = [
+        bone.Tab { label: "Today", icon: bone.ICON_DONE, lines: true }
+        bone.Tab { label: "Week", icon: bone.ICON_CHART, lines: true }
+        bone.Tab { label: "Settings", icon: bone.ICON_SETTINGS, lines: true }
+    ]
+    v.tabs("tabs", s.tab, tabs, bone.TabLook { tint: v.accent() }, { n => .Tab(n) }) { mut v, n =>
+        if n == 0 { today(s, mut v) }
+        if n == 1 { week(s, mut v) }
+        if n == 2 { settings(s, mut v) }
+    }
+}
+
+/// A page that scrolls, with the same edges in all tabs.
+fn page() -> bone.Style { bone.Style { flex: 1.0, padding_x: 20.0, padding_top: 8.0, padding_bottom: 32.0, gap: 16.0 } }
+
+fn today(s: State, mut v: bone.View<Msg>) {
+    v.stack("today") { mut v =>
+        v.screen("home", bone.Screen { title: if s.name == "" { "Today" } else { "Hello, ${s.name}" }, large_title: true }) { mut v =>
+            v.scroll("page", page()) { mut v =>
+                let (n, all) = (done(s), s.habits.len().to_u32())
+                v.card("sum", bone.Style { padding: 20.0, gap: 14.0 }) { mut v =>
+                    v.text("words", if n == all { "All done for today" } else { "$n of $all done" }, v.letters(.Heading))
+                    v.progress("bar", bone.Progress { value: n.to_f32() / all.to_f32(), label: "Done today" }, bone.Style {})
+                }
+                v.card("list", bone.Style { padding: 0.0, gap: 0.0 }) { mut v =>
+                    for i in 0..s.habits.len() {
+                        let h = s.habits[i]
+                        if i > 0 { v.divider("line$i", 16.0) }
+                        // Two things to press side by side, so that a screen reader finds both.
+                        v.row("habit$i", bone.Style { align: .Center, min_height: 60.0, padding_start: 16.0, padding_end: 6.0 }) { mut v =>
+                            v.checkbox("done", h.name, h.done, bone.Style { flex: 1.0 }) { yes => .Done(i, yes) }
+                            v.icon_button("open", bone.ICON_CHEVRON_RIGHT, "Open ${h.name}", .Open(i), bone.Style { color: v.colors().faint })
+                        }
+                    }
+                }
+            }
+        }
+        if s.open is .Some(i) {
+            let h = s.habits[i]
+            v.screen("habit", bone.Screen { title: h.name.clone() }) { mut v =>
+                v.on_back(.Close)
+                v.scroll("page", page()) { mut v =>
+                    v.card("sum", bone.Style { padding: 20.0, gap: 6.0 }) { mut v =>
+                        v.text("count", "${days(h)} of 7 days", v.letters(.Title))
+                        v.text("about", "in the last week", bone.Style { color: v.colors().soft, ..v.letters(.Body) })
+                    }
+                    if h.done { v.push_button("undo", "Not done today", .Soft, .Done(i, false), bone.Style {}) } else { v.push_button("do", "Done today", .Main, .Done(i, true), bone.Style {}) }
+                }
+            }
+        }
+    }
+}
+
+fn week(s: State, mut v: bone.View<Msg>) {
+    v.stack("week") { mut v =>
+        v.screen("home", bone.Screen { title: "Week", large_title: true }) { mut v =>
+            v.scroll("page", page()) { mut v =>
+                for i in 0..s.habits.len() {
+                    let h = s.habits[i]
+                    v.card("habit$i", bone.Style { gap: 12.0 }) { mut v =>
+                        // One sentence for a screen reader, in place of single pieces.
+                        v.label("${h.name}, ${days(h)} of 7 days")
+                        v.row("top", bone.Style { justify: .Between, gap: 12.0 }) { mut v =>
+                            v.text("name", h.name, bone.Style { shrink: 1.0, ..v.letters(.Body) })
+                            v.text("days", "${days(h)} of 7", bone.Style { color: v.colors().soft, ..v.letters(.Body) })
+                        }
+                        v.row("dots", bone.Style { gap: 6.0 }) { mut v =>
+                            for d in 0u32..7u32 { v.space("d$d", bone.Style { flex: 1.0, height: 8.0, radius: 4.0, background: if d < days(h) { v.accent() } else { v.colors().line } }) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn settings(s: State, mut v: bone.View<Msg>) {
+    v.stack("settings") { mut v =>
+        v.screen("home", bone.Screen { title: "Settings", large_title: true }) { mut v =>
+            v.scroll("page", page()) { mut v =>
+                v.form_field("name", s.name, bone.FormField { label: "Your name", help: "Only on this phone", field: bone.Field { capitalize: .Words, purpose: .GivenName, return_key: .Done } }, bone.Style {}) { move text => .Name(move text) }
+                v.card("list", bone.Style { padding: 0.0, gap: 0.0 }) { mut v =>
+                    v.list_row_with("sounds", bone.ListRow { title: "Sounds", icon: bone.ICON_VOLUME }, .None, bone.Style {}) { mut v =>
+                        v.switch("on", s.sounds, v.accent()) { yes => .Sounds(yes) }
+                        v.label_of("on", "Sounds")
+                    }
+                    v.divider("line", 52.0)
+                    v.list_row("about", bone.ListRow { title: "About", icon: bone.ICON_INFO, arrow: true }, .Some(.About(true)), bone.Style {})
+                }
+            }
+        }
+        if s.about {
+            v.screen("about", bone.Screen { title: "About" }) { mut v =>
+                v.on_back(.About(false))
+                v.scroll("page", page()) { mut v => v.text("words", "Habits is a small example with three tabs. Change it into your own app.", v.letters(.Body)) }
+            }
+        }
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

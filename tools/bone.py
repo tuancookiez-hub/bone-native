@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """One command for everything.
 
-    bone new NAME                 makes an app in the folder NAME and shows it. Also: --name "My App", --id com.me.myapp, --no-run
+    bone new NAME                 makes an app in the folder NAME and shows it. Also: --name "My App", --id com.me.myapp, --no-run, --browser
+    bone new NAME --starter list  begins with more than a counter: list, signin, tabs or shop. bone new --starters says what each one is
     bone dev [APP]                shows every change at once, in what is running. Also: android, sim or phone, and --device SERIAL
     bone dev --browser [APP]      the app in a phone frame in the browser, for its layout, taps and typing. Also: --no-open
     bone play [APP]               a code for Bone Player on your phone, which runs the app without installing it. See: bone play --help
@@ -26,6 +27,8 @@
     bone publish pictures [APP]   pictures for the stores, from the browser preview. See: bone publish --help
     bone move [APP]               which versions of Bone Native there are, and what they change for this app. bone move VERSION takes it there, bone move back returns
     bone doctor                   what this computer lacks
+    bone setup                    fetches what is missing for tests and the preview in the browser, into one folder. Also: --android, --show, --yes, and bone setup --help
+    bone github [APP]             lets GitHub build the app for both phones after each push, without a Mac. A new app has it already
     bone version                  the version of Bone Native
 
 APP is the folder of an app. Without it, the app you are in."""
@@ -220,6 +223,12 @@ def main():
         return 0
     if what == "doctor":
         return 0 if doctor.tell() else 1
+    if what == "setup":
+        import setup
+        return setup.main(words)
+    if what == "github":
+        import github
+        return github.main(words, take_app)
     if what in ("add", "remove", "addons", "new-addon", "addon-libs"):
         return addon(what, words)
     if what == "upgrade":

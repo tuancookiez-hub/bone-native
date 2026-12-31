@@ -7,7 +7,7 @@ while [ -L "$at" ]; do
 done
 at=$(cd "$(dirname "$at")/.." && pwd)
 # Windows has a python3 that only opens its shop, so ask whether it works.
-for python in python3 python; do
+for python in "$at"/../python-*/python.exe "$at"/../python-*/bin/python3 python3 python; do
   if "$python" -c "import sys; sys.exit(sys.version_info < (3, 9))" 2>/dev/null; then cd "$at/tools" && at=$(pwd -W 2>/dev/null || pwd) && cd "$OLDPWD" && exec "$python" "$at/bone.py" "$@"; fi
 done
 echo "bone needs Python 3.9 or later" >&2

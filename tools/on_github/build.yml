@@ -1,0 +1,92 @@
+# Builds this app on GitHub's computers after each push, for Android and for the iPhone, so you need no Mac. `bone github` wrote this file, and it is yours to change.
+#
+# After a run, open it under "Actions": at its end are the downloads "android" (an .apk for a phone or an emulator) and "iphone-simulator" (for a simulator on a Mac).
+#
+# To your own iPhone it goes through Apple's TestFlight: "Actions", "Build", "Run workflow", and tick the box. That needs an Apple developer account and four
+# secrets, under "Settings", "Secrets and variables", "Actions". docs/guide/without-a-mac.md of Bone Native says step by step where each comes from:
+#
+#   TEAM            your Team ID, ten letters and digits
+#   ASC_KEY_ID      the Key ID of a key for the App Store Connect API
+#   ASC_ISSUER_ID   the Issuer ID, which stands above the keys there
+#   ASC_KEY         the whole text of the file AuthKey_....p8 of that key
+name: Build
+on:
+  # If others send you changes from copies of their own, add the line `pull_request:` here. Such a run gets no secrets: only the last job names them, and it runs
+  # only when somebody who may write here starts it by hand.
+  push:
+  workflow_dispatch:
+    inputs:
+      testflight: { description: "Also build for real iPhones and send it to TestFlight", type: boolean, default: false }
+permissions:
+  contents: read
+env:
+  APP: "."
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - run: bash .github/bone.sh "$APP"
+      - run: bone check "$APP"
+      - run: bone test "$APP"
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - run: bash .github/bone.sh "$APP"
+      - run: bone build android "$APP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: android, path: "${{ env.BONE }}/build/android/*.apk", if-no-files-found: error }
+
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - run: bash .github/bone.sh "$APP"
+      - run: bone build ios "$APP"
+      # Packed before, because the upload would forget which file is the program.
+      - run: cd "$BONE/build/sim" && for app in *.app; do ditto -c -k --keepParent "$app" "$RUNNER_TEMP/${app%.app}-simulator.zip"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: iphone-simulator, path: "${{ runner.temp }}/*-simulator.zip", if-no-files-found: error }
+
+  testflight:
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 40
+    # Two at once would give Apple two builds in no order.
+    concurrency: testflight
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - run: bash .github/bone.sh "$APP"
+      - name: The key for App Store Connect
+        env:
+          TEAM: ${{ secrets.TEAM }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+        run: |
+          missing=; for name in TEAM ASC_KEY_ID ASC_ISSUER_ID ASC_KEY; do [ -n "${!name}" ] || missing="$missing $name"; done
+          [ -z "$missing" ] || { echo "::error::These secrets are missing:$missing. The top of build.yml says what they are."; exit 1; }
+          [[ "$ASC_KEY_ID" =~ ^[A-Za-z0-9]+$ ]] || { echo "::error::ASC_KEY_ID is only the ID of the key, letters and digits."; exit 1; }
+          case "$ASC_KEY" in "-----BEGIN PRIVATE KEY-----"*) ;; *) echo "::error::ASC_KEY is the whole text of the .p8 file, with its first and last line."; exit 1 ;; esac
+          umask 077; mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$ASC_KEY" > ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8
+      - name: Build, sign and send
+        env:
+          TEAM: ${{ secrets.TEAM }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash "$BONE/tools/testflight.sh" "$APP"
+      - name: The key goes again
+        if: always()
+        run: rm -rf ~/.appstoreconnect

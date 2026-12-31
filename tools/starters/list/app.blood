@@ -1,0 +1,158 @@
+/// Notes: a list that can be searched, a page for each note, and all of it saved on the phone.
+namespace app
+
+@derive(std.Json, Eq)
+pub struct Note { id: u64, title: str, text: str = "" }
+
+pub struct State {
+    notes: Vec<Note> = samples()
+    /// The number for the next note. Numbers are never used twice, so a row keeps what is its own.
+    next: u64 = 4
+    find: str = ""
+    /// The note whose page is open.
+    open: Option<u64> = .None
+    /// What was deleted last, until the message with "Undo" is gone.
+    gone: Option<Note> = .None
+}
+
+pub enum Msg { Loaded(str), Find(str), New, Open(u64), Close, Title(str), Text(str), Delete(u64), Undo, Forget }
+
+/// Shown until the person has notes of their own. Put your own here, or an empty list.
+fn samples() -> Vec<Note> {
+    [
+        Note { id: 1, title: "Harbour walk", text: "Start at the lighthouse. Four kilometres, flat, with a view of the sea." }
+        Note { id: 2, title: "Lemon cake", text: "Three eggs, two lemons, 200 g of flour. 40 minutes at 170 degrees." }
+        Note { id: 3, title: "Books to read", text: "Something about maps, and something about birds." }
+    ]
+}
+
+/// What a message changes.
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Loaded(text) => {
+            // Nothing was saved before the first change. Then the samples stay.
+            if text == "" { return }
+            s.notes = std.json.decode<Vec<Note>>(text) catch { _ => return }
+            for n in s.notes { s.next = std.num.max(s.next, n.id + 1) }
+        }
+        .Find(text) => { s.find = move text }
+        .New => {
+            s.notes.insert(0, Note { id: s.next, title: "" }) catch { _ => return }
+            s.open = .Some(s.next)
+            s.next += 1
+            s.find = ""
+        }
+        .Open(id) => { s.open = .Some(id) }
+        .Close => {
+            // A note in which nothing was written is none.
+            if place(s) is .Some(i) {
+                if s.notes[i].title.trim() == "" && s.notes[i].text.trim() == "" { let _ = s.notes.remove(i) catch { _ => return } }
+            }
+            s.open = .None
+            save(s, mut cmds)
+        }
+        .Title(text) => {
+            if place(s) is .Some(i) { s.notes[i].title = move text }
+            save(s, mut cmds)
+        }
+        .Text(text) => {
+            if place(s) is .Some(i) { s.notes[i].text = move text }
+            save(s, mut cmds)
+        }
+        .Delete(id) => {
+            let at = s.notes.find_index { n => n.id == id }
+            if at is .Some(i) { s.gone = .Some(s.notes.remove(i) catch { _ => return }) }
+            s.open = .None
+            cmds.haptic(.Light)
+            save(s, mut cmds)
+        }
+        .Undo => {
+            if s.gone is .Some(n) { s.notes.insert(0, n.clone()) catch { _ => return } }
+            s.gone = .None
+            save(s, mut cmds)
+        }
+        .Forget => { s.gone = .None }
+    }
+}
+
+fn save(s: State, mut cmds: bone.Cmds<Msg>) { cmds.save("notes", std.json.encode(s.notes)) }
+
+/// Where the open note stands in the list.
+fn place(s: State) -> Option<u64> {
+    let .Some(id) = s.open else { return .None }
+    s.notes.find_index { n => n.id == id }
+}
+
+/// The places of the notes that have in them what is looked for.
+fn found(s: State) -> Vec<u64> {
+    let look = s.find.trim().lower()
+    let out: Vec<u64> = []
+    for i in 0..s.notes.len() {
+        if look == "" || s.notes[i].title.lower().contains(look) || s.notes[i].text.lower().contains(look) { out.push(i) }
+    }
+    out
+}
+
+/// What the screen looks like now.
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.theme(bone.Theme { light: bone.Colors { accent: bone.rgb(0x1E6B52) }, dark: bone.Colors { accent: bone.rgb(0x6CC5A4) } })
+    v.call("load", "storage", "get", "[\"notes\"]") { move r => .Loaded(r.body.clone()) }
+    v.stack("nav") { mut v =>
+        v.screen("home", bone.Screen { title: "Notes", large_title: true }) { mut v =>
+            v.header_search("find", s.find, bone.Search { placeholder: "Search notes" }) { move text => .Find(move text) }
+            v.bar_button("new", .Right, bone.BarButton { icon: bone.ICON_PLUS, lines: true, label: "New note" }, .New)
+            all(s, mut v)
+        }
+        if place(s) is .Some(i) {
+            // A name of its own for each note: the page of the last one may still be on its way out.
+            v.screen("note${s.notes[i].id}", bone.Screen {}) { mut v =>
+                v.on_back(.Close)
+                v.bar_button("delete", .Right, bone.BarButton { icon: bone.ICON_TRASH, lines: true, label: "Delete note" }, .Delete(s.notes[i].id))
+                one(s.notes[i], mut v)
+            }
+        }
+        if s.gone is .Some(n) { v.toast("gone", bone.Toast { text: "Note deleted", action: "Undo" }, .Undo, .Forget) }
+    }
+}
+
+fn all(s: State, mut v: bone.View<Msg>) {
+    let rows = found(s)
+    if rows.is_empty() {
+        let (head, more) = if s.find == "" { ("No notes yet", "Press the plus to write one.") } else { ("Nothing found", "No note has these words in it.") }
+        v.col("none", bone.Style { flex: 1.0, align: .Center, justify: .Center, gap: 6.0, padding: 32.0 }) { mut v =>
+            v.text("head", head, v.letters(.Heading))
+            v.text("more", more, bone.Style { color: v.colors().soft, text_align: .Center, ..v.letters(.Body) })
+        }
+        return
+    }
+    // Rows of any height, so that they grow with the person's letters.
+    v.feed_by("notes", rows.len(), 76.0, bone.Style { flex: 1.0, padding_bottom: v.env.bottom + v.env.keyboard + 24.0 }, { i => s.notes[rows[i]].id }) { mut v, i => row(s.notes[rows[i]], mut v) }
+}
+
+fn row(n: Note, mut v: bone.View<Msg>) {
+    let delete = bone.RowAction<Msg> { label: "Delete", msg: .Delete(n.id), full: true, gone: true }
+    v.swipe_row("row", bone.Style {}, [move delete], []) { mut v =>
+        v.col("line", bone.Style { padding_x: 20.0, background: v.paper(), press_opacity: 0.6 }) { mut v =>
+            v.on_press(.Open(n.id))
+            v.role(.Button)
+            v.col("words", bone.Style { padding_y: 14.0, gap: 3.0 }) { mut v =>
+                v.lines("title", if n.title == "" { "Without a title" } else { n.title.clone() }, 2, bone.Style { weight: .Medium, ..v.letters(.Body) })
+                if n.text != "" { v.lines("text", n.text, 2, bone.Style { font_size: 15.0, line_height: 21.0, color: v.colors().soft }) }
+            }
+            v.divider("end", 0.0)
+        }
+    }
+}
+
+fn one(n: Note, mut v: bone.View<Msg>) {
+    v.scroll("page", bone.Style { flex: 1.0, padding_x: 20.0, padding_top: 8.0, padding_bottom: v.env.bottom + v.env.keyboard + 24.0, gap: 16.0 }) { mut v =>
+        let ink = v.ink()
+        v.field("title", n.title, bone.Field { placeholder: "Title", autofocus: n.title == "" && n.text == "" }, bone.Style { min_height: 48.0, ..v.letters(.Heading) }) { move text => .Title(move text) }
+        v.field("text", n.text, bone.Field { placeholder: "Write something", multiline: true }, bone.Style { min_height: 220.0, color: ink, ..v.letters(.Body) }) { move text => .Text(move text) }
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }
