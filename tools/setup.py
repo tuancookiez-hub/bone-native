@@ -170,7 +170,7 @@ def untar(pack, to, place=lambda name: name):
                 path.symlink_to(one.linkname)
         elif one.islnk():
             other = place(one.linkname)
-            if other and inside(other, to):
+            if other and inside(other, to) and inside(other, to) != path:
                 shutil.copy2(inside(other, to), path)
         else:
             with pack.extractfile(one) as src, open(path, "wb") as out:
@@ -187,7 +187,9 @@ def below(name):
 def of_clang(name):
     """What we need of the packages of conda-forge, which are made for a folder with much else in it."""
     name = name[len("Library/"):] if name.startswith("Library/") else name
-    if re.fullmatch(r"bin/(clang-\d+|lld)(\.exe)?|bin/[\w.-]+\.dll|lib/clang/.+|lib/[\w.+-]+\.(so|dylib)[\w.]*|(info/)?licenses?/.+", name) and not name.endswith("lib.dll"):
+    # Some of them have the same library a second time at the top, and one of the two is only a link to the other.
+    name = "bin/" + name if re.fullmatch(r"[\w.-]+\.dll", name) else name
+    if re.fullmatch(r"bin/(clang-\d+|lld)(\.exe)?|bin/[\w.-]+\.dll|lib/clang/.+|lib/[\w.+-]+\.(so|dylib)[\w.]*|(info/)?licenses?/.+", name):
         return name
     return None
 
