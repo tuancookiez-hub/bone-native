@@ -27,7 +27,12 @@ for part in "$inside" "$inside"/PlugIns/*.appex; do
   set_plist CFBundleVersion string "$number"
   set_plist CFBundleShortVersionString string "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")"
   set_plist CFBundleInfoDictionaryVersion string 6.0
-  set_plist CFBundleDevelopmentRegion string en
+  # The app may say another main language, see tools/words.py. $(DEVELOPMENT_LANGUAGE) is a word that only Xcode fills in.
+  region=$(plutil -extract CFBundleDevelopmentRegion raw "$part/Info.plist" 2>/dev/null) || region=
+  case "$region" in
+    [a-zA-Z]*) ;;
+    *) set_plist CFBundleDevelopmentRegion string en ;;
+  esac
   set_plist CFBundleSupportedPlatforms json '["iPhoneOS"]'
   set_plist DTPlatformName string iphoneos
   set_plist DTPlatformVersion string "$sdk"
