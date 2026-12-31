@@ -226,7 +226,8 @@ def unpack(part, file, to):
         unzip(file, to, below if len(set(whole)) == 1 else lambda n: n)
     else:
         with tarfile.open(file, "r|*") as pack:
-            untar(pack, to, below)
+            # Blood's own for Macs and Linux has its programs at the top, and beside them the library that they look for there.
+            untar(pack, to, (lambda n: "bin/" + n.removeprefix("./")) if part == "blood" else below)
 
 
 def finish(part, to):

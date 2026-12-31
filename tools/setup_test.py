@@ -22,6 +22,16 @@ class Setup(unittest.TestCase):
                     self.assertRegex(file.get("sha256") or file["sha1"], r"^([0-9a-f]{64}|[0-9a-f]{40})$")
         self.assertIn(doctor.BLOOD, FILES["blood"]["folder"])
 
+    def test_blood_is_at_the_top_of_its_archive_on_macs_and_linux(self):
+        with tarfile.open(self.at / "blood.tar.gz", "w:gz") as pack:
+            for name in ("blood", "std-store/one"):
+                one = tarfile.TarInfo(name)
+                one.size, one.mode = 1, 0o755
+                pack.addfile(one, io.BytesIO(b"x"))
+        setup.unpack("blood", self.at / "blood.tar.gz", self.at / "to")
+        setup.finish("blood", self.at / "to")
+        self.assertTrue((self.at / "to/bin/blood").is_file() and (self.at / "to/bin/std-store/one").is_file())
+
     def test_first_step_loads_the_same_python(self):
         windows, unix = ((doctor.ROOT / "tools" / name).read_text("utf-8") for name in ("setup.ps1", "setup.sh"))
         for system, files in FILES["python"].items():
