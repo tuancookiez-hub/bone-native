@@ -169,6 +169,8 @@ pub fn Droid.more_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs
         3 => if HAS_SHOP { d.shop_answer(kind, name, args) } else { 0 }
         4 => d.live_answer(kind, name, args)
         25 => if HAS_MENU { d.menu_answer(kind) } else { 0 }
+        // A file that cannot be played: yes, we know of it. Without an answer Java ends the app.
+        38 => if HAS_PLAYER && kind == AT_PLAYER_BROKE { d.box_bool(true) } else { 0 }
         45 => if HAS_DROP && kind == AT_DROPPED { d.box_bool(true) } else if HAS_KEYS && kind == AT_KEYED { d.box_bool(d.keys_answer(args)) } else if HAS_POINTER && (kind == AT_HOVER || kind == AT_WHEELED) { d.box_bool(d.pointer_answer(kind, args)) } else { 0 }
         _ => 0
     }
