@@ -14,6 +14,9 @@
     if (name === "fits") return Promise.resolve(says({ wrong: "On this page only the screens are tried. On your computer the check also compiles the app for iPhone and Android" }));
     return real(what, how);
   };
+  // The tour shows a picture of this repository. The site has that one itself, so nothing has to be fetched from elsewhere.
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  Object.defineProperty(HTMLImageElement.prototype, "src", { ...src, set(to) { src.set.call(this, String(to).replace(/^https:\/\/raw\.githubusercontent\.com\/tuancookiez-hub\/bone-native\/main\/docs\/assets\/(?=social\.png$)/, "../")); } });
   if (parent === window) addEventListener("DOMContentLoaded", () => {
     const back = document.createElement("a");
     back.href = `../examples/${app}.html`; back.textContent = "\u2190 Bone Native"; back.id = "home-link";

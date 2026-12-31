@@ -28,7 +28,7 @@ EXAMPLES = [
     ("looks", "Looks", "The four usual kinds of text, a number that rolls, and a title that arrives.", "Press Next week a few times."),
     ("reach", "Letters", "Pages that slide in, and a layout that runs from the right for Arabic.", "Choose Right at the top. Open a letter, and drag from the edge of the screen to go back."),
     ("words", "Four languages", "English, Arabic, Spanish and Polish, with each language's own plurals and numbers.", "Press the buttons, then choose another language."),
-    ("ink", "Ink", "A drawing, a text with mixed styles, and a font of its own.", "Look at it with large text, and in the dark."),
+    ("ink", "Ink", "A drawing, a text with mixed styles, and a font of its own.", "Look at it with large text, and as an Android phone."),
     ("tour", "Tour", "Most parts in one app: typing, switches, a sheet, questions, a list of 1,000 rows and a chat.", "Open the second page, pull the first one down, press Ask."),
 ]
 LIVE = {e[0] for e in EXAMPLES}
@@ -113,7 +113,7 @@ def code(text, kind):
 # ---------------------------------------------------------------- Markdown, as far as the guide uses it
 
 INLINE = re.compile(r"""\\(?P<plain>[\\`*_{}\[\]()#+.!|<>-])|(?P<tick>`+)(?P<code>.+?)(?<!`)(?P=tick)(?!`)|(?P<pic>!?)\[(?P<text>(?:[^\[\]`]|`[^`]*`|\[[^\]]*\])*)\]\((?P<to>[^)\s]+)(?:\s+"[^"]*")?\)"""
-                    r"""|<(?P<auto>https?://[^>\s]+)>|(?P<tag></?(?:br|b|i|em|strong|kbd|sub|sup|code)\s*/?>)|\*\*(?P<bold>(?:`[^`]*`|(?!\*\*).)+)\*\*|(?<![\w*])\*(?P<slant>(?:`[^`]*`|[^*`])+)\*(?![\w*])""", re.S)
+                    r"""|<(?P<auto>https?://[^>\s]+)>|(?P<tag></?(?:br|b|i|em|strong|kbd|sub|sup|code)\s*/?>)|\*\*(?P<bold>(?:`[^`]*`|(?!\*\*).)+)\*\*|(?<![\w*])\*(?=\S)(?P<slant>(?:`[^`]*`|[^*`])+)(?<=\S)\*(?![\w*])""", re.S)
 
 
 def inline(text, link):
@@ -428,12 +428,12 @@ def pieces(page, title, body):
     return out
 
 
-def phone(app, up, name):
-    """One phone that a visitor can use. site/phone.js fills it."""
-    return f"""<section class="phone" data-app="{app}" data-src="{up}live/one.html" aria-label="{html.escape(name)}, running in this page">
+def phone(app, up, name, hint="", most=1):
+    """One phone that a visitor can use, at `most` so large. site/phone.js fills it. The line `hint` stands below until the app asks for something."""
+    return f"""<section class="phone" data-app="{app}" data-src="{up}live/one.html" data-most="{most}" aria-label="{html.escape(name)}, running in this page">
 <div class="glass"><p class="wait">The app starts here. It needs JavaScript.</p></div>
 <div class="keys" hidden><span class="pair"><button data-phone="iphone-17" aria-pressed="true">iPhone</button><button data-phone="pixel-10" aria-pressed="false">Android</button></span><button data-large aria-pressed="false">Large text</button><button data-fresh>Start over</button></div>
-<p class="asks" aria-live="off"></p>
+<p class="asks" aria-live="off">{html.escape(hint, False)}</p>
 <p class="many"><a href="{up}live/index.html?{app}">See it on many phones at once</a></p></section>"""
 
 
@@ -474,7 +474,7 @@ def table(text):
 
 
 def bars(title, names, values):
-    """Bars, longest first in nothing: they stay in the order of the table. In SVG, because its widths need no style in the page."""
+    """Bars, in the order of the table. In SVG, because its widths need no style in the page."""
     numbers = [float(re.search(r"[\d.]+", v)[0]) for v in values]
     most, out = max(numbers), []
     for name, value, number in zip(names, values, numbers):
@@ -495,7 +495,7 @@ def front(out, version):
     cut = re.search(r"(@derive.*?)\n+(/// What a message changes\..*?)\n+(/// What the screen.*?)\n+/// This app is silent", source, re.S)
     if not cut or not how:
         raise Broken("examples/hello/app.blood or the measuring notes of README.md look different now. See front() in tools/site.py")
-    fill = {"PHONE": phone("hello", "", "The counter"), "GITHUB": GITHUB, "VERSION": version, "STATE": code(cut[1], "blood"), "ON": code(cut[2], "blood"), "DRAW": code(cut[3], "blood"),
+    fill = {"PHONE": phone("looks", "", "A page about reading", "This app runs in your browser. Press Next week."), "COUNTER": phone("hello", "", "The counter", "Press the button.", 0.66), "GITHUB": GITHUB, "VERSION": version, "STATE": code(cut[1], "blood"), "ON": code(cut[2], "blood"), "DRAW": code(cut[3], "blood"),
             "BARS": bars("App on the iPhone", names1, rows1["App on the iPhone"]) + bars("APK file on Android", names2, rows2["APK file"]),
             "TABLES": markdown(only(apple), link) + markdown(only(google), link), "WHEN": markdown(speed.split("### iPhone")[0], link), "HOW": markdown(how[1], link),
             "MORE": "".join(f'<li><a href="examples/{a}.html"><b>{n}</b></a><span>{html.escape(w, False)}</span></li>' for a, n, w, _ in EXAMPLES[1:])}
@@ -557,8 +557,8 @@ def compile_all():
 
 # No request leaves the page, and no picture comes from elsewhere. The rules of the tool, without what only a server can say, and without other servers.
 RULES = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'"
-# What site/phone.js answers to a phone, in the place of tools/live/wall.js.
-KNOWN = set(re.findall(r"^  (\w+)(?=[(:])", (FROM / "phone.js").read_text("utf-8").partition("window.wall = {")[2].partition("\n};")[0], re.M)) if (FROM / "phone.js").is_file() else set()
+# What site/phone.js answers to a phone, in the place of tools/live/wall.js. A new question there ends the build here, and not a visitor's app.
+KNOWN = set(re.findall(r"^  (\w+)(?=[(:])", (FROM / "phone.js").read_text("utf-8").partition("window.wall = {")[2].partition("\n};")[0], re.M))
 
 
 def phones(out):
@@ -578,9 +578,9 @@ def phones(out):
     page = (there / "wall.js").read_text("utf-8")
     if '"one.html#inside"' not in page:
         raise Broken('tools/live/wall.js opens its phones in another way now. See phones() in tools/site.py, which turns "one#inside" into the name of a file')
-    asked = set(re.findall(r"\bWALL\??\.(\w+)", (browser.HERE / "browser.js").read_text("utf-8")))
+    asked = {name for file, _ in browser.FILES.values() if file.endswith(".js") for name in re.findall(r"\bWALL\??\.(\w+)", (browser.HERE / file).read_text("utf-8"))}
     if asked - KNOWN:
-        raise Broken(f"tools/live/browser.js asks the page around it for {', '.join(sorted(asked - KNOWN))}, and window.wall in site/phone.js has no answer")
+        raise Broken(f"the phone in tools/live asks the page around it for {', '.join(sorted(asked - KNOWN))}, and window.wall in site/phone.js has no answer")
     put(there / "names.js", browser.numbers())
     names, faces = {}, ""
     for app, name, *_ in EXAMPLES:

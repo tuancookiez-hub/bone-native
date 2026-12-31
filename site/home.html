@@ -10,11 +10,13 @@
 </div></div>
 
 <section class="whole" aria-labelledby="whole"><div class="in">
-<div class="say"><h2 id="whole">The counter above, in full</h2><p>An app is a state, the messages that change it, and a function that draws it. The same file becomes both apps, and the one in this page.</p></div>
-<div class="piece"><p><strong>The state,</strong> and what can happen to it.</p>{STATE}</div>
-<div class="piece"><p><strong>What a message changes.</strong> <code>cmds</code> asks the phone for something, here a light knock in the hand.</p>{ON}</div>
-<div class="piece"><p><strong>What the screen looks like now.</strong> It runs again after each message, and only what is different reaches the phone.</p>{DRAW}</div>
-</div></section>
+<div class="say"><h2 id="whole">A whole app</h2><p>An app is a state, the messages that change it, and a function that draws it. The same file becomes the app for the iPhone, the one for Android, and the one in this page.</p></div>
+{COUNTER}
+<div class="pieces">
+<p><strong>The state,</strong> and what can happen to it.</p>{STATE}
+<p><strong>What a message changes.</strong> <code>cmds</code> asks the phone for something, here for a light knock in the hand.</p>{ON}
+<p><strong>What the screen looks like now.</strong> It runs again after each message, and only what is different reaches the phone.</p>{DRAW}
+</div></div></section>
 
 <section class="start" aria-labelledby="start"><div class="in">
 <h2 id="start">Three steps to an app</h2>
@@ -24,7 +26,7 @@
 export PATH="$PWD/bone-native/bin:$PATH"</code></pre></li>
 <li><h3>Ask what is missing</h3><p>It looks at your computer and says in plain words what an iPhone build and an Android build still need.</p>
 <pre class="code" tabindex="0"><code>bone doctor</code></pre></li>
-<li><h3>Make an app and see it</h3><p>With no Mac, no Android SDK and no phone, it opens in your browser like the one above. Each time you save, it changes.</p>
+<li><h3>Make an app and see it</h3><p>With no Mac, no Android SDK and no phone, it opens in your browser like the ones above. Each time you save, it changes.</p>
 <pre class="code" tabindex="0"><code>bone new my-app --no-run
 cd my-app
 bone dev --browser</code></pre></li>
