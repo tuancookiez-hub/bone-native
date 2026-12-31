@@ -16,6 +16,8 @@ pub struct FrameDroid {
     /// What hears that another app wants the speaker, and whether a film has it.
     ear: u64 = 0
     speaks: bool = false
+    /// The app is out of sight.
+    away: bool = false
     shelf: MapShelf = MapShelf {}
 }
 
@@ -66,6 +68,8 @@ pub struct DroidFilm {
     cues: Vec<Cue> = []
     cue_label: u64 = 0
     cue_told: str = ""
+    /// A clock runs for the next one.
+    cue_waits: bool = false
     /// The number of the film's own subtitles that were chosen, and what they say now.
     cue_track: i32 = -1
     cue_timed: str = ""
