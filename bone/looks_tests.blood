@@ -76,3 +76,24 @@ priv fn Tree.all_texts(t: Tree) -> str {
 }
 
 priv fn Tree.has_text(t: Tree, what: str) -> bool { "|${t.all_texts()}|".contains("|$what|") }
+
+test "an address that begins with a large letter keeps its own beginning" {
+    assert Found.Web("Https://example.com").address() == "Https://example.com"
+    assert Found.Web("www.example.com").address() == "https://www.example.com"
+}
+
+priv fn draw_twice(s: Score, mut v: View<ScoreMsg>) {
+    v.col("card", Style { width: 100.0, height: 100.0 }) { mut v =>
+        v.menu("", [MenuItem { label: "More", msg: .Some(.Win) }])
+        v.on_double_press(.Win)
+    }
+}
+
+test "a single tap opens the menu of a view that also hears two" {
+    if !HAS_TWICE || !HAS_MENU { return }
+    let t = Test.open<Score, ScoreMsg>(Score {}, draw_twice, on_score)
+    t.tap("card")
+    t.wait(400.0)
+    t.choose("More")
+    assert t.app.state.points == 1242
+}

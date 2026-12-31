@@ -74,7 +74,8 @@ pub fn pic_sample(w: u32, h: u32, box: PicBox) -> (u32, bool) {
     let most = pic_limit(w, h)
     let part: u32 = 1
     while part < 1024 && (need * (part * 2).to_f64() <= 1.0 || most * part.to_f64() < 1.0) { part *= 2 }
-    (part, part == 1 || need >= most)
+    // Also when more dots would be too many: asking again would bring the same picture, over and over.
+    (part, part == 1 || most * (part / 2).to_f64() < 1.0)
 }
 
 /// How Android decodes: `part` as in `pic_sample`, then in the same step from `from` dots to `to`, when that saves a good piece. Otherwise both are 0.

@@ -38,6 +38,10 @@ test "no picture grows beyond its original or fills the memory" {
     // Between a half and the whole Android takes the whole, which cannot get better.
     assert pic_sample(1000, 1000, PicBox { w: 600, h: 600 }) == (1, true)
     assert pic_sample(1, 1, PicBox { w: 1, h: 1 }) == (1, true)
+    // Half of it is a little too soft, but the whole is not allowed, so nobody may ask for more.
+    assert pic_steps(8000, 2500, PicBox { w: 1080, h: 1800 }) == (2, 0, 0, true)
+    // The same small: a larger room does get more.
+    assert pic_sample(8000, 2500, PicBox { w: 108, h: 180 }) == (8, false)
 }
 
 test "a GIF from the internet with too many dots stands still" {

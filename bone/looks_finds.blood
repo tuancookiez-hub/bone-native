@@ -25,7 +25,7 @@ pub enum Found {
 /// The address to open it with, for `Cmds.open_url`. "" for a day: what to do with that is up to the app.
 pub fn Found.address(f: Found) -> str {
     match f {
-        .Web(text) => if text.starts_with("http") { text.clone() } else { "https://$text" }
+        .Web(text) => if found_stands_at(text, 0, "http://") || found_stands_at(text, 0, "https://") { text.clone() } else { "https://$text" }
         .Mail(text) => "mailto:$text"
         .Phone(text) => {
             let out = "tel:"
