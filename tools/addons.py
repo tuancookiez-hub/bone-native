@@ -1001,6 +1001,23 @@ def flags(words, *known):
     return out
 
 
+def has_git(folder):
+    """Whether somebody works in this folder with Git. `read_folder` leaves hidden files out, so the checksum does not know of it."""
+    return any(".git" in dirs or ".git" in names for _, dirs, names in os.walk(folder))
+
+
+def nothing_lost(name, target, lock, new):
+    """Stops before `bone add` puts the files `new` in the place of work that is only in this folder."""
+    if not target.is_dir():
+        return
+    if has_git(target):
+        raise Wrong(f"{target} has a .git, which would be deleted with all that is in it, so nothing was changed. Move the folder out of the app first, then add it anew.")
+    there = read_folder(target)
+    if there and digest(there) not in (lock.get(name, {}).get("sha256"), digest(new)):
+        raise Wrong(f"{target} has changes that are only there, so nothing was changed. To keep them, move the folder out of the app. "
+                    f"If you do not need them: `bone remove {name}`. Then add it anew.")
+
+
 def add(words, take_app):
     said = flags(words, "--yes")
     if not words:
@@ -1034,6 +1051,8 @@ def add(words, take_app):
     # Without its tag, so that a newer one of the same place takes the place of the old.
     if old and not in_place and old.get("from", "").split("@")[0] != origin.split("@")[0]:
         raise Wrong(f"This app has an add-on {addon.name} already, from {old.get('from')}, and two cannot answer the same name. `bone remove {addon.name}` first.")
+    if not in_place:
+        nothing_lost(addon.name, target, lock, files)
     before, rest = None, []
     for item in sorted(others.iterdir()) if others.is_dir() else []:
         if not item.is_dir() or item.name.startswith("."):
@@ -1098,6 +1117,8 @@ def remove(words, take_app):
     if target.is_symlink():
         raise Wrong(f"{target} is a link. Take it away yourself.")
     if target.is_dir():
+        if has_git(target):
+            raise Wrong(f"{target} has a .git, which would be deleted with all that is in it, so nothing was changed. Move the folder out of the app first, then say this again.")
         changed = name not in lock or digest(read_folder(target)) != lock[name]["sha256"]
         if changed and not sure(f"{target} has changes that are only there. Delete it?", said["--yes"]):
             print("Nothing was changed.")
