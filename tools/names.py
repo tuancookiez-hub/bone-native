@@ -160,7 +160,7 @@ SIGNS = (
     ("NET", r"\.fetch\(|\.image\(|\.picture(?:_icon|_ahead)?\(|\.pictures_ahead\(|\.updates\(|\"http\"|" + field("picture|picture_on")), ("LOOKS", field("color_to|outline|glow")), ("BLIP", r"\.blip\("), ("LOG", r"\.log\(|\"console\""), ("KEEP", r"\.keep_state\("),
     # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
     ("AREA", field("press_area")), ("TOUCHES", r"\.touches\(|\.tip\(|\.fly\(|" + field("open_behind|system")), ("CLEAR", r"\.header_search\(|" + field("clear_button")),
-    ("FILL", field("purpose")), ("SELECT", field("selectable")), ("TEST_NAME", r"\.test_name(?:_of)?\("),
+    ("FILL", field("purpose")), ("LIMIT", field("max_length")), ("SELECT", field("selectable")), ("TEST_NAME", r"\.test_name(?:_of)?\("),
     # Pictures with looks, and GIFs that move.
     ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", field("moving")),
     # Rare looks of a box, and other colors for a picture.

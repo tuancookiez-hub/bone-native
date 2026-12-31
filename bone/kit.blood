@@ -201,6 +201,7 @@ pub extern service Kit {
 
     // Texts.
     @objc("setText:") fn set_text(o: Obj, s: Obj);
+    @objc("markedTextRange") fn unfinished(o: Obj) -> u64;
     @objc("setTextColor:") fn set_color(o: Obj, c: Obj);
     @objc("setTextAlignment:") fn set_align(o: Obj, a: i64);
     @objc("setNumberOfLines:") fn set_lines(o: Obj, n: i64);

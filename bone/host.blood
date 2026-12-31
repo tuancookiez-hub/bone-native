@@ -261,6 +261,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_ENTER || what == AT_LEAVE || what == AT_SUBMIT {
         if HAS_KEYS && what != AT_SUBMIT { h.keys_field(slot_of(Obj { raw: a }), what == AT_ENTER) }
         if !h.still_there(a) { return }
+        if HAS_LIMIT && what != AT_ENTER { h.field_ends(slot_of(Obj { raw: a })) }
         view_did(mut w, if what == AT_ENTER { E_FOCUS } else if what == AT_LEAVE { E_BLUR } else { E_SUBMIT_EDITING }, slot_of(Obj { raw: a }))
     } else if what == AT_PICK {
         let picked = Kit.big_number_of(Obj { raw: a })
@@ -937,6 +938,21 @@ pub fn Tree.words_in(t: Tree, i: u64) -> str {
     out
 }
 
+/// See `field_over`.
+priv fn Host.field_waits<S, Msg>(h: Host<S, Msg>, slot: u64, want: str) -> bool needs { Kit } {
+    let node = h.app.view.tree.find_slot(slot.to_u32())
+    if node == NONE { return false }
+    field_over(want, Kit.utf8(Obj { raw: Kit.text(Obj { raw: h.pieces[slot].obj }) }) ?? "", h.app.view.tree.attr_num(node, K_MAX_LENGTH).to_u32())
+}
+
+/// The person leaves a field, perhaps in the middle of a word: now it shows what the app has.
+priv fn Host.field_ends<S, Msg>(h: Host<S, Msg>, slot: u32) needs { Kit } {
+    let node = h.app.view.tree.find_slot(slot)
+    if node == NONE { return }
+    let want = h.app.view.tree.attr_str(node, K_TEXT)
+    if h.field_waits(slot.to_u64(), want) { Kit.set_text(Obj { raw: h.pieces[slot.to_u64()].obj }, words(want)) }
+}
+
 priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) needs { Kit } {
     let o = Obj { raw: h.pieces[slot].obj }
     let n = list_numbers(args)
@@ -952,7 +968,7 @@ priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) n
     if name == C_BLUR { let _ = Kit.blur(o) }
     if name == C_SET_TEXT_AND_SELECTION {
         let texts = list_words(args)
-        if texts.len() == 1 { Kit.set_text(o, words(texts[0])) }
+        if texts.len() == 1 && !(HAS_LIMIT && Kit.unfinished(o) != 0 && h.field_waits(slot, texts[0])) { Kit.set_text(o, words(texts[0])) }
     }
     if HAS_TYPING && name == C_MARK && n.len() == 2 { mark_phone(o, n[0], n[1]) }
 }

@@ -425,6 +425,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.cross_touch(mut w, slot, d.item(args, 1))
     } else if what == AT_SUBMIT || what == AT_FOCUS {
         if !h.still_there(slot, args) { return }
+        if HAS_LIMIT && (what == AT_SUBMIT || !d.yes(d.item(args, 1), TRUTH, [0])) { h.field_ends(slot) }
         view_did(mut w, if what == AT_SUBMIT { E_SUBMIT_EDITING } else if d.yes(d.item(args, 1), TRUTH, [0]) { E_FOCUS } else { E_BLUR }, slot)
     } else if what == AT_PICK || what == AT_PICK_ROW {
         say_reply(mut w, slot, true, if what == AT_PICK { (about >> 32).to_u32() } else { d.int(d.item(args, 1), NUMBER, [0]).to_u32() }, "")
@@ -1181,7 +1182,7 @@ priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32
     if HAS_TYPING && name == C_MARK && n.len() == 2 { h.d.mark(o, n[0], n[1]) }
     if name == C_SET_TEXT_AND_SELECTION {
         let texts = list_words(args)
-        if texts.len() == 1 {
+        if texts.len() == 1 && !(HAS_LIMIT && h.d.field_unfinished(o) && h.field_waits(slot, texts[0])) {
             h.d.run(o, SET_TEXT, [h.d.words(texts[0])])
             let long: i32 = 0
             for c: u32 in texts[0].chars() { long += if c >= 0x10000 { 2 } else { 1 } }

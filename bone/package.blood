@@ -674,6 +674,7 @@ Package {
             "mainRunLoop"
             "makeKeyAndVisible"
             "makeView:args:say:"
+            "markedTextRange"
             "maximumPossibleForce"
             "mediaSelectionGroupForMediaCharacteristic:"
             "memberAnnotations"

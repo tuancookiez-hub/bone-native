@@ -46,6 +46,22 @@ priv fn first_letters(text: str, most: u32) -> str {
     out.into_str_lossy()
 }
 
+/// Whether a phone's field shows more than its limit of `most` letters lets the app have, which is `want`. While a word of Chinese, Japanese or Korean is
+/// still being written, its letters are not yet those of the text, so the hosts take the rest away only when it is finished.
+pub fn field_over(want: str, shown: str, most: u32) -> bool {
+    if most == 0 || shown.len() <= want.len() || !shown.starts_with(want) { return false }
+    let long: u32 = 0
+    for c: u32 in want.chars() { long += 1 }
+    long == most
+}
+
+/// Whether the last letter is of a writing that is put together from several strokes of the keyboard.
+pub fn field_builds(text: str) -> bool {
+    let last: u32 = 0
+    for c: u32 in text.chars() { last = c }
+    last >= 0x2E80 || last >= 0x1100 && last < 0x1200
+}
+
 /// A field without its message. Whoever draws it asks for what was typed.
 pub fn View.field_drawn<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Style) -> u32 {
     let id = v.id(key)

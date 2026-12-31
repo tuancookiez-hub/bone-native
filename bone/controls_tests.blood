@@ -437,3 +437,15 @@ test "a field takes no more letters than it may have, and a smiley is one" {
     // The phone is told, because it shows more.
     assert t.screen.commands.len() == before + 1
 }
+
+test "only what is over the limit waits for a word to be finished" {
+    assert field_over("ab", "abc", 2)
+    assert field_over("\u{65E5}\u{672C}", "\u{65E5}\u{672C}\u{306B}", 2)
+    // No limit, not at it yet, emptied by the app, or changed by it.
+    assert !field_over("ab", "abc", 0)
+    assert !field_over("ab", "abc", 3)
+    assert !field_over("", "abc", 2)
+    assert !field_over("AB", "abc", 2)
+    assert !field_over("ab", "ab", 2)
+    assert field_builds("a\u{306B}") && field_builds("\u{1112}") && !field_builds("\u{306B}a") && !field_builds("")
+}
