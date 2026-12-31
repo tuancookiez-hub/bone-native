@@ -172,7 +172,7 @@ pub fn AddonDroid.service(a: AddonDroid, name: str) -> u64 needs { Vm, std.Unsaf
 }
 
 /// What a listener heard on a thread of Android's, on its way to the main one.
-priv struct AddonPassed { mark: u64, name: str, args: u64 }
+priv struct AddonPassed { mark: u64, name: str, args: u64, code: i32 }
 
 /// For the front door: the add-on's number, and what was heard. `told` is a `teller`, whose first argument is the name of the method.
 pub fn Droid.addon_any(d: Droid, mark: u64, name: str, args: u64) -> (u32, AddonHeard) needs { Vm, std.Unsafe } {
@@ -184,13 +184,13 @@ pub fn Droid.addon_any(d: Droid, mark: u64, name: str, args: u64) -> (u32, Addon
 }
 
 pub fn Droid.addon_pass_on(d: Droid, mark: u64, heard: AddonHeard) needs { Vm, std.Unsafe } {
-    d.later(AT_ADDON_PASSED, std.hot.box_new_shared<AddonPassed>(AddonPassed { mark, name: heard.name.clone(), args: d.hold(heard.args) }), 0)
+    d.later(AT_ADDON_PASSED, std.hot.box_new_shared<AddonPassed>(AddonPassed { mark, name: heard.name.clone(), args: d.hold(heard.args), code: heard.code }), 0)
 }
 
 /// On the main thread. The last number is to be let go after it.
 pub fn Droid.addon_passed(d: Droid, box: u64) -> (u32, AddonHeard, u64) needs { Vm, std.Unsafe } {
     let p = std.hot.box_into_inner<AddonPassed>(box)
-    ((p.mark >> 32).to_u32(), AddonHeard { what: (p.mark & 0xFFFF_FFFF).to_u32(), name: p.name.clone(), args: p.args }, p.args)
+    ((p.mark >> 32).to_u32(), AddonHeard { what: (p.mark & 0xFFFF_FFFF).to_u32(), name: p.name.clone(), args: p.args, code: p.code }, p.args)
 }
 
 /// `Addon.droid_heard` hears "run" with the number `what` after so many milliseconds. There is no way to take it back, so let the number say which one it was.
@@ -314,6 +314,9 @@ pub fn Droid.addon_told(d: Droid, kind: u32, about: u64, name: str, args: u64) -
     }
     true
 }
+
+/// The answer to a request that came while an add-on was at work, for a turn of its own. Android says at once that a second question to the person is not shown.
+pub fn Droid.addon_answered_late(d: Droid, me: u32, heard: AddonHeard) needs { Vm, std.Unsafe } { d.addon_pass_on(addon_mark(me, heard.what), heard) }
 
 /// For which add-on a request was, and its number. `about` as in `AT_RESULT`. Nothing when it belongs to somebody else.
 pub fn addon_requested(about: u64) -> Option<(u32, u32)> {
