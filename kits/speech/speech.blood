@@ -297,8 +297,6 @@ priv fn voices_text(list: Vec<Voice>) -> str {
     o.done()
 }
 
-priv fn may_text(m: bone.AddonMay) -> str { "[${bone.quoted(m.word())}]" }
-
 priv fn refused(m: bone.AddonMay) -> str {
     if m == .Missing { "The app's Info.plist lacks NSSpeechRecognitionUsageDescription or NSMicrophoneUsageDescription, or this phone does not understand speech." } else { "The person does not let the app listen." }
 }

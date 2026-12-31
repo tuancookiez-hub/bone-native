@@ -23,7 +23,7 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
         if place < 0 { return .No("There is no widget \"$id\" in widgets.json.") }
         a.set_note("widgets", id, ask.args)
         draw_widget(a, place)
-        return .Yes(only(id))
+        return .Yes(bone.addon_one(id))
     }
     if ask.what == "placed" {
         let o = bone.addon_out()
@@ -46,7 +46,7 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
         }
         if ask.what == "live_change" && a.note("live", key).len() == 0 { return .No("There is no Live Activity \"$key\".") }
         show_live(a, key, read_card(mut i), 0)
-        return .Yes(only(key))
+        return .Yes(bone.addon_one(key))
     }
     if ask.what == "live_end" {
         let key = i.str()
@@ -56,7 +56,7 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
             if stays > 0 { show_live(a, key, card, stays) } else { drop_live(a, key) }
         }
         a.set_note("live", key, "")
-        return .Yes(only(key))
+        return .Yes(bone.addon_one(key))
     }
     .Unknown
 }
@@ -74,7 +74,7 @@ pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHea
         let i = bone.addon_in(ask.args)
         let key = i.str()
         show_live(a, key, read_card(mut i), 0)
-        a.answer(ask.id, true, only(key))
+        a.answer(ask.id, true, bone.addon_one(key))
     }
     0
 }
@@ -85,18 +85,12 @@ pub fn Addon.droid_closed(a: bone.AddonDroid, what: str, intent: u64) needs { bo
         let key = a.intent_text(intent, "key")
         if key.len() == 0 || a.note("live", key).len() == 0 { return }
         a.set_note("live", key, "")
-        if a.app_runs() { a.say("widgets.live_gone", only(key)) }
+        if a.app_runs() { a.say("widgets.live_gone", bone.addon_one(key)) }
         return
     }
     if what.len() < 5 { return }
     let place = bone.list_numbers(what[4..what.len()])
     if place.len() == 1 { draw_widget(a, place[0].to_i32()) }
-}
-
-priv fn only(s: str) -> str {
-    let o = bone.addon_out()
-    o.str(s)
-    o.done()
 }
 
 // ---------------------------------------------------------------- widgets

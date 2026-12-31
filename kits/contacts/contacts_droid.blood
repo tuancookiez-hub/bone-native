@@ -23,7 +23,7 @@ priv fn droid_may(a: bone.AddonDroid, asked: bool) -> bone.AddonMay needs { bone
 pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
     if ask.what == "pick" { return it.droid_pick(a, ask) }
     let m = droid_may(a, it.asked)
-    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(may_text(m)) }
+    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(bone.addon_one(m.word())) }
     if ask.what != "ask" && !needs_may(ask.what) { return .Unknown }
     if m == .Ask {
         it.waits.push(Waits { id: ask.id, what: ask.what.clone(), args: ask.args.clone() })
@@ -64,7 +64,7 @@ pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHea
         let m = droid_may(a, it.asked)
         for w in std.mem.take(mut it.waits) {
             if w.what == "ask" {
-                a.answer(w.id, true, may_text(m))
+                a.answer(w.id, true, bone.addon_one(m.word()))
             } else if m == .Yes {
                 a.job(w.id, "${w.what} ${w.args}")
             } else {

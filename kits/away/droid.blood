@@ -25,7 +25,7 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
         return .Yes(list)
     }
     let may = it.may(a)
-    if ask.what == "look" { return .Yes(word_text(may.word())) }
+    if ask.what == "look" { return .Yes(bone.addon_one(may.word())) }
     if ask.what == "ask" {
         if !it.asking && may == .Ask {
             it.asking = true
@@ -35,7 +35,7 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
             // From Android 11 on this opens the app's page in the settings.
             a.ask_person([ALWAYS], 2)
         }
-        return .Yes(word_text(may.word()))
+        return .Yes(bone.addon_one(may.word()))
     }
     let good = may == .Yes || may == .Partly
     if ask.what == "moves" {
@@ -65,7 +65,7 @@ pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHea
     it.asking = false
     // An empty list: another question was on the screen, and nobody has seen this one.
     if heard.what == 1 && a.d.count_items(heard.args) > 0 { it.asked = true }
-    a.say("away.may", word_text(it.may(a).word()))
+    a.say("away.may", bone.addon_one(it.may(a).word()))
     0
 }
 
@@ -92,7 +92,7 @@ priv fn watch_all(a: bone.AddonDroid, areas: Vec<Area>) needs { bone.Vm, std.Uns
         a.d.frame()
         // -1: for good.
         let _ = a.d.attempt(places(a), add, bone.JAVA_NOTHING, [one.lat.to_bits(), one.lon.to_bits(), bone.jf(one.metres.to_f32()), 0xFFFF_FFFF_FFFF_FFFF, fence_call(a, n, one.id)], mut fault)
-        if fault != 0 && a.app_runs() { a.say("away.trouble", word_text("Android does not watch ${one.id}: ${a.d.str(fault)}")) }
+        if fault != 0 && a.app_runs() { a.say("away.trouble", bone.addon_one("Android does not watch ${one.id}: ${a.d.str(fault)}")) }
         a.d.end_frame()
     }
     if !areas.is_empty() { look_now(a) }
@@ -145,7 +145,7 @@ priv fn hear_moves(a: bone.AddonDroid, on: bool) needs { bone.Vm, std.Unsafe } {
     // Five minutes and 500 metres.
     let ask = bone.java(MANAGER, c"requestLocationUpdates", c"(Ljava/lang/String;JFLandroid/app/PendingIntent;)V")
     let _ = d.attempt(places(a), ask, bone.JAVA_NOTHING, [d.words(by), 300_000, bone.jf(500.0), call], mut fault)
-    if fault != 0 && a.app_runs() { a.say("away.trouble", word_text("Android does not tell of movement: ${d.str(fault)}")) }
+    if fault != 0 && a.app_runs() { a.say("away.trouble", bone.addon_one("Android does not tell of movement: ${d.str(fault)}")) }
 }
 
 /// Perhaps without the app.
