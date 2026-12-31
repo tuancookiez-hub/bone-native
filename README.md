@@ -14,6 +14,8 @@ widgets and Siri, which Apple offers to nothing else.
 Early work. [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073), an app made with it, is in the App Store. On Android it has only [run in the emulator](#limits) so far, and no app made with it is in Google Play.
 An independent project, not affiliated with the Blood team.
 
+**[Try it in your browser](https://tuancookiez-hub.github.io/bone-native/)**: the guide with a search, and seven examples that run there.
+
 [Guide](docs/guide/README.md) · [An app](#an-app) · [On every phone](#see-it-on-every-phone) · [What works](#what-works) · [Not yet](#not-yet) · [Size and speed](#size-and-speed) · [Build it](#build-it) · [Examples](#examples) · [How it works](#how-it-works) · [Limits](#limits) · [Credits](#credits)
 
 ## An app
