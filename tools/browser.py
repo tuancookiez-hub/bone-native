@@ -1,8 +1,8 @@
-"""The app in a browser on this computer, for `bone dev --browser`: a phone frame in which one looks at the layout and tries taps, typing, pages and tabs,
-without a simulator.
+"""The app in a browser on this computer, for `bone dev --browser`: many phones side by side, or one, on which one looks at the layout and tries taps, typing,
+pages and tabs, without a simulator.
 
 The app's code with the framework's own `Runtime` and `Layout` becomes a WebAssembly module, from tools/live/browser.blood. The page
-(browser.html, .css and .js in tools/live) takes the place of the phone. Both are only for developing: the module is made in build/browser, no app has any
+(browser.html, .css and .js in tools/live) takes the place of the phone, and wall.html shows it many times. Both are only for developing: the module is made in build/browser, no app has any
 of it, and the page is served on 127.0.0.1 alone, below a key that is new each time."""
 import argparse, http.client, json, mimetypes, os, queue, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
 
@@ -122,10 +122,11 @@ class Now:
             return self.turn, bool(self.wasm), self.wrong
 
 
-FILES = {"": ("browser.html", "text/html; charset=utf-8"), "browser.css": ("browser.css", "text/css; charset=utf-8"), "browser.js": ("browser.js", "text/javascript; charset=utf-8")}
-# Pictures may come from anywhere, as in the app. Everything else comes from here, and nobody may put the page into another one.
+FILES = {"": ("wall.html", "text/html; charset=utf-8"), "one": ("browser.html", "text/html; charset=utf-8"), "wall.js": ("wall.js", "text/javascript; charset=utf-8"),
+         "phones.js": ("phones.js", "text/javascript; charset=utf-8"), "browser.css": ("browser.css", "text/css; charset=utf-8"), "browser.js": ("browser.js", "text/javascript; charset=utf-8")}
+# Pictures may come from anywhere, as in the app. Everything else comes from here, and only our own page with many phones may put the one with a single phone into itself.
 RULES = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' http: https: data:; "
-         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+         "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 
 
 def serve(app, name, now, port=0):

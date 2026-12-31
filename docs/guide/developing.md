@@ -43,15 +43,18 @@ This needs a Mac, and `BONE_SIGN` and `BONE_PROFILE` for signing: see `python to
 bone dev --browser
 ```
 
-opens the app in a phone frame in the browser of this computer. It needs only Blood and Clang (on a Mac also `brew install llvm lld`), no Xcode and no Android SDK. The app is compiled to WebAssembly together with the framework's own drawing and layout, so rows, sizes, pages, sheets, tabs, long lists and gestures come from the same code as on the phones. The page only measures the letters and shows the boxes.
+shows the app on many phones side by side in the browser of this computer, from the iPhone 13 to the iPhone 18 Pro and some Android phones, each with its own size, edges and corners. It needs only Blood and Clang (on a Mac also `brew install llvm lld`), no Xcode and no Android SDK. The app is compiled to WebAssembly together with the framework's own drawing and layout, so rows, sizes, pages, sheets, tabs, long lists and gestures come from the same code as on the phones. The page only measures the letters and shows the boxes.
 
-- Above the phone you choose its size, iPhone or Android, turn it, and choose dark, larger letters and the language of the app.
+- **Compare** shows many phones, or one phone in light and dark, in five text sizes, in the languages of the app, or upright and turned.
+- What you tap, type and scroll on one phone happens on all of them. Take the tick off "Move together" to use one alone, and "Bring together" puts the others where that one is.
+- A click on the name of a phone shows it alone and larger, with the app as it is.
 - The mouse is a finger: press, hold, drag to scroll, swipe from the left edge to go back, pull down to refresh. Your keyboard types.
 - A save shows the change, and the state stays. A mistake in the code shows over the page.
-- Questions, menus, `cmds.save` and requests to the internet work. Everything else that only a phone can do waits in the list at the right: type what the phone would answer, once or for always. News such as `place denied` can be sent from there too.
+- Questions, menus, `cmds.save` and requests to the internet work. Everything else that only a phone can do waits under "Phone calls", once for all phones: type what the phone would answer, once or for always. News such as `place denied` can be sent from there too.
 
 What is different from a phone:
 
+- The figures of the iPhones were measured by others on Apple's simulator. Those of Android phones are the maker's size, and their edges are partly a guess.
 - The letters are those of this computer, so a line may break elsewhere. Look at a simulator or a phone before you publish.
 - Two fingers, sound, films, maps, web pages and the camera are not there. Views that come and go do so at once. Dates and money are written in the plain English way.
 - A mistake in a function that nothing calls does not show, as with `bone dev`. `bone test` finds it.

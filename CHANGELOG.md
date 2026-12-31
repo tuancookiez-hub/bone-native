@@ -1,5 +1,9 @@
 # Changes
 
+## Not released yet
+
+- **`bone dev --browser` shows many phones side by side:** 24 models with their own sizes, edges and corners. Compare phones, light and dark, text sizes, languages, or upright and turned. What you do on one phone happens on all, and a save changes all of them.
+
 ## 0.2.0 - 31 December 2026
 
 The parts that other mobile frameworks have and 0.1.0 lacked, as a small core and twelve kits that an app takes only when it needs them. Needs Blood 0.0.28.

@@ -14,20 +14,16 @@ const list = text => { try { const all = JSON.parse(text); return Array.isArray(
 
 // ---------------------------------------------------------------- phones
 
-// Width, height, density, what the system covers at the top and at the bottom, and Android or not. Points, as the app sees them.
-const PHONES = [
-  ["iPhone, 393 x 852", 393, 852, 3, 59, 34, false], ["iPhone, large, 440 x 956", 440, 956, 3, 62, 34, false], ["iPhone, small, 375 x 667", 375, 667, 2, 20, 0, false],
-  ["iPad, 820 x 1180", 820, 1180, 2, 24, 20, false],
-  ["Android, 412 x 915", 412, 915, 2.625, 36, 24, true], ["Android, small, 360 x 640", 360, 640, 2, 24, 48, true], ["Android tablet, 800 x 1280", 800, 1280, 2, 24, 24, true],
-];
-const set = { size: 0, turned: false, dark: false, letters: 1, tongue: "en", keys: true, zoom: 0, ...JSON.parse(sessionStorage.getItem("set") || "{}") };
+// On the page with many phones (wall.js) each of them is this page in a frame. Then that one says which phone it is, brings the code and hears the calls.
+const WALL = location.hash === "#inside" && parent !== window ? parent.wall : null;
+const set = { phone: "iphone-17", turned: false, dark: false, letters: 1, tongue: "", keys: true, zoom: 0, ...(WALL ? WALL.settings(window) : JSON.parse(sessionStorage.getItem("set") || "{}")) };
 let bare = false, typing = false;
+if (WALL) document.body.classList.add("inside");
 
 function phone() {
-  const [, w, h, scale, top, bottom, android] = PHONES[set.size];
-  const wide = set.turned, notch = wide && !android && top > 40;
-  return { android, scale, width: wide ? h : w, height: wide ? w : h, top: wide && !android && top <= 62 && w < 700 ? 0 : top, bottom: notch ? 21 : bottom, side: notch ? top : 0,
-    keyboard: typing && set.keys ? Math.round((wide ? w : h) * (wide ? 0.5 : 0.38)) : 0 };
+  const p = phoneOf(set.phone), wide = set.turned, flat = wide && !p.android && p.w < 700, ears = flat && p.cut;
+  return { android: p.android, scale: p.scale, width: wide ? p.h : p.w, height: wide ? p.w : p.h, top: flat ? 0 : p.top, bottom: ears ? 20 : p.bottom, side: ears ? p.top : 0,
+    round: p.round, cut: p.cut, wide, keyboard: typing && set.keys ? Math.round((wide ? p.w : p.h) * (wide ? 0.5 : 0.38)) : 0 };
 }
 
 // ---------------------------------------------------------------- the module
@@ -111,7 +107,7 @@ function work() {
 function begin() {
   const p = phone();
   const w = new Words().now().word(p.android ? 1 : 0).num(p.width, p.height, p.scale, set.letters, p.top, p.side, p.bottom, p.side, p.keyboard)
-    .word(p.android ? 36 : 26, (set.dark ? 1 : 0) | (matchMedia("(prefers-reduced-motion: reduce)").matches ? 2 : 0) | (/^(ar|he|fa|ur)/.test(set.tongue) ? 8 : 0)).str(set.tongue);
+    .word(p.android ? 36 : 26, (set.dark ? 1 : 0) | (matchMedia("(prefers-reduced-motion: reduce)").matches ? 2 : 0) | (/^(ar|he|fa|ur)/.test(set.tongue) ? 8 : 0)).str(set.tongue || "en");
   frame(p);
   apply(app.call(N.BROWSER_ENV, w));
   for (const v of views) if (v) dress(v);
@@ -145,9 +141,9 @@ function born(slot, kind) {
   else if (kind === N.V_IMAGE) {
     box("img");
     v.el.alt = ""; v.el.draggable = false;
-    v.el.onload = () => { if (yes(v, N.K_TELLS)) count(v, 1); };
-    v.el.onerror = () => { const other = v.p.get(N.K_FAILED); if (other && v.el.src !== asset(other[1])) v.el.src = asset(other[1]); if (yes(v, N.K_TELLS)) count(v, 0); };
-  } else if (SCROLL.has(kind)) { box("div", "scroll"); v.el.addEventListener("scroll", () => { scrolled(v, N.E_SCROLL); follow(v); }); }
+    v.el.onload = () => { if (yes(v, N.K_TELLS)) loaded(v, 1); };
+    v.el.onerror = () => { const other = v.p.get(N.K_FAILED); if (other && v.el.src !== asset(other[1])) v.el.src = asset(other[1]); if (yes(v, N.K_TELLS)) loaded(v, 0); };
+  } else if (SCROLL.has(kind)) { box("div", "scroll"); v.el.addEventListener("scroll", () => { rolls(v); scrolled(v, N.E_SCROLL); follow(v); }); }
   else if (SWITCH.has(kind)) {
     box("button", "switch"); v.el.type = "button"; v.el.setAttribute("role", "switch");
     v.el.onclick = () => { const on = v.el.getAttribute("aria-checked") !== "true"; v.el.setAttribute("aria-checked", on); count(v, on ? 1 : 0); };
@@ -190,10 +186,41 @@ const css = c => c === undefined ? "" : `rgb(${c >>> 16 & 255} ${c >>> 8 & 255} 
 const asset = name => "asset/" + name.split("/").map(encodeURIComponent).join("/");
 const side = (v, one, axis, all, other = 0) => val(v, one, val(v, axis, val(v, all, other)));
 
-const did = (v, event) => tell(w => w.word(N.EV_NATIVE, event, v.slot, 0));
+// ---- many phones that move together: only the one that the person uses passes on what happens there
+const leads = () => WALL && WALL.leads(window);
+const pass = (v, kind, more) => { if (!leads()) return; const name = v && app ? [...app.call(N.BROWSER_NAME, new Words().word(v.slot))] : []; if (!v || name.length) WALL.pass(window, { kind, name, ...more }); };
+
+/** What the person did on another phone. */
+function hear(m) {
+  if (!app) return;
+  if (m.kind === "back") return goBack();
+  if (m.kind === "pick") return void [...at("over").querySelectorAll(".veil:last-child button")][m.row]?.click();
+  if (m.kind === "away") return void at("over").querySelector(".veil:last-child")?.click();
+  const v = views[app.call(N.BROWSER_FIND, new Words().word(...m.name))[0] ?? NONE];
+  if (!v) return;
+  if (m.kind === "touch") {
+    const r = v.el.getBoundingClientRect?.(), o = at("root").getBoundingClientRect(), k = zoom();
+    if (!r) return;
+    if (m.event === N.E_TOUCH_START) { cancelAnimationFrame(rolling); ours = false; hear.x = (r.left - o.left + m.part[0] * r.width) / k; hear.y = (r.top - o.top + m.part[1] * r.height) / k; }
+    moved(v, m.event, m.down, 1, hear.x + m.way[0] * phone().width, hear.y + m.way[1] * phone().width);
+  } else if (m.kind === "did") {
+    if (m.event === N.E_FOCUS || m.event === N.E_BLUR) { typing = m.event === N.E_FOCUS; again = true; }
+    did(v, m.event);
+  } else if (m.kind === "count") {
+    if (SWITCH.has(v.kind)) v.el.setAttribute("aria-checked", m.x === 1); else if (v.kind === N.V_SLIDER) v.el.value = m.x;
+    count(v, m.x);
+  } else if (m.kind === "says") { if (FIELD.has(v.kind)) v.el.value = m.text; says(v, m.text); }
+  else if (m.kind === "scroll") {
+    const e = v.el, far = [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight];
+    e.scrollTo({ left: m.end[0] ? far[0] : m.at[0], top: m.end[1] ? far[1] : m.at[1], behavior: "instant" });
+  }
+}
+
+const did = (v, event) => { pass(v, "did", { event }); tell(w => w.word(N.EV_NATIVE, event, v.slot, 0)); };
+const loaded = (v, x) => tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 0, 1).num(x));
 const moved = (v, event, ...n) => tell(w => { w.word(N.EV_NATIVE, event, v.slot, n.length); for (const x of n) w.word(1).num(x); });
-const count = (v, x) => tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 0, 1).num(x));
-const says = (v, text) => tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 1).num(++v.count).word(2).str(text));
+const count = (v, x) => { pass(v, "count", { x }); tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 0, 1).num(x)); };
+const says = (v, text) => { pass(v, "says", { text }); tell(w => w.word(N.EV_NATIVE, N.E_CHANGE, v.slot, 2, 1).num(++v.count).word(2).str(text)); };
 
 function props(r, v) {
   for (let n = r.word(); n > 0; n--) {
@@ -539,6 +566,13 @@ function spot(e) { const r = at("root").getBoundingClientRect(), k = zoom(); ret
 function nearest(e) { while (e && e !== at("root")) { if (e.bone && e.bone.kind !== N.V_RAW_TEXT) return e.bone; e = e.parentNode; } return null; }
 const numbers = v => [v.el.scrollLeft, v.el.scrollTop, v.el.clientWidth, v.el.clientHeight, v.el.scrollHeight, v.el.scrollWidth];
 const scrolled = (v, event) => { if (views[v.slot] === v) moved(v, event, ...numbers(v)); };
+const rolls = v => { if (!leads()) return; const e = v.el; pass(v, "scroll", { at: [e.scrollLeft, e.scrollTop], end: [e.scrollLeft > 0 && e.scrollLeft + e.clientWidth >= e.scrollWidth - 1, e.scrollTop > 0 && e.scrollTop + e.clientHeight >= e.scrollHeight - 1] }); };
+/** A touch, for the app on this phone and for the others: where it began within its view, and how far it has come since, in widths of the screen. */
+function touch(h, event, down, x, y) {
+  if (event === N.E_TOUCH_START) { const r = h.v.el.getBoundingClientRect(), o = at("root").getBoundingClientRect(), k = zoom(); h.part = [(x * k + o.left - r.left) / (r.width || 1), (y * k + o.top - r.top) / (r.height || 1)]; }
+  pass(h.v, "touch", { event, down, part: h.part, way: [(x - h.x) / phone().width, (y - h.y) / phone().width] });
+  moved(h.v, event, down, 1, x, y);
+}
 const refresher = v => [...v.el.children].find(e => e.bone?.kind === N.V_REFRESH)?.bone || (v.el.parentNode?.bone?.kind === N.V_REFRESH_ANDROID ? v.el.parentNode.bone : null);
 
 at("root").addEventListener("pointerdown", e => {
@@ -552,14 +586,14 @@ at("root").addEventListener("pointerdown", e => {
   hand = { id: e.pointerId, v, x, y, lx: x, ly: y, page: null, speed: 0, at: e.timeStamp, edge: !phone().android && x < 22 };
   try { at("root").setPointerCapture(e.pointerId); } catch { /* It is gone already. */ }
   ours = false;
-  moved(v, N.E_TOUCH_START, 1, 1, x, y);
+  touch(hand, N.E_TOUCH_START, 1, x, y);
 });
 
 at("root").addEventListener("pointermove", e => {
   if (!hand || hand.id !== e.pointerId) return;
   const [x, y] = spot(e), h = hand;
   if (!h.page) {
-    if (views[h.v.slot] === h.v) moved(h.v, N.E_TOUCH_MOVE, 1, 1, x, y);
+    if (views[h.v.slot] === h.v) touch(h, N.E_TOUCH_MOVE, 1, x, y);
     const dx = x - h.x, dy = y - h.y;
     if (!ours && !h.still && Math.hypot(dx, dy) > 10) {
       if (h.edge && canBack && dx > Math.abs(dy)) { h.still = true; h.back = true; cancelTouch(); }
@@ -587,7 +621,7 @@ at("root").addEventListener("pointermove", e => {
   h.lx = x; h.ly = y; h.at = e.timeStamp;
 });
 
-const cancelTouch = () => { if (views[hand.v.slot] === hand.v) moved(hand.v, N.E_TOUCH_CANCEL, 0, 1, hand.lx, hand.ly); };
+const cancelTouch = () => { if (views[hand.v.slot] === hand.v) touch(hand, N.E_TOUCH_CANCEL, 0, hand.lx, hand.ly); };
 let rolling = 0;
 
 function lift(e) {
@@ -596,7 +630,7 @@ function lift(e) {
   if (e.type === "pointercancel") { if (!h.page && !h.back) cancelTouch(); hand = null; return; }
   hand = null;
   if (h.back) { if (x - h.x > 80) goBack(); return; }
-  if (!h.page) { if (views[h.v.slot] === h.v) moved(h.v, N.E_TOUCH_END, 0, 1, x, y); return; }
+  if (!h.page) { if (views[h.v.slot] === h.v) touch(h, N.E_TOUCH_END, 0, x, y); return; }
   const pull = refresher(h.page);
   if (h.pull > 70 && pull) { did(pull, N.E_REFRESH); return; }
   roll(h.page, h.across, e.timeStamp - h.at > 60 ? 0 : h.speed);
@@ -617,7 +651,7 @@ function roll(v, across, speed) {
   if (Math.abs(speed) > 0.05) rolling = requestAnimationFrame(go);
 }
 
-const goBack = () => { if (canBack) tell(w => w.word(N.EV_BACK)); };
+const goBack = () => { if (!canBack) return; pass(null, "back"); tell(w => w.word(N.EV_BACK)); };
 
 // ---------------------------------------------------------------- what the app asks of the phone
 
@@ -629,9 +663,10 @@ const HERE = { haptics: "a knock that one feels", screen: "the screen", share: "
 const NEWS = { place: ["place denied", "place 1.3521 103.8198 10 - - - " + Date.now()], pick: ["pick closed", "pick denied"], unlock: ["unlock missing"], alarm: ["alarm set", "alarm denied"], notify: [] };
 
 const reply = (token, ok, status, body) => { drop(token); if (token) tell(w => w.word(N.EV_REPLY, token, ok ? 1 : 0, status).str(body)); };
-function drop(token) { const w = waits.get(token); if (!w) return; waits.delete(token); w.box?.remove(); w.stop?.abort(); at("waits").querySelector(".none").hidden = [...waits.values()].some(x => x.box); }
+function drop(token) { const w = waits.get(token); if (!w) return; waits.delete(token); w.box?.remove(); w.stop?.abort(); const none = at("waits").querySelector(".none"); if (none) none.hidden = [...waits.values()].some(x => x.box); }
 
 function note(module, method, args, how) {
+  if (WALL) return WALL.note(window, module, method, args, how);
   const li = make("li", `${module}.${method} ${args.length > 300 ? args.slice(0, 300) + "..." : args}${how ? "  (" + how + ")" : ""}`);
   at("calls").prepend(li);
   while (at("calls").children.length > 100) at("calls").lastChild.remove();
@@ -651,7 +686,7 @@ function call(token, module, method, args) {
     const there = method === "set" || Object.hasOwn(store, t[0]);
     return void queueMicrotask(() => reply(token, there, there ? 200 : 0, method === "set" ? "" : store[t[0]] ?? ""));
   }
-  if (module === "http" && method === "fetch" && at("real").checked) { note(module, method, args); return fetchFor(token, t); }
+  if (module === "http" && method === "fetch" && (WALL ? WALL.real() : at("real").checked)) { note(module, method, args); return fetchFor(token, t); }
   if (module === "clipboard") navigator.clipboard?.writeText(String(t[0])).catch(() => {});
   if (module === "linking") { note(module, method, args, "opens nothing here"); return void queueMicrotask(() => reply(token, true, 200, "")); }
   const known = answers[name];
@@ -666,6 +701,7 @@ function call(token, module, method, args) {
 
 /** Nobody here knows the answer, so the person types it. */
 function wait(token, module, method, args) {
+  if (WALL) { waits.set(token, { stop: { abort: () => WALL.dropped(window, token) } }); return WALL.wait(window, token, module, method, args); }
   const name = module + "." + method, box = make("div", undefined, at("waits"), "wait");
   waits.set(token, { box });
   at("waits").querySelector(".none").hidden = true;
@@ -695,8 +731,8 @@ async function fetchFor(token, t) {
   const how = t[1] || {}, stop = new AbortController();
   waits.set(token, { stop });
   try {
-    const r = await fetch("http", { method: "POST", headers: { "X-Bone": "1" }, signal: stop.signal, body: JSON.stringify({ url: t[0], method: how.method || "GET", body: how.body || "", headers: how.headers || {}, timeout: +how.timeout || 0 }) });
-    const said = await r.json();
+    const body = JSON.stringify({ url: t[0], method: how.method || "GET", body: how.body || "", headers: how.headers || {}, timeout: +how.timeout || 0 });
+    const said = WALL ? await WALL.fetch(window, body) : await (await fetch("http", { method: "POST", headers: { "X-Bone": "1" }, signal: stop.signal, body })).json();
     if (waits.has(token)) reply(token, said.ok, said.status, said.body);
   } catch { if (waits.has(token)) reply(token, false, 0, ""); }
 }
@@ -708,9 +744,9 @@ function over(token, title, message, rows, low, away) {
   box.setAttribute("role", "dialog");
   if (title) make("b", title, box);
   if (message) make("p", message, box);
-  for (const [label, look, pick, can] of rows) { const b = make("button", label, box, look); b.disabled = can === false; b.onclick = () => reply(token, true, pick, ""); }
-  veil.onclick = e => { if (e.target === veil && away) away(); };
-  box.querySelector("button:not(:disabled)")?.focus();
+  rows.forEach(([label, look, pick, can], row) => { const b = make("button", label, box, look); b.disabled = can === false; b.onclick = () => { pass(null, "pick", { row }); reply(token, true, pick, ""); }; });
+  veil.onclick = e => { if (e.target === veil && away) { pass(null, "away"); away(); } };
+  if (!WALL || leads()) box.querySelector("button:not(:disabled)")?.focus();
 }
 
 function ask(token, t, low) {
@@ -733,25 +769,32 @@ function menu(token, t) {
 
 function frame(p) {
   const s = at("screen"), room = at("desk").clientHeight - 60;
-  const k = set.zoom || Math.min(1, Math.max(0.4, room / p.height));
-  s.style.width = p.width + "px"; s.style.height = p.height + "px"; s.style.transform = `scale(${k})`;
+  const k = WALL ? WALL.zoom : set.zoom || Math.min(1, Math.max(0.4, room / p.height));
+  s.style.width = p.width + "px"; s.style.height = p.height + "px"; s.style.transform = `scale(${k})`; s.style.borderRadius = p.round + "px";
   at("case").style.width = p.width * k + "px"; at("case").style.height = p.height * k + "px";
-  s.classList.toggle("dark", set.dark); s.classList.toggle("android", p.android); s.classList.toggle("square", p.bottom === 0 || p.bottom === 48);
+  s.classList.toggle("dark", set.dark); s.classList.toggle("android", p.android);
   at("bar").style.height = Math.max(20, p.top) + "px"; at("bar").hidden = bare || p.top === 0;
+  // The clock and the signs stand in the middle of what is left beside the hole for the camera, as on the phone.
+  const cut = at("cut"), [kind, w, h, from] = p.cut || [""];
+  at("bar").className = kind || "plain";
+  if (kind === "island" || kind === "notch") at("bar").style.setProperty("--ear", (p.width - w) / 2 + "px");
+  cut.className = kind; cut.hidden = !kind;
+  if (kind) Object.assign(cut.style, p.wide ? { width: h + "px", height: w + "px", left: from + "px", top: (p.height - w) / 2 + "px" } : { width: w + "px", height: h + "px", left: (p.width - w) / 2 + "px", top: from + "px" });
+  cut.classList.toggle("turned", p.wide);
   at("home").hidden = p.bottom === 0 || p.keyboard > 0;
   at("board").hidden = !p.keyboard; at("board").style.height = p.keyboard + "px";
-  at("clock").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  at("clock").textContent = new Date().toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" }).replace(/ .*/, "").replace("\u202fAM", "").replace("\u202fPM", "");
 }
 
-function changed() { sessionStorage.setItem("set", JSON.stringify(set)); again = true; work(); }
+function changed() { if (!WALL) sessionStorage.setItem("set", JSON.stringify(set)); again = true; work(); }
 
 function choices(id, all, now, use) {
   const e = at(id); e.replaceChildren(...all.map(([label, value]) => new Option(label, value)));
   e.value = now; e.onchange = () => { use(e.value); changed(); };
 }
 
-choices("size", PHONES.map((p, i) => [p[0], i]), set.size, v => { set.size = +v; });
-choices("letters", [["small", 0.85], ["usual", 1], ["large", 1.3], ["larger", 1.6], ["largest", 2]], set.letters, v => { set.letters = +v; });
+choices("size", PHONES.map(p => [p.name, p.id]), set.phone, v => { set.phone = v; });
+choices("letters", LETTERS, set.letters, v => { set.letters = +v; });
 choices("zoom", [["fits", 0], ["50 %", 0.5], ["75 %", 0.75], ["100 %", 1], ["125 %", 1.25]], set.zoom, v => { set.zoom = +v; });
 for (const id of ["dark", "keys"]) { at(id).checked = set[id]; at(id).onchange = () => { set[id] = at(id).checked; changed(); }; }
 at("turn").onclick = () => { set.turned = !set.turned; changed(); };
@@ -764,21 +807,21 @@ at("news").onsubmit = e => { e.preventDefault(); const text = at("newsText").val
 addEventListener("resize", () => { if (app) frame(phone()); });
 
 /** Takes the newest code. The state, the running timers and the open questions of the code before go over to it, unless all shall begin anew. */
-async function load(fresh) {
+async function load(fresh, code, given) {
   const first = !app && at("root").childNodes.length === 0;
   let next;
-  try { next = new Module(await WebAssembly.instantiate(await WebAssembly.compile(await (await fetch("app.wasm")).arrayBuffer()), {})); } catch (error) { tellWrong("The app does not load: " + error.message); return; }
-  let state = "";
-  if (app && !fresh) try { state = app.text(N.BROWSER_PACK); } catch { /* It begins anew then. */ }
+  try { next = new Module(await WebAssembly.instantiate(code || await WebAssembly.compile(await (await fetch("app.wasm")).arrayBuffer()), {})); } catch (error) { tellWrong("The app does not load: " + error.message); return; }
+  let state = given || "";
+  if (!state && app && !fresh) try { state = app.text(N.BROWSER_PACK); } catch { /* It begins anew then. */ }
   const typed = document.activeElement?.bone ? [...document.querySelectorAll("#root .field")].indexOf(document.activeElement) : -1;
-  if (!state) { for (const t of timers.values()) clearTimeout(t); timers.clear(); for (const token of [...waits.keys()]) drop(token); }
+  if (!state || given) { for (const t of timers.values()) clearTimeout(t); timers.clear(); for (const token of [...waits.keys()]) drop(token); }
   cancelAnimationFrame(framing); framing = 0;
   views = []; fonts = []; later = []; follows = []; news = new Words(); hand = null; typing = false; canBack = false; at("back").disabled = true;
   app = null; at("root").replaceChildren(); app = next;
   tellWrong("");
   try {
     if (state) {
-      const lost = app.text(N.BROWSER_WEAR, new Words().word(1).str(state));
+      const lost = app.text(N.BROWSER_WEAR, new Words().word(given ? 0 : 1).str(state));
       say(lost ? "New code. These fields of State began anew: " + lost : "New code, same state");
     } else say(first ? "" : "Begun anew");
     const tongues = app.text(N.BROWSER_TONGUES).split("\n").filter(Boolean).map(l => l.split("\t")).map(([tag, name]) => [name || tag, tag]);
@@ -800,12 +843,18 @@ async function watch() {
       at("app").textContent = it.app; document.title = it.app + ", preview";
       if (it.turn !== turn) {
         turn = it.turn;
-        if (it.wrong) tellWrong(it.wrong); else if (it.ready) { await load(!app); }
+        if (it.wrong) tellWrong(it.wrong); else if (it.ready) { const old = app ? "" : sessionStorage.getItem("carry"); sessionStorage.removeItem("carry"); await load(!app, null, old); }
       }
       if (!it.ready && !it.wrong) say("building");
     } catch { say("bone dev has ended"); await new Promise(done => setTimeout(done, 2000)); }
   }
 }
-showKept();
+/** The state as a text, for another phone or for the page with one phone. */
+const packed = () => { try { return app ? app.text(N.BROWSER_PACK) : ""; } catch { return ""; } };
+if (WALL) {
+  for (const kind of ["pointerdown", "wheel", "keydown"]) addEventListener(kind, () => WALL.lead(window), { capture: true, passive: true });
+  WALL.here(window, { load, hear, packed, reply, tellWrong, frame: () => frame(phone()), wear(more) { Object.assign(set, more); changed(); frame(phone()); },
+    news: text => tell(w => w.word(N.EV_NEWS).str(text)), away: on => tell(w => w.word(N.EV_SIGHT, on ? 1 : 0)), back: goBack, tongues: () => [...at("tongue").options].map(o => [o.text, o.value]),
+    answers: all => { for (const k of Object.keys(answers)) delete answers[k]; Object.assign(answers, all); } });
+} else { showKept(); watch(); }
 frame(phone());
-watch();

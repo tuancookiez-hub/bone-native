@@ -13,6 +13,8 @@ pub const BROWSER_FORGET: u32 = 6
 pub const BROWSER_TONGUES: u32 = 7
 pub const BROWSER_SIZES: u32 = 8
 pub const BROWSER_FOLLOWS: u32 = 9
+pub const BROWSER_NAME: u32 = 10
+pub const BROWSER_FIND: u32 = 11
 
 /// How large the page found a text or a control in so much room.
 @derive(Copy)
@@ -101,6 +103,24 @@ pub fn Browser.call<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable +
             if page == NONE { continue }
             w.word(b.run.view.tree.nodes[i].slot)
             w.word(b.run.view.tree.nodes[page.to_u64()].slot)
+        }
+        b.answer = move w.words
+    } else if what == BROWSER_NAME || what == BROWSER_FIND {
+        // Side by side, what a person does on one phone happens on all. A view has another slot on each of them, but the same name.
+        let r = Reader {}
+        let (a, c) = (r.word(input), r.word(input))
+        let w = Wire {}
+        for n in b.run.view.tree.nodes {
+            let (low, high) = ((n.id.bits & 0xFFFF_FFFF).to_u32(), (n.id.bits >> 32).to_u32())
+            if what == BROWSER_NAME && n.slot == a {
+                w.word(low)
+                w.word(high)
+                break
+            }
+            if what == BROWSER_FIND && low == a && high == c && n.slot != NONE {
+                w.word(n.slot)
+                break
+            }
         }
         b.answer = move w.words
     } else if what == BROWSER_TONGUES {
