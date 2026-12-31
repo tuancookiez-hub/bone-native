@@ -1,0 +1,56 @@
+namespace app
+
+// In a path a tab is called by its number, from 0.
+
+test "each tab has its page" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    for n in 0u64..3u64 {
+        t.app.state.tab = n
+        t.redraw()
+    }
+    assert t.has("tabs/0/today/home/page/sum")
+    assert t.has("tabs/1/week/home/page/habit0")
+    assert t.has("tabs/2/settings/home/page/name")
+}
+
+test "what is done counts" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    assert t.text("tabs/0/today/home/page/sum/words") == "1 of 4 done"
+    t.tap("tabs/0/today/home/page/list/habit1/done")
+    assert t.text("tabs/0/today/home/page/sum/words") == "2 of 4 done"
+}
+
+test "a habit has a page of its own" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.tap("tabs/0/today/home/page/list/habit1/open")
+    t.wait(1500.0)
+    t.tap("tabs/0/today/habit/page/do")
+    assert t.app.state.habits[1].done
+    t.tap("tabs/0/today/habit/back")
+    assert t.app.state.open is .None
+}
+
+test "settings are saved, and there again" {
+    let t = bone.Test.open<State, Msg>(State { tab: 2 }, draw, on)
+    t.flip("tabs/2/settings/home/page/list/sounds/on", false)
+    assert t.called("storage", "set").contains("no")
+    let later = bone.Test.open<State, Msg>(State {}, draw, on)
+    later.reply("storage", 200, "Ada")
+    later.reply("storage", 200, "no")
+    assert later.app.state.name == "Ada" && !later.app.state.sounds
+}
+
+test "large letters, and every button has a name" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.large_text(2.0)
+    for n in 0u64..3u64 {
+        t.app.state.tab = n
+        t.redraw()
+        for words in t.spoken() { assert !words.starts_with("(no name)") }
+    }
+}
+
+test "whoever presses everything finds no mistake" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.wander(150)
+}

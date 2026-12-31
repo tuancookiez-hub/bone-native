@@ -1,0 +1,65 @@
+namespace app
+
+/// The app after its start, when no session was kept.
+fn begun() -> bone.Test<State, Msg> { bone.Test.open<State, Msg>(State { ready: true }, draw, on) }
+
+fn sent() -> bone.Test<State, Msg> {
+    let t = begun()
+    t.type_text("form/mail", "ada@example.com")
+    t.type_text("form/password", "a long one")
+    t.tap("form/act/go")
+    t
+}
+
+test "an empty form is not sent" {
+    let t = begun()
+    t.tap("form/act/go")
+    assert !t.app.state.asking
+    assert t.text("form/mail~error") == "Write your e-mail address"
+}
+
+test "signing in keeps the session and shows the person" {
+    let t = sent()
+    t.reply("http", 200, "{\"token\":\"abc\"}")
+    assert t.app.state.token == "abc"
+    assert t.app.state.password == ""
+    t.reply("http", 200, "{\"name\":\"Ada\",\"mail\":\"ada@example.com\"}")
+    assert t.text("home/hello") == "Hello, Ada"
+}
+
+test "a wrong password says so" {
+    let t = sent()
+    t.reply("http", 401, "")
+    assert t.text("form/wrong/words") == "This address and password do not fit together."
+    assert !t.app.state.asking
+}
+
+test "without internet it says what to do" {
+    let t = sent()
+    t.fail_fetch(.Offline)
+    assert t.text("form/wrong/words").starts_with("You are offline")
+}
+
+test "a session that is over leads back to the form" {
+    let t = bone.Test.open<State, Msg>(State { ready: true, token: "old", loading: true }, draw, on)
+    t.reply("http", 401, "")
+    assert t.has("form/mail")
+    assert t.text("form/wrong/words").starts_with("Please sign in again")
+}
+
+test "an answer that is no JSON stops nothing" {
+    let t = sent()
+    t.reply("http", 200, "<html>")
+    assert t.has("form/wrong")
+}
+
+test "large letters, and every button has a name" {
+    let t = begun()
+    t.large_text(2.0)
+    for words in t.spoken() { assert !words.starts_with("(no name)") }
+}
+
+test "whoever presses everything finds no mistake" {
+    let t = begun()
+    t.wander(150)
+}

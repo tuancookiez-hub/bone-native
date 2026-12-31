@@ -1,0 +1,193 @@
+/// Signing in: a form that is checked, a session kept in the phone's safe store, and words for everything that can go wrong.
+///
+/// The server is made up, so nothing answers yet. Write the address of yours into SERVER. It should know two things:
+///
+///     POST /sign-in   {"mail": "..", "password": ".."}     200 {"token": ".."}, or 401 when they do not fit
+///     GET  /me        Authorization: Bearer TOKEN          200 {"name": "..", "mail": ".."}, or 401 when the session is over
+///
+/// To see the second page before that, use `bone dev --browser`: under "Phone calls" switch "Real answers" off, and type these answers yourself.
+namespace app
+
+const SERVER: str = "https://api.example.com"
+
+@derive(std.Json)
+pub struct Person { name: str, mail: str }
+
+@derive(std.Json)
+struct Session { token: str }
+
+pub struct State {
+    /// The safe store has answered. Before that nobody knows whether to show the form.
+    ready: bool = false
+    mail: str = ""
+    password: str = ""
+    /// The person has pressed the button, so all mistakes may show now.
+    tried: bool = false
+    asking: bool = false
+    wrong: str = ""
+    token: str = ""
+    me: Option<Person> = .None
+    loading: bool = false
+}
+
+pub enum Msg { Kept(bone.Secret), Mail(str), Password(str), Next, SignIn, SignedIn(bone.Reply), Load, Loaded(bone.Reply), AskOut, SignOut, Stay }
+
+/// What a message changes.
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Kept(found) => {
+            s.ready = true
+            if move found is .Found { text } {
+                s.token = move text
+                s.loading = true
+            }
+        }
+        .Mail(text) => { s.mail = move text }
+        .Password(text) => { s.password = move text }
+        .Next => cmds.focus("form/password")
+        .SignIn => {
+            s.tried = true
+            s.wrong = ""
+            if !bone.all_right([wrong_mail(s), wrong_password(s)]) { return }
+            cmds.blur()
+            s.asking = true
+        }
+        .SignedIn(r) => {
+            s.asking = false
+            if !r.ok {
+                s.wrong = if r.status == 401 { "This address and password do not fit together." } else { said(r) }
+                return
+            }
+            let session = std.json.decode<Session>(r.body) catch { _ => {
+                s.wrong = "The server gave an answer that this app does not understand."
+                return
+            } }
+            // The password is needed no longer, so it is not kept anywhere.
+            s.password = ""
+            s.tried = false
+            s.token = session.token.clone()
+            cmds.keep_secret("session", session.token)
+            s.loading = true
+        }
+        .Load => {
+            s.wrong = ""
+            s.loading = true
+        }
+        .Loaded(r) => {
+            s.loading = false
+            if r.status == 401 {
+                out(mut s, mut cmds)
+                s.wrong = "Please sign in again. Your session is over."
+                return
+            }
+            if !r.ok {
+                s.wrong = said(r)
+                return
+            }
+            s.me = .Some(std.json.decode<Person>(r.body) catch { _ => {
+                s.wrong = "The server gave an answer that this app does not understand."
+                return
+            } })
+        }
+        .AskOut => cmds.ask("Sign out?", "You need your password to come back.", [bone.Choice<Msg> { label: "Cancel", msg: .Stay, cancel: true }, bone.Choice<Msg> { label: "Sign out", msg: .SignOut, danger: true }])
+        .SignOut => out(mut s, mut cmds)
+        .Stay => {}
+    }
+}
+
+fn out(mut s: State, mut cmds: bone.Cmds<Msg>) {
+    cmds.forget_secret("session")
+    s.token = ""
+    s.me = .None
+    s.wrong = ""
+}
+
+/// What went wrong, in words that say what to do.
+fn said(r: bone.Reply) -> str {
+    match r.why {
+        .Offline => "You are offline. Try again when you have internet."
+        .Timeout => "The server took too long. Try again."
+        .Nothing => "The server has a problem (${r.status}). Try again later."
+        _ => "The server cannot be reached. Try again later."
+    }
+}
+
+fn wrong_mail(s: State) -> str { bone.check(s.mail, [.Needed("Write your e-mail address"), .Email("This is no e-mail address")]) }
+fn wrong_password(s: State) -> str { bone.check(s.password, [.Needed("Write your password")]) }
+
+/// What the screen looks like now.
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.theme(bone.Theme { light: bone.Colors { accent: bone.rgb(0x3B4CCA) }, dark: bone.Colors { accent: bone.rgb(0x9DA8FF) } })
+    v.secret("kept", "session") { move found => .Kept(move found) }
+    // Each request runs while its line is drawn.
+    if s.asking {
+        let body = "{\"mail\":${bone.quoted(s.mail.trim())},\"password\":${bone.quoted(s.password)}}"
+        v.fetch("sign-in", bone.Request { url: "$SERVER/sign-in", method: "POST", body, headers: [("Content-Type", "application/json")], timeout: 20.0 }) { move r => .SignedIn(move r) }
+    }
+    if s.loading { v.fetch("me", bone.Request { url: "$SERVER/me", headers: [("Authorization", "Bearer ${s.token}")], timeout: 20.0 }) { move r => .Loaded(move r) } }
+    if !s.ready { v.col("wait", bone.Style { flex: 1.0, background: v.colors().paper }) { _ => () } } else if s.token == "" { form(s, mut v) } else { home(s, mut v) }
+}
+
+fn form(s: State, mut v: bone.View<Msg>) {
+    let page = bone.Style { flex: 1.0, background: v.colors().paper, padding_x: 24.0, padding_top: v.env.top + 56.0, padding_bottom: v.env.bottom + v.env.keyboard + 24.0, gap: 20.0 }
+    v.scroll("form", page) { mut v =>
+        v.col("head", bone.Style { gap: 6.0, margin_bottom: 12.0 }) { mut v =>
+            v.text("title", "Welcome back", v.letters(.Title))
+            v.text("about", "Sign in to go on where you stopped.", bone.Style { color: v.colors().soft, ..v.letters(.Body) })
+        }
+        v.form_field("mail", s.mail, bone.FormField {
+            label: "E-mail", error: wrong_mail(s), show: s.tried
+            field: bone.Field { placeholder: "you@example.com", keyboard: .Email, capitalize: .None, autocorrect: false, purpose: .Email, return_key: .Next }
+        }, bone.Style {}) { move text => .Mail(move text) }
+        v.on_submit(.Next)
+        v.form_field("password", s.password, bone.FormField {
+            label: "Password", error: wrong_password(s), show: s.tried
+            field: bone.Field { secure: true, capitalize: .None, autocorrect: false, purpose: .Password, return_key: .Go }
+        }, bone.Style {}) { move text => .Password(move text) }
+        v.on_submit(.SignIn)
+        if s.wrong != "" { trouble(s.wrong, mut v) }
+        v.col("act", bone.Style { margin_top: 4.0, opacity: if s.asking { 0.6 } else { 1.0 } }) { mut v =>
+            v.disabled(s.asking)
+            v.push_button("go", if s.asking { "Signing in" } else { "Sign in" }, .Main, .SignIn, bone.Style {})
+        }
+    }
+}
+
+fn home(s: State, mut v: bone.View<Msg>) {
+    let page = bone.Style { flex: 1.0, background: v.colors().paper, padding_x: 24.0, padding_top: v.env.top + 56.0, padding_bottom: v.env.bottom + 24.0, gap: 20.0 }
+    v.scroll("home", page) { mut v =>
+        if s.me is .Some(me) {
+            v.text("hello", "Hello, ${me.name}", v.letters(.Title))
+            v.card("card", bone.Style { padding: 0.0, gap: 0.0 }) { mut v =>
+                v.list_row("name", bone.ListRow { title: "Name", value: me.name.clone() }, .None, bone.Style {})
+                v.divider("line", 16.0)
+                v.list_row("mail", bone.ListRow { title: "E-mail", value: me.mail.clone() }, .None, bone.Style {})
+            }
+        } else if s.loading {
+            v.col("busy", bone.Style { align: .Center, padding: 40.0 }) { mut v =>
+                v.label("Loading")
+                v.spinner("spinner", v.colors().soft)
+            }
+        }
+        if s.wrong != "" {
+            trouble(s.wrong, mut v)
+            v.push_button("again", "Try again", .Main, .Load, bone.Style {})
+        }
+        v.push_button("out", "Sign out", .Soft, .AskOut, bone.Style {})
+    }
+}
+
+fn trouble(text: str, mut v: bone.View<Msg>) {
+    let c = v.colors()
+    v.row("wrong", bone.Style { gap: 10.0, padding: 14.0, radius: v.corner(.Medium), background: c.danger.fade(0.1) }) { mut v =>
+        v.icon("sign", bone.ICON_WARNING, 20.0, c.danger)
+        v.text("words", text, bone.Style { shrink: 1.0, color: c.danger, ..v.letters(.Label) })
+        // Read aloud when it appears.
+        v.say_once("said", text)
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

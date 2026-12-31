@@ -26,6 +26,15 @@ pub fn View.value<Msg>(mut v: View<Msg>, value: Value) {
     }
 }
 
+/// Names a view that was drawn just before under this key and cannot be opened, such as a switch or a slider: `v.label_of("night", "At night")`. The words that
+/// stand beside it are not read with it.
+pub fn View.label_of<Msg>(mut v: View<Msg>, key: str, text: str) {
+    let i = v.tree.find(v.id(key))
+    if i == NONE { return }
+    v.tree.nodes[i.to_u64()].flags |= F_LABEL
+    v.set_str(i, K_ACCESSIBILITY_LABEL, text)
+}
+
 /// From 0 to 1, as "60%".
 pub fn percent(part: f32) -> str {
     let whole = (std.num.max(0.0f32, std.num.min(1.0f32, part)) * 100.0).round().to_u32()

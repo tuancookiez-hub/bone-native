@@ -1,0 +1,280 @@
+/// A shop: products, a page for each, a cart that stays, and a checkout. Nothing is paid here.
+///
+/// For things that are sent to somebody, pay with a payment service through your own server, in `.Send`. For things inside the app, such as more pages or a
+/// subscription, the stores want their own way: `BoneShop`, in docs/guide/phone.md of Bone Native.
+namespace app
+
+/// `price` counts the smallest coin, so 1450 is 14.50. An amount of money is never a number with a fraction.
+pub struct Product { id: u64, name: str, about: str, price: i64, icon: str, color: u32, kind: str }
+
+@derive(std.Json, Eq)
+pub struct Line { id: u64, count: u32 }
+
+const CURRENCY: str = "EUR"
+const DELIVERY: i64 = 490
+
+pub struct State {
+    cart: Vec<Line> = []
+    kind: str = ""
+    open: Option<u64> = .None
+    page: Page = .Shop
+    name: str = ""
+    mail: str = ""
+    address: str = ""
+    tried: bool = false
+}
+
+/// What lies above the shop.
+@derive(Copy, Eq)
+pub enum Page { Shop, Cart, Checkout, Thanks }
+
+pub enum Msg { Loaded(str), Kind(str), Open(u64), Close, Add(u64), Less(u64), Show(Page), Name(str), Mail(str), Address(str), Send }
+
+/// Your products. In a real shop they come from your server, see docs/guide/internet.md of Bone Native.
+fn products() -> Vec<Product> {
+    [
+        Product { id: 1, name: "Desk lamp", about: "Warm light, and an arm that stays where you put it.", price: 4900, icon: bone.ICON_SUN, color: 0xE3A93B, kind: "Home" }
+        Product { id: 2, name: "Wall clock", about: "Quiet, with large numbers. One battery lasts a year.", price: 3200, icon: bone.ICON_CLOCK, color: 0x4B7F9B, kind: "Home" }
+        Product { id: 3, name: "Notebook", about: "160 pages of thick paper that lies flat.", price: 1450, icon: bone.ICON_BOOK, color: 0x8A6FB0, kind: "Paper" }
+        Product { id: 4, name: "Post cards", about: "Twelve cards with twelve landscapes.", price: 990, icon: bone.ICON_IMAGE, color: 0x4E8C66, kind: "Paper" }
+        Product { id: 5, name: "Day bag", about: "Light, holds 14 litres, and keeps the rain out.", price: 6800, icon: bone.ICON_BAG, color: 0xB8604A, kind: "Outside" }
+        Product { id: 6, name: "City map", about: "Folds small, and shows every path in the parks.", price: 750, icon: bone.ICON_MAP, color: 0x3F8F8A, kind: "Outside" }
+    ]
+}
+
+fn product(id: u64) -> Option<Product> {
+    for p in products() { if p.id == id { return .Some(p.clone()) } }
+    .None
+}
+
+fn sum(s: State) -> i64 {
+    let all: i64 = 0
+    for line in s.cart { if product(line.id) is .Some(p) { all += p.price * line.count.to_i64() } }
+    all
+}
+
+fn things(s: State) -> u32 {
+    let n: u32 = 0
+    for line in s.cart { n += line.count }
+    n
+}
+
+/// What a message changes.
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Loaded(text) => {
+            if text == "" { return }
+            s.cart = std.json.decode<Vec<Line>>(text) catch { _ => return }
+            // What is no longer sold goes, and nobody can order more than there may be.
+            s.cart.retain { line => product(line.id) is .Some(_) && line.count > 0 && line.count < 100 }
+        }
+        .Kind(kind) => { s.kind = if s.kind == kind { "" } else { move kind } }
+        .Open(id) => { s.open = .Some(id) }
+        .Close => { s.open = .None }
+        .Add(id) => {
+            let at = s.cart.find_index { line => line.id == id }
+            if at is .Some(i) { s.cart[i].count = std.num.min(s.cart[i].count + 1, 99) } else { s.cart.push(Line { id, count: 1 }) }
+            cmds.haptic(.Light)
+            save(s, mut cmds)
+        }
+        .Less(id) => {
+            let at = s.cart.find_index { line => line.id == id }
+            if at is .Some(i) {
+                if s.cart[i].count > 1 { s.cart[i].count -= 1 } else { let _ = s.cart.remove(i) catch { _ => return } }
+            }
+            save(s, mut cmds)
+        }
+        .Show(page) => {
+            s.page = page
+            if page == .Shop { s.open = .None }
+        }
+        .Name(text) => { s.name = move text }
+        .Mail(text) => { s.mail = move text }
+        .Address(text) => { s.address = move text }
+        .Send => {
+            s.tried = true
+            if !bone.all_right(mistakes(s)) || s.cart.is_empty() { return }
+            // Here the order goes to your server. Let the server count the prices again: what comes from a phone can be changed.
+            cmds.blur()
+            cmds.haptic(.Success)
+            s.cart = []
+            s.tried = false
+            s.page = .Thanks
+            save(s, mut cmds)
+        }
+    }
+}
+
+fn save(s: State, mut cmds: bone.Cmds<Msg>) { cmds.save("cart", std.json.encode(s.cart)) }
+
+/// For name, mail and address: what is wrong, or "".
+fn mistakes(s: State) -> Vec<str> {
+    [
+        bone.check(s.name, [.Needed("Write your name")])
+        bone.check(s.mail, [.Needed("Write your e-mail address"), .Email("This is no e-mail address")])
+        bone.check(s.address, [.Needed("Write where it should go")])
+    ]
+}
+
+/// What the screen looks like now.
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.theme(bone.Theme { light: bone.Colors { accent: bone.rgb(0x1F1F24) }, dark: bone.Colors { accent: bone.rgb(0xF2F2F4) }, corner: 14.0 })
+    v.call("load", "storage", "get", "[\"cart\"]") { move r => .Loaded(r.body.clone()) }
+    v.stack("nav") { mut v =>
+        v.screen("shop", bone.Screen { title: "Shop", large_title: true }) { mut v =>
+            cart_button(s, mut v)
+            shelf(s, mut v)
+        }
+        if s.open is .Some(id) {
+            if product(id) is .Some(p) {
+                v.screen("product", bone.Screen {}) { mut v =>
+                    v.on_back(.Close)
+                    cart_button(s, mut v)
+                    details(p, mut v)
+                }
+            }
+        }
+        if s.page != .Shop {
+            v.screen("cart", bone.Screen { title: "Cart" }) { mut v =>
+                v.on_back(.Show(.Shop))
+                cart(s, mut v)
+            }
+        }
+        if s.page == .Checkout {
+            v.screen("checkout", bone.Screen { title: "Checkout" }) { mut v =>
+                v.on_back(.Show(.Cart))
+                checkout(s, mut v)
+            }
+        }
+        if s.page == .Thanks {
+            v.screen("thanks", bone.Screen { presentation: .Modal, header: false }) { mut v =>
+                v.on_back(.Show(.Shop))
+                thanks(s, mut v)
+            }
+        }
+    }
+}
+
+fn cart_button(s: State, mut v: bone.View<Msg>) {
+    let n = things(s)
+    v.bar_button("cart", .Right, bone.BarButton { icon: bone.ICON_CART, lines: true, text: if n > 0 { "$n" } else { "" }, label: "Cart, $n things" }, .Show(.Cart))
+}
+
+/// A page that scrolls, clear of the keyboard and the edge of the phone.
+fn page<Msg>(v: bone.View<Msg>) -> bone.Style { bone.Style { flex: 1.0, padding_x: 20.0, padding_top: 8.0, padding_bottom: v.env.bottom + v.env.keyboard + 32.0, gap: 16.0 } }
+
+/// Stands where the photo of a product goes: `v.image("photo", "asset:lamp.jpg", .Cover, look)`, with the file in the folder `assets`.
+fn picture(p: Product, size: f32, mut v: bone.View<Msg>) {
+    let color = bone.rgb(p.color)
+    v.icon("sign", p.icon, size, if v.env.dark { color.mix(bone.WHITE, 0.35) } else { color.mix(bone.BLACK, 0.2) })
+}
+
+fn shelf(s: State, mut v: bone.View<Msg>) {
+    v.scroll("page", page(v)) { mut v =>
+        v.row("kinds", bone.Style { wrap: true, gap: 8.0 }) { mut v =>
+            for kind in ["Home", "Paper", "Outside"] { v.chip(kind, bone.Chip { label: kind.clone(), on: s.kind == kind }, .Kind(kind.clone())) }
+        }
+        // As many beside each other as fit. With large letters each has the whole width.
+        let wide = v.env.width - 40.0
+        let across: f32 = if v.env.font_scale > 1.4 { 1.0 } else { std.num.max(2.0, (wide / 220.0).floor()) }
+        v.row("shelf", bone.Style { wrap: true, gap: 16.0 }) { mut v =>
+            for p in products() {
+                if s.kind != "" && p.kind != s.kind { continue }
+                v.col("product${p.id}", bone.Style { width: ((wide - 16.0 * (across - 1.0)) / across).floor(), gap: 4.0, press_opacity: 0.7 }) { mut v =>
+                    v.on_press(.Open(p.id))
+                    v.role(.Button)
+                    v.col("picture", bone.Style { height: 150.0, radius: v.corner(.Medium), margin_bottom: 6.0, align: .Center, justify: .Center, background: bone.rgb(p.color).fade(0.16) }) { mut v => picture(p, 56.0, mut v) }
+                    v.text("name", p.name, bone.Style { weight: .Medium, ..v.letters(.Body) })
+                    let price = v.money_text(bone.Money { units: p.price, currency: CURRENCY })
+                    v.text("price", price, bone.Style { font_size: 15.0, color: v.colors().soft })
+                }
+            }
+        }
+    }
+}
+
+fn details(p: Product, mut v: bone.View<Msg>) {
+    v.scroll("page", page(v)) { mut v =>
+        v.col("picture", bone.Style { height: 280.0, radius: v.corner(.Large), align: .Center, justify: .Center, background: bone.rgb(p.color).fade(0.16) }) { mut v => picture(p, 112.0, mut v) }
+        v.col("words", bone.Style { gap: 6.0 }) { mut v =>
+            v.text("name", p.name, v.letters(.Title))
+            let price = v.money_text(bone.Money { units: p.price, currency: CURRENCY })
+            v.text("price", price, bone.Style { color: v.colors().soft, ..v.letters(.Heading) })
+        }
+        v.text("about", p.about, v.letters(.Body))
+        v.push_button("add", "Add to cart", .Main, .Add(p.id), bone.Style {})
+    }
+}
+
+fn cart(s: State, mut v: bone.View<Msg>) {
+    if s.cart.is_empty() {
+        v.col("none", bone.Style { flex: 1.0, align: .Center, justify: .Center, gap: 16.0, padding: 32.0 }) { mut v =>
+            v.text("head", "Your cart is empty", v.letters(.Heading))
+            v.push_button("back", "Look around", .Soft, .Show(.Shop), bone.Style {})
+        }
+        return
+    }
+    v.scroll("page", page(v)) { mut v =>
+        for line in s.cart {
+            let .Some(p) = product(line.id) else { continue }
+            v.card("line${p.id}", bone.Style { gap: 10.0 }) { mut v =>
+                v.row("top", bone.Style { justify: .Between, gap: 12.0 }) { mut v =>
+                    v.text("name", p.name, bone.Style { shrink: 1.0, weight: .Medium, ..v.letters(.Body) })
+                    let price = v.money_text(bone.Money { units: p.price * line.count.to_i64(), currency: CURRENCY })
+                    v.text("price", price, v.letters(.Body))
+                }
+                v.row("count", bone.Style { align: .Center, gap: 8.0 }) { mut v =>
+                    let round = bone.Style { background: v.colors().fill, radius: 22.0 }
+                    v.icon_button("less", if line.count > 1 { bone.ICON_MINUS } else { bone.ICON_TRASH }, if line.count > 1 { "One ${p.name} less" } else { "Remove ${p.name}" }, .Less(p.id), round)
+                    v.text("n", "${line.count}", bone.Style { min_width: 32.0, text_align: .Center, tabular: true, ..v.letters(.Body) })
+                    v.icon_button("more", bone.ICON_PLUS, "One ${p.name} more", .Add(p.id), round)
+                }
+            }
+        }
+        amounts(s, mut v)
+        v.push_button("go", "Go to checkout", .Main, .Show(.Checkout), bone.Style {})
+    }
+}
+
+fn amounts(s: State, mut v: bone.View<Msg>) {
+    v.col("sum", bone.Style { gap: 8.0, padding_y: 4.0 }) { mut v =>
+        let soft = bone.Style { color: v.colors().soft, ..v.letters(.Body) }
+        amount("things", "Things", sum(s), soft, mut v)
+        amount("delivery", "Delivery", DELIVERY, soft, mut v)
+        amount("all", "Total", sum(s) + DELIVERY, bone.Style { weight: .Semibold, ..v.letters(.Body) }, mut v)
+    }
+}
+
+fn amount(key: str, words: str, units: i64, look: bone.Style, mut v: bone.View<Msg>) {
+    v.row(key, bone.Style { justify: .Between, gap: 12.0 }) { mut v =>
+        v.text("words", words, look)
+        let price = v.money_text(bone.Money { units, currency: CURRENCY })
+        v.text("price", price, look)
+    }
+}
+
+fn checkout(s: State, mut v: bone.View<Msg>) {
+    v.scroll("page", page(v)) { mut v =>
+        let wrong = mistakes(s)
+        v.form_field("name", s.name, bone.FormField { label: "Name", error: wrong[0].clone(), show: s.tried, field: bone.Field { capitalize: .Words, purpose: .Name, return_key: .Next } }, bone.Style {}) { move text => .Name(move text) }
+        v.form_field("mail", s.mail, bone.FormField { label: "E-mail", help: "For your receipt", error: wrong[1].clone(), show: s.tried, field: bone.Field { keyboard: .Email, capitalize: .None, autocorrect: false, purpose: .Email } }, bone.Style {}) { move text => .Mail(move text) }
+        v.form_field("address", s.address, bone.FormField { label: "Address", error: wrong[2].clone(), show: s.tried, field: bone.Field { multiline: true, purpose: .Address } }, bone.Style { min_height: 96.0 }) { move text => .Address(move text) }
+        amounts(s, mut v)
+        v.push_button("send", "Place the order", .Main, .Send, bone.Style {})
+        v.text("note", "This is an example. Nothing is paid and nothing is sent.", bone.Style { text_align: .Center, ..v.letters(.Caption) })
+    }
+}
+
+fn thanks(s: State, mut v: bone.View<Msg>) {
+    v.col("page", bone.Style { flex: 1.0, align: .Center, justify: .Center, gap: 12.0, padding: 32.0, background: v.colors().paper }) { mut v =>
+        v.icon("sign", bone.ICON_DONE, 64.0, v.colors().good)
+        v.text("head", "Thank you, ${s.name}", bone.Style { text_align: .Center, ..v.letters(.Heading) })
+        v.text("more", "A receipt would now go to ${s.mail}.", bone.Style { text_align: .Center, color: v.colors().soft, ..v.letters(.Body) })
+        v.push_button("back", "Back to the shop", .Main, .Show(.Shop), bone.Style { margin_top: 12.0 })
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

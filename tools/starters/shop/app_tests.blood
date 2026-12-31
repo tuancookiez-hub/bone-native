@@ -1,0 +1,60 @@
+namespace app
+
+fn begun() -> bone.Test<State, Msg> { bone.Test.open<State, Msg>(State {}, draw, on) }
+
+test "from the shelf to the thanks" {
+    let t = begun()
+    t.tap("nav/shop/page/shelf/product3")
+    t.wait(1500.0)
+    t.tap("nav/product/page/add")
+    t.tap("nav/product/page/add")
+    assert t.called("storage", "set").contains("2")
+    t.tap("nav/product/~bar-cart")
+    t.wait(1500.0)
+    assert t.text("nav/cart/page/sum/things/price") == "EUR 29.00"
+    assert t.text("nav/cart/page/sum/all/price") == "EUR 33.90"
+    t.tap("nav/cart/page/go")
+    t.wait(1500.0)
+    t.tap("nav/checkout/page/send")
+    assert t.text("nav/checkout/page/name~error") == "Write your name"
+    t.type_text("nav/checkout/page/name", "Ada")
+    t.type_text("nav/checkout/page/mail", "ada@example.com")
+    t.type_text("nav/checkout/page/address", "1 Harbour Road")
+    t.tap("nav/checkout/page/send")
+    t.wait(1500.0)
+    assert t.text("nav/thanks/page/head") == "Thank you, Ada"
+    assert t.app.state.cart.is_empty()
+}
+
+test "one less than one takes it out" {
+    let t = bone.Test.open<State, Msg>(State { cart: [Line { id: 1, count: 2 }], page: .Cart }, draw, on)
+    t.wait(1500.0)
+    t.tap("nav/cart/page/line1/count/less")
+    assert t.app.state.cart[0].count == 1
+    t.tap("nav/cart/page/line1/count/less")
+    assert t.has("nav/cart/none")
+}
+
+test "a chip shows one kind" {
+    let t = begun()
+    t.tap("nav/shop/page/kinds/Paper")
+    assert t.has("nav/shop/page/shelf/product3")
+    assert !t.has("nav/shop/page/shelf/product1")
+}
+
+test "a saved cart with strange things in it does no harm" {
+    let t = begun()
+    t.reply("storage", 200, "[{\"id\":77,\"count\":1},{\"id\":2,\"count\":3}]")
+    assert t.app.state.cart.len() == 1
+}
+
+test "large letters, and every button has a name" {
+    let t = bone.Test.open<State, Msg>(State { cart: [Line { id: 1, count: 2 }], page: .Cart }, draw, on)
+    t.large_text(2.0)
+    for words in t.spoken() { assert !words.starts_with("(no name)") }
+}
+
+test "whoever presses everything finds no mistake" {
+    let t = begun()
+    t.wander(150)
+}
