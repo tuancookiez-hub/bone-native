@@ -167,6 +167,7 @@ The kits for widgets and Siri have a small part in Swift, because Apple offers t
 - **Android:** the kit `away` told of its area in the last run in the emulator, and of none in those before. Not tried on a real phone.
 - **iPhone:** swiping back from the edge worked in earlier versions. In this one nobody has seen it, because our test tool cannot make that swipe.
 - **iPhone:** once, reading aloud did not say which word it was at.
+- **iPhone:** in the last two runs of the test app, a recording once told no loudness, and `cmds.mark` once marked nothing in a field that was just getting the keyboard. Each passed in the other run. The second time the simulator stood still for some seconds before; we do not know the cause for certain.
 
 ## Not yet
 

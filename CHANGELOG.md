@@ -4,7 +4,7 @@
 
 The parts that other mobile frameworks have and 0.1.0 lacked, as a small core and twelve kits that an app takes only when it needs them. Needs Blood 0.0.28.
 
-A test app went through most of it by itself: 278 checks on an Android emulator and 270 on an iPhone simulator, none wrong; 16 and 26 were left out, because they need a person, an account, a real phone, or something that our test tools cannot do. We have not tried this version on a real phone. @riixly runs a music player made with a copy of Bone Native on a Pixel 10.
+A test app went through most of it by itself. On an Android emulator all 278 checks passed. On an iPhone simulator 269 of 270 passed in each of the last two runs; a different one failed each time and passed in the other run, see "Known problems" in the README. 16 and 26 were left out, because they need a person, an account, a real phone, or something that our test tools cannot do. We have not tried this version on a real phone. @riixly runs a music player made with a copy of Bone Native on a Pixel 10.
 
 **Only compiled so far:** signing in, filling in passwords, own server keys and Bone Player. Nobody has yet put a widget on a home screen, asked Siri, or used Bluetooth, tags, health data or the proof of a genuine app with real devices.
 
