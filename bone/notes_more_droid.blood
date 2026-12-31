@@ -12,10 +12,7 @@ priv const AT_NOTICE_PRESSED: u32 = 1650
 priv const NOTICE_ENDS: [str; 5] = ["/days", "/channel", "/picture", "/text", "/number"]
 priv const NOTICE_SLOTS: [str; 4] = [".title", ".word", ".hint", ".quiet"]
 
-priv const NOTICE_HAS_CHANNEL: Java = Java { at: 1680, on: c"android/app/NotificationManager", name: c"getNotificationChannel", sig: c"(Ljava/lang/String;)Landroid/app/NotificationChannel;" }
-priv const NOTICE_CHANNEL: Java = Java { at: 1681, on: c"android/app/NotificationChannel", name: c"<init>", sig: c"(Ljava/lang/String;Ljava/lang/CharSequence;I)V" }
 priv const NOTICE_ABOUT: Java = Java { at: 1682, on: c"android/app/NotificationChannel", name: c"setDescription", sig: c"(Ljava/lang/String;)V" }
-priv const NOTICE_SET_CHANNEL: Java = Java { at: 1683, on: c"android/app/NotificationManager", name: c"createNotificationChannel", sig: c"(Landroid/app/NotificationChannel;)V" }
 priv const NOTICE_ALL: Java = Java { at: 1684, on: c"android/content/SharedPreferences", name: c"getAll", sig: c"()Ljava/util/Map;" }
 priv const NOTICE_KEYS: Java = Java { at: 1685, on: c"java/util/Map", name: c"keySet", sig: c"()Ljava/util/Set;" }
 priv const NOTICE_LIST: Java = Java { at: 1686, on: c"java/util/Set", name: c"toArray", sig: c"()[Ljava/lang/Object;" }
@@ -58,7 +55,7 @@ pub fn Droid.notice_write(d: Droid, n: Note) needs { Vm, std.Unsafe } {
         if t[6].len() > 0 {
             facts.push(("/channel", t[6].clone()))
             // Android shows nothing on a channel that it does not know.
-            if d.obj(d.system("notification"), NOTICE_HAS_CHANNEL, [d.words(t[6])]) == 0 { d.notice_channel(t[6], t[6], "", 3) }
+            if d.obj(d.system("notification"), CHANNEL, [d.words(t[6])]) == 0 { d.notice_channel(t[6], t[6], "", 3) }
         }
         if t[7].len() > 0 { if d.notice_picture(n.id, t[7]) is .Some(path) { facts.push(("/picture", path)) } }
         facts.push(("/text", n.text.clone()))
@@ -104,9 +101,9 @@ priv fn Droid.notice_sweep(d: Droid, box: u64) needs { Vm, std.Unsafe } {
 }
 
 priv fn Droid.notice_channel(d: Droid, id: str, name: str, about: str, level: i64) needs { Vm, std.Unsafe } {
-    let one = d.make(NOTICE_CHANNEL, [d.words(id), d.words(name), level.to_u64()])
+    let one = d.make(NEW_CHANNEL, [d.words(id), d.words(name), level.to_u64()])
     if about.len() > 0 { d.run(one, NOTICE_ABOUT, [d.words(about)]) }
-    d.run(d.system("notification"), NOTICE_SET_CHANNEL, [one])
+    d.run(d.system("notification"), ADD_CHANNEL, [one])
 }
 
 /// `Cmds.notice_channel`, `notice_plans` and `notice_badge`.

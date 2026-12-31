@@ -6,7 +6,6 @@ pub const AT_MENU_PICK: u32 = 2500
 pub const AT_SHEET_PICK: u32 = 2501
 pub const AT_SHEET_LEFT: u32 = 2502
 
-priv const MENU_CONTEXT: Java = Java { at: 2360, on: c"android/view/ContextThemeWrapper", name: c"<init>", sig: c"(Landroid/content/Context;I)V" }
 priv const MENU_NEW: Java = Java { at: 2361, on: c"android/widget/PopupMenu", name: c"<init>", sig: c"(Landroid/content/Context;Landroid/view/View;I)V" }
 priv const MENU_OF: Java = Java { at: 2362, on: c"android/widget/PopupMenu", name: c"getMenu", sig: c"()Landroid/view/Menu;" }
 priv const MENU_ON: Java = Java { at: 2363, on: c"android/widget/PopupMenu", name: c"setOnMenuItemClickListener", sig: c"(Landroid/widget/PopupMenu$$OnMenuItemClickListener;)V" }
@@ -24,7 +23,6 @@ priv const MENU_USABLE: Java = Java { at: 2373, on: c"android/view/MenuItem", na
 priv const MENU_NUMBER: Java = Java { at: 2374, on: c"android/view/MenuItem", name: c"getItemId", sig: c"()I" }
 priv const MENU_RICH: Java = Java { at: 2375, on: c"android/text/SpannableString", name: c"<init>", sig: c"(Ljava/lang/CharSequence;)V" }
 priv const MENU_SPAN: Java = Java { at: 2376, on: c"android/text/SpannableString", name: c"setSpan", sig: c"(Ljava/lang/Object;III)V" }
-priv const MENU_RED: Java = Java { at: 2377, on: c"android/text/style/ForegroundColorSpan", name: c"<init>", sig: c"(I)V" }
 priv const MENU_LONG: Java = Java { at: 2378, on: c"java/lang/CharSequence", name: c"length", sig: c"()I" }
 priv const SHEET_NEW: Java = Java { at: 2379, on: c"android/app/AlertDialog$$Builder", name: c"<init>", sig: c"(Landroid/content/Context;I)V" }
 priv const SHEET_LEFT: Java = Java { at: 2380, on: c"android/app/AlertDialog$$Builder", name: c"setOnCancelListener", sig: c"(Landroid/content/DialogInterface$$OnCancelListener;)Landroid/app/AlertDialog$$Builder;" }
@@ -39,7 +37,7 @@ pub fn DroidHost.menu_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, args: s
     if o == 0 { return .No }
     let look = pick_style(d, if h.env.dark { c"Theme_DeviceDefault" } else { c"Theme_DeviceDefault_Light" })
     // 0x800003 is where a line begins.
-    let box = d.make(MENU_NEW, [d.make(MENU_CONTEXT, [d.get(D_ACTIVITY), ji(look)]), o, ji(0x800003)])
+    let box = d.make(MENU_NEW, [d.make(NEW_LOOK, [d.get(D_ACTIVITY), ji(look)]), o, ji(0x800003)])
     if box == 0 { return .No }
     let menu = d.obj(box, MENU_OF, [0])
     d.run(menu, MENU_LINES, [1])
@@ -84,7 +82,7 @@ priv fn Droid.menu_words(d: Droid, text: str, red: bool, dark: bool) -> u64 need
     let plain = d.words(text)
     if !red || text.len() == 0 { return plain }
     let rich = d.make(MENU_RICH, [plain])
-    d.run(rich, MENU_SPAN, [d.make(MENU_RED, [menu_red(dark).argb.to_u64()]), 0, ji(d.int(rich, MENU_LONG, [0])), ji(33)])
+    d.run(rich, MENU_SPAN, [d.make(SPAN_COLOR, [menu_red(dark).argb.to_u64()]), 0, ji(d.int(rich, MENU_LONG, [0])), ji(33)])
     rich
 }
 

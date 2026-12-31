@@ -4,8 +4,6 @@ namespace bone
 /// Android wants memory, or has other settings.
 pub const AT_POOL_TIGHT: u32 = 4301
 
-priv const POOL_HEAR: Java = Java { at: 2387, on: c"android/content/Context", name: c"registerComponentCallbacks", sig: c"(Landroid/content/ComponentCallbacks;)V" }
-
 /// The view from before gets a new slot. False when there is none.
 pub fn DroidHost.pool_take<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) -> bool needs { Vm, std.Unsafe } {
     let note = h.pool.takes(view)
@@ -23,7 +21,7 @@ pub fn DroidHost.pool_put<S, Msg>(mut h: DroidHost<S, Msg>, p: Part) -> bool nee
     let d = h.d
     if !h.pool.hears {
         h.pool.hears = true
-        d.run(d.whole(), POOL_HEAR, [d.listener(c"android/content/ComponentCallbacks2", AT_POOL_TIGHT, 0)])
+        d.run(d.whole(), HEAR_MEMORY, [d.listener(c"android/content/ComponentCallbacks2", AT_POOL_TIGHT, 0)])
     }
     if p.hears { d.run(p.obj, ON_TOUCH, [0]) }
     if p.clicks {

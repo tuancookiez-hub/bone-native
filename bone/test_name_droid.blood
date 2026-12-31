@@ -1,8 +1,6 @@
 /// Names for automatic tests on Android. See `test_name.blood`.
 namespace bone
 
-priv const NAME_PUT: Java = Java { at: 3412, on: c"android/view/View", name: c"setTag", sig: c"(ILjava/lang/Object;)V" }
-priv const NAME_GET: Java = Java { at: 3413, on: c"android/view/View", name: c"getTag", sig: c"(I)Ljava/lang/Object;" }
 priv const NAME_TELL: Java = Java { at: 3414, on: c"android/view/accessibility/AccessibilityNodeInfo", name: c"setViewIdResourceName", sig: c"(Ljava/lang/String;)V" }
 
 /// Where a view keeps its name. Android takes only numbers of the form that an app's own resources have, and gives none so high.
@@ -13,12 +11,12 @@ pub const ROLE_NAMED: u32 = 1 << 23
 
 /// Keeps the name with the view, where `describe` finds it. Returns `ROLE_NAMED`, or 0 without a name.
 pub fn Droid.name_view(d: Droid, o: u64, name: str) -> u32 needs { Vm, std.Unsafe } {
-    d.run(o, NAME_PUT, [ji(TAG_NAME), if name.len() > 0 { d.words(name) } else { 0 }])
+    d.run(o, PUT_NOTE, [ji(TAG_NAME), if name.len() > 0 { d.words(name) } else { 0 }])
     if name.len() > 0 { ROLE_NAMED } else { 0 }
 }
 
 /// Android asks what a view is.
 pub fn Droid.tell_name(d: Droid, view: u64, info: u64) needs { Vm, std.Unsafe } {
-    let name = d.obj(view, NAME_GET, [ji(TAG_NAME)])
+    let name = d.obj(view, TAKE_NOTE, [ji(TAG_NAME)])
     if name != 0 { d.run(info, NAME_TELL, [name]) }
 }

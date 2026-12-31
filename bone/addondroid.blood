@@ -41,8 +41,6 @@ pub const AT_ADDON_JOB: u32 = 3591
 /// Requests to other pages and to the person: from here on, a thousand for each add-on.
 priv const ADDON_REQUESTS: u32 = 3_500_000
 
-priv const ADDON_GO: Java = Java { at: 3500, on: c"android/app/Activity", name: c"startActivityForResult", sig: c"(Landroid/content/Intent;I)V" }
-
 /// A Java method for an add-on: `bone.java(c"android/view/Window", c"getAttributes", c"()Landroid/view/WindowManager$$LayoutParams;")`. Unlike the
 /// framework's own it has no number, so it is looked up at each call. That takes some microseconds.
 pub fn java(on: std.ffi.CStr, name: std.ffi.CStr, sig: std.ffi.CStr) -> Java { Java { at: UNNUMBERED, on, name, sig } }
@@ -246,12 +244,12 @@ pub fn AddonDroid.ask_person(a: AddonDroid, permissions: Vec<str>, what: u32) ne
 }
 
 /// Opens another page. `Addon.droid_heard` hears "result" with the number `what`, below 1000.
-pub fn AddonDroid.open(a: AddonDroid, intent: u64, what: u32) needs { Vm, std.Unsafe } { a.d.run(a.page(), ADDON_GO, [intent, ji(addon_request(a.me, what))]) }
+pub fn AddonDroid.open(a: AddonDroid, intent: u64, what: u32) needs { Vm, std.Unsafe } { a.d.run(a.page(), GO_ASK, [intent, ji(addon_request(a.me, what))]) }
 
 /// The same, and false when nobody on this phone has such a page. Then nothing is heard either.
 pub fn AddonDroid.try_open(a: AddonDroid, intent: u64, what: u32) -> bool needs { Vm, std.Unsafe } {
     let fault: u64 = 0
-    let _ = a.d.attempt(a.page(), ADDON_GO, JAVA_NOTHING, [intent, ji(addon_request(a.me, what))], mut fault)
+    let _ = a.d.attempt(a.page(), GO_ASK, JAVA_NOTHING, [intent, ji(addon_request(a.me, what))], mut fault)
     fault == 0
 }
 

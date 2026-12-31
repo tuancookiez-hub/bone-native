@@ -6,14 +6,7 @@ namespace bone
 pub const AT_PAINT: u32 = 61
 
 priv const COPY_PEN: Java = Java { at: 2010, on: c"android/text/TextPaint", name: c"<init>", sig: c"(Landroid/graphics/Paint;)V" }
-priv const PEN_COLOR: Java = Java { at: 2011, on: c"android/graphics/Paint", name: c"setColor", sig: c"(I)V" }
-priv const PEN_STYLE: Java = Java { at: 2012, on: c"android/graphics/Paint", name: c"setStyle", sig: c"(Landroid/graphics/Paint$$Style;)V" }
-priv const PEN_WIDTH: Java = Java { at: 2013, on: c"android/graphics/Paint", name: c"setStrokeWidth", sig: c"(F)V" }
-priv const PEN_JOIN: Java = Java { at: 2014, on: c"android/graphics/Paint", name: c"setStrokeJoin", sig: c"(Landroid/graphics/Paint$$Join;)V" }
 priv const PEN_LIGHT: Java = Java { at: 2015, on: c"android/graphics/Paint", name: c"setShadowLayer", sig: c"(FFFI)V" }
-priv const PEN_SHADE: Java = Java { at: 2016, on: c"android/graphics/Paint", name: c"setShader", sig: c"(Landroid/graphics/Shader;)Landroid/graphics/Shader;" }
-priv const PEN_FACE: Java = Java { at: 2017, on: c"android/graphics/Paint", name: c"setTypeface", sig: c"(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;" }
-priv const PEN_SIZE: Java = Java { at: 2018, on: c"android/graphics/Paint", name: c"setTextSize", sig: c"(F)V" }
 priv const PEN_UNDER: Java = Java { at: 2019, on: c"android/graphics/Paint", name: c"setUnderlineText", sig: c"(Z)V" }
 priv const PEN_THROUGH: Java = Java { at: 2020, on: c"android/graphics/Paint", name: c"setStrikeThruText", sig: c"(Z)V" }
 priv const PEN_LONG: Java = Java { at: 2021, on: c"android/graphics/Paint", name: c"measureText", sig: c"(Ljava/lang/CharSequence;II)F" }
@@ -67,8 +60,8 @@ pub fn DroidHost.paint_line<S, Msg>(h: DroidHost<S, Msg>, slot: u64, args: u64) 
         }
         let v = r.style
         let p = d.make(COPY_PEN, [pen])
-        if v.weight != s.weight || v.font != s.font || v.italic != s.italic { let _ = d.obj(p, PEN_FACE, [h.font(v)]) }
-        if v.font_size != s.font_size { d.run(p, PEN_SIZE, [jf(px(or(v.font_size, 14.0), k).to_f32())]) }
+        if v.weight != s.weight || v.font != s.font || v.italic != s.italic { let _ = d.obj(p, PAINT_FACE, [h.font(v)]) }
+        if v.font_size != s.font_size { d.run(p, PAINT_SIZE, [jf(px(or(v.font_size, 14.0), k).to_f32())]) }
         let long = d.float(p, PEN_LONG, [text, ji(a), ji(b)])
         pens.push(p)
         longs.push(long)
@@ -99,25 +92,25 @@ pub fn DroidHost.paint_line<S, Msg>(h: DroidHost<S, Msg>, slot: u64, args: u64) 
 priv fn Droid.fill_pen(d: Droid, p: u64, v: Style, front: bool, wide: f32, high: f32, k: f32) needs { Vm, std.Unsafe } {
     let how = c"Landroid/graphics/Paint$$Style;"
     if front {
-        d.run(p, PEN_STYLE, [d.constant(c"android/graphics/Paint$$Style", c"FILL", how)])
+        d.run(p, PAINT_STYLE, [d.constant(c"android/graphics/Paint$$Style", c"FILL", how)])
         d.run(p, PEN_LIGHT, [0, 0, 0, 0])
-        d.run(p, PEN_COLOR, [argb(v.color)])
+        d.run(p, PAINT_COLOR, [argb(v.color)])
         if v.line is .Under { d.run(p, PEN_UNDER, [1]) }
         if v.line is .Through { d.run(p, PEN_THROUGH, [1]) }
         if v.color_to.argb == 0 { return }
         let turn = v.color_angle * std.f32.PI / 180.0
         let (x, y) = (wide * turn.sin() / 2.0, high * turn.cos() / 2.0)
         let still = d.constant(c"android/graphics/Shader$$TileMode", c"CLAMP", c"Landroid/graphics/Shader$$TileMode;")
-        d.run(p, PEN_COLOR, [argb(BLACK)])
-        let _ = d.obj(p, PEN_SHADE, [d.make(NEW_SHADE, [jf(wide / 2.0 - x), jf(high / 2.0 + y), jf(wide / 2.0 + x), jf(high / 2.0 - y), argb(v.color), argb(v.color_to), still])])
+        d.run(p, PAINT_COLOR, [argb(BLACK)])
+        let _ = d.obj(p, PAINT_SHADER, [d.make(NEW_SHADE, [jf(wide / 2.0 - x), jf(high / 2.0 + y), jf(wide / 2.0 + x), jf(high / 2.0 - y), argb(v.color), argb(v.color_to), still])])
         return
     }
     let line = v.outline > 0.0 && v.outline_color.argb != 0
-    d.run(p, PEN_COLOR, [argb(if line { v.outline_color } else { v.color })])
+    d.run(p, PAINT_COLOR, [argb(if line { v.outline_color } else { v.color })])
     if line {
-        d.run(p, PEN_STYLE, [d.constant(c"android/graphics/Paint$$Style", c"FILL_AND_STROKE", how)])
-        d.run(p, PEN_WIDTH, [jf(v.outline * 2.0 * k)])
-        d.run(p, PEN_JOIN, [d.constant(c"android/graphics/Paint$$Join", c"ROUND", c"Landroid/graphics/Paint$$Join;")])
+        d.run(p, PAINT_STYLE, [d.constant(c"android/graphics/Paint$$Style", c"FILL_AND_STROKE", how)])
+        d.run(p, PAINT_WIDTH, [jf(v.outline * 2.0 * k)])
+        d.run(p, PAINT_JOIN, [d.constant(c"android/graphics/Paint$$Join", c"ROUND", c"Landroid/graphics/Paint$$Join;")])
     }
     // Android counts light a little further than the iPhone.
     if v.glow > 0.0 && v.glow_color.argb != 0 { d.run(p, PEN_LIGHT, [jf(v.glow * 0.87 * k), 0, 0, argb(v.glow_color)]) }

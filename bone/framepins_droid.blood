@@ -4,8 +4,6 @@ namespace bone
 /// 538 follows those of `framemap.blood`.
 priv const AT_MAP_PART: u32 = 538
 
-priv const PIN_HIGH: Java = Java { at: 2929, on: c"android/graphics/Bitmap", name: c"getHeight", sig: c"()I" }
-
 /// A picture for pins. It is held. 0 when there is none of this name.
 @derive(Copy)
 pub struct MapStamp { name: u64, picture: u64, wide: i32 = 1, high: i32 = 1 }
@@ -29,7 +27,7 @@ pub fn DroidHost.map_more<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, node: u32, f
         if map_stamp_at(h.frame.maps[k], key) is .Some(_) { continue }
         let picture = map_stamp_load(h.d, name)
         h.frame.maps[k].stamps.push(MapStamp {
-            name: key, picture, wide: if picture == 0 { 1 } else { h.d.int(picture, BITMAP_WIDE, [0]) }, high: if picture == 0 { 1 } else { std.num.max(h.d.int(picture, PIN_HIGH, [0]), 1) }
+            name: key, picture, wide: if picture == 0 { 1 } else { h.d.int(picture, PIC_W, [0]) }, high: if picture == 0 { 1 } else { std.num.max(h.d.int(picture, PIC_H, [0]), 1) }
         })
     }
 }
@@ -138,7 +136,7 @@ priv fn map_group_way(m: DroidMap, g: MapGroup, scale: f32) -> (f64, f64) {
 /// Many pins as one: a disc with their number.
 priv fn map_groups_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
     let k = b.scale.to_f64()
-    d.run(b.brush, MAP_LETTERS, [map_dot(14.0 * k)])
+    d.run(b.brush, PAINT_SIZE, [map_dot(14.0 * k)])
     d.run(b.brush, PAINT_STYLE, [b.fill])
     for g in m.groups {
         if g.count < 2 { continue }
@@ -154,7 +152,7 @@ priv fn map_groups_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Uns
         d.run(b.brush, PAINT_COLOR, [m.pins[g.one].color.argb.to_u64()])
         d.run(b.canvas, MAP_CIRCLE, [map_dot(at_x), map_dot(at_y), map_dot(round), b.brush])
         d.run(b.brush, PAINT_COLOR, [0xFFFF_FFFF])
-        d.run(b.canvas, MAP_WORDS, [text, map_dot(at_x - wide / 2.0), map_dot(at_y + 5.0 * k), b.brush])
+        d.run(b.canvas, DRAW_TEXT, [text, map_dot(at_x - wide / 2.0), map_dot(at_y + 5.0 * k), b.brush])
         d.end_frame()
     }
 }

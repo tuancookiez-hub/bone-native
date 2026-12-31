@@ -14,12 +14,11 @@ priv const NET_NEW_STOP: Java = Java { at: 2142, on: c"java/util/concurrent/atom
 pub const NET_STOP_FIRST: Java = Java { at: 2143, on: c"java/util/concurrent/atomic/AtomicReference", name: c"compareAndSet", sig: c"(Ljava/lang/Object;Ljava/lang/Object;)Z" }
 pub const NET_STOP_SWAP: Java = Java { at: 2144, on: c"java/util/concurrent/atomic/AtomicReference", name: c"getAndSet", sig: c"(Ljava/lang/Object;)Ljava/lang/Object;" }
 priv const NET_END: Java = Java { at: 2145, on: c"java/net/HttpURLConnection", name: c"disconnect", sig: c"()V" }
-priv const NET_HEAD: Java = Java { at: 2146, on: c"java/net/URLConnection", name: c"getHeaderField", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
+pub const NET_HEAD: Java = Java { at: 2146, on: c"java/net/URLConnection", name: c"getHeaderField", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
 priv const NET_NEW_PILE: Java = Java { at: 2147, on: c"java/io/ByteArrayOutputStream", name: c"<init>", sig: c"()V" }
 priv const NET_PILE_ADD: Java = Java { at: 2148, on: c"java/io/ByteArrayOutputStream", name: c"write", sig: c"([BII)V" }
 priv const NET_PILE_ALL: Java = Java { at: 2149, on: c"java/io/ByteArrayOutputStream", name: c"toByteArray", sig: c"()[B" }
 pub const NET_READ: Java = Java { at: 2150, on: c"java/io/InputStream", name: c"read", sig: c"([B)I" }
-priv const NET_IN_END: Java = Java { at: 2151, on: c"java/io/InputStream", name: c"close", sig: c"()V" }
 
 /// Milliseconds until there must be a connection, and without a sign after that, when the app does not say.
 priv const NET_CONNECT: f64 = 15000.0
@@ -56,7 +55,7 @@ pub fn Droid.net_fetch(d: Droid, ask: NetAsk, stop: u64) -> NetAnswer needs { Vm
     if fault != 0 { return d.net_failed(link, fault) }
     if from == 0 { return NetAnswer { status, from: link } }
     let bytes = d.net_read_all(from, ask.most, mut fault)
-    d.run(from, NET_IN_END, [0])
+    d.run(from, STREAM_END, [0])
     if fault != 0 { return d.net_failed(link, fault) }
     if ask.most > 0 && d.count_bytes(bytes) > ask.most {
         d.run(link, NET_END, [0])

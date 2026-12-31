@@ -24,8 +24,6 @@ priv const COOKIE_DROP: Java = Java { at: 3737, on: c"java/net/CookieStore", nam
 priv const COOKIE_DROP_ALL: Java = Java { at: 3738, on: c"java/net/CookieStore", name: c"removeAll", sig: c"()Z" }
 priv const COOKIE_URI: Java = Java { at: 3739, on: c"java/net/URI", name: c"create", sig: c"(Ljava/lang/String;)Ljava/net/URI;" }
 priv const COOKIE_URI_PATH: Java = Java { at: 3740, on: c"java/net/URI", name: c"getPath", sig: c"()Ljava/lang/String;" }
-priv const COOKIE_HOW_MANY: Java = Java { at: 3741, on: c"java/util/List", name: c"size", sig: c"()I" }
-priv const COOKIE_AT: Java = Java { at: 3742, on: c"java/util/List", name: c"get", sig: c"(I)Ljava/lang/Object;" }
 priv const COOKIE_MADE: Java = Java { at: 3743, on: c"java/net/HttpCookie", name: c"<init>", sig: c"(Ljava/lang/String;Ljava/lang/String;)V" }
 priv const COOKIE_NAME: Java = Java { at: 3744, on: c"java/net/HttpCookie", name: c"getName", sig: c"()Ljava/lang/String;" }
 priv const COOKIE_VALUE: Java = Java { at: 3745, on: c"java/net/HttpCookie", name: c"getValue", sig: c"()Ljava/lang/String;" }
@@ -104,9 +102,9 @@ priv fn Droid.cookies_back(d: Droid, store: u64, k: Cookie, now: i64) needs { Vm
 /// Takes one out of all places but that of the server `but`. Where it was not, nothing happens.
 priv fn Droid.cookies_take(d: Droid, store: u64, o: u64, but: str) needs { Vm, std.Unsafe } {
     let places = d.obj(store, COOKIE_PLACES, [0])
-    for i in 0..(if places == 0 { 0 } else { d.int(places, COOKIE_HOW_MANY, [0]) }) {
+    for i in 0..(if places == 0 { 0 } else { d.int(places, LIST_SIZE, [0]) }) {
         d.frame()
-        let at = d.obj(places, COOKIE_AT, [ji(i)])
+        let at = d.obj(places, LIST_AT, [ji(i)])
         if but.len() == 0 || d.str(d.obj(at, COOKIE_URI_HOST, [0])) != but { let _ = d.yes(store, COOKIE_DROP, [at, o]) }
         d.end_frame()
     }
@@ -117,9 +115,9 @@ priv fn Droid.cookies_settle(d: Droid, store: u64, host: str) needs { Vm, std.Un
     if store == 0 || host.len() == 0 { return }
     d.frame()
     let all = d.obj(store, COOKIE_ALL, [0])
-    for i in 0..(if all == 0 { 0 } else { d.int(all, COOKIE_HOW_MANY, [0]) }) {
+    for i in 0..(if all == 0 { 0 } else { d.int(all, LIST_SIZE, [0]) }) {
         d.frame()
-        let o = d.obj(all, COOKIE_AT, [ji(i)])
+        let o = d.obj(all, LIST_AT, [ji(i)])
         let domain = d.str(d.obj(o, COOKIE_DOMAIN, [0]))
         let now = cookie_parked(host, domain)
         if now != domain { d.run(o, COOKIE_SET_DOMAIN, [d.words(now)]) }
@@ -136,9 +134,9 @@ pub fn Droid.cookies_gather(d: Droid, url: str) needs { Vm, std.Unsafe } {
     let host = d.str(d.obj(at, COOKIE_URI_HOST, [0]))
     d.cookies_settle(store, host)
     let mine = if at == 0 || store == 0 { 0 } else { d.obj(store, COOKIE_FOR, [at]) }
-    for i in 0..(if mine == 0 || host.len() == 0 { 0 } else { d.int(mine, COOKIE_HOW_MANY, [0]) }) {
+    for i in 0..(if mine == 0 || host.len() == 0 { 0 } else { d.int(mine, LIST_SIZE, [0]) }) {
         d.frame()
-        let o = d.obj(mine, COOKIE_AT, [ji(i)])
+        let o = d.obj(mine, LIST_AT, [ji(i)])
         // Before, so that another request does not miss it, and after, because some of Java's stores take it out everywhere.
         d.run(store, COOKIE_ADD, [at, o])
         d.cookies_take(store, o, host)
@@ -175,9 +173,9 @@ pub fn Droid.cookies_save(d: Droid) needs { Vm, std.Unsafe } {
     let all = d.obj(d.cookies_store(), COOKIE_ALL, [0])
     let now = d.still_long(CLOCK, [0]).to_i64()
     let w: Vec<str> = []
-    for i in 0..(if all == 0 { 0 } else { d.int(all, COOKIE_HOW_MANY, [0]) }) {
+    for i in 0..(if all == 0 { 0 } else { d.int(all, LIST_SIZE, [0]) }) {
         d.frame()
-        let k = d.cookies_read(d.obj(all, COOKIE_AT, [ji(i)]), now)
+        let k = d.cookies_read(d.obj(all, LIST_AT, [ji(i)]), now)
         if k.until > now { for s in cookie_words(k) { w.push(s.clone()) } }
         d.end_frame()
     }
@@ -199,9 +197,9 @@ pub fn Droid.cookies_line(d: Droid, url: str) -> str needs { Vm, std.Unsafe } {
     if fault != 0 || map == 0 { return "" }
     let list = d.obj(map, COOKIE_IN_MAP, [d.words("Cookie")])
     let out = ""
-    for i in 0..(if list == 0 { 0 } else { d.int(list, COOKIE_HOW_MANY, [0]) }) {
+    for i in 0..(if list == 0 { 0 } else { d.int(list, LIST_SIZE, [0]) }) {
         if out.len() > 0 { out.push("; ") }
-        out.push(d.str(d.obj(list, COOKIE_AT, [ji(i)])))
+        out.push(d.str(d.obj(list, LIST_AT, [ji(i)])))
     }
     out
 }
@@ -233,9 +231,9 @@ pub fn DroidHost.cookies_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, arg
         let path = if at == 0 { "/" } else { d.str(d.obj(at, COOKIE_URI_PATH, [0])) }
         if path.len() == 0 { path = "/" }
         let list: Vec<Cookie> = []
-        for i in 0..(if all == 0 { 0 } else { d.int(all, COOKIE_HOW_MANY, [0]) }) {
+        for i in 0..(if all == 0 { 0 } else { d.int(all, LIST_SIZE, [0]) }) {
             d.frame()
-            let o = d.obj(all, COOKIE_AT, [ji(i)])
+            let o = d.obj(all, LIST_AT, [ji(i)])
             let k = d.cookies_read(o, now)
             if t[0].len() == 0 || cookie_fits(path, k.path) { if method == "look" { list.push(move k) } else if t[1].len() == 0 || k.name == t[1] { d.cookies_take(store, o, "") } }
             d.end_frame()

@@ -15,10 +15,6 @@ priv const DEVICE_LAST: Java = Java {
 }
 priv const DEVICE_DEAF: Java = Java { at: 1723, on: c"android/content/Context", name: c"unregisterReceiver", sig: c"(Landroid/content/BroadcastReceiver;)V" }
 priv const DEVICE_SETTING: Java = Java { at: 1724, on: c"android/provider/Settings$$System", name: c"getInt", sig: c"(Landroid/content/ContentResolver;Ljava/lang/String;I)I" }
-priv const DEVICE_ROOM: Java = Java { at: 1725, on: c"android/content/Context", name: c"getContentResolver", sig: c"()Landroid/content/ContentResolver;" }
-priv const DEVICE_PACKAGES: Java = Java { at: 1726, on: c"android/content/Context", name: c"getPackageManager", sig: c"()Landroid/content/pm/PackageManager;" }
-priv const DEVICE_PACKAGE: Java = Java { at: 1727, on: c"android/content/pm/PackageManager", name: c"getPackageInfo", sig: c"(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;" }
-priv const DEVICE_BUILD: Java = Java { at: 1728, on: c"android/content/pm/PackageInfo", name: c"getLongVersionCode", sig: c"()J" }
 
 priv fn Droid.device_filter(d: Droid, actions: Vec<str>) -> u64 needs { Vm, std.Unsafe } {
     let filter = d.make(NEW_FILTER, [0])
@@ -38,11 +34,11 @@ priv fn Droid.device_battery(d: Droid) -> str needs { Vm, std.Unsafe } {
 priv fn Droid.device_facts(d: Droid) -> str needs { Vm, std.Unsafe } {
     let text = c"Ljava/lang/String;"
     let id = d.package()
-    let info = d.obj(d.obj(d.whole(), DEVICE_PACKAGES, [0]), DEVICE_PACKAGE, [d.words(id), 0])
+    let info = d.obj(d.obj(d.whole(), PACKAGES, [0]), PACKAGE_FACTS, [d.words(id), 0])
     device_facts_say(DeviceFacts {
         model: d.str(d.constant(c"android/os/Build", c"MODEL", text)), maker: d.str(d.constant(c"android/os/Build", c"MANUFACTURER", text)), system: "Android"
         version: d.str(d.constant(c"android/os/Build$$VERSION", c"RELEASE", text)), app_version: d.str(d.held(info, c"android/content/pm/PackageInfo", c"versionName", text))
-        app_build: "${d.long(info, DEVICE_BUILD, [0])}", app_id: id
+        app_build: "${d.long(info, BUILD_NUMBER, [0])}", app_id: id
     })
 }
 
@@ -55,7 +51,7 @@ pub fn DroidHost.device_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args
     } else if method == "brightness" {
         // What `Cmds.dim` has set counts for this window alone.
         let level = if h.wake.light >= 0.0 { h.wake.light.to_f64() } else {
-            std.num.min(d.still_int(DEVICE_SETTING, [d.obj(d.whole(), DEVICE_ROOM, [0]), d.words("screen_brightness"), 128]).to_f64() / 255.0, 1.0)
+            std.num.min(d.still_int(DEVICE_SETTING, [d.obj(d.whole(), RESOLVER, [0]), d.words("screen_brightness"), 128]).to_f64() / 255.0, 1.0)
         }
         h.reply_news("device brightness [$level]")
     } else if method == "follow" {

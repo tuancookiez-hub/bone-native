@@ -4,7 +4,6 @@ namespace bone
 pub const AT_CUE: u32 = 4504
 pub const AT_TIMED: u32 = 4505
 
-priv const CUE_FILE: Java = Java { at: 2888, on: c"java/io/FileInputStream", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
 priv const CUE_CLOSE: Java = Java { at: 2889, on: c"java/util/Scanner", name: c"close", sig: c"()V" }
 priv const CUE_TRACKS: Java = Java { at: 2890, on: c"android/media/MediaPlayer", name: c"getTrackInfo", sig: c"()[Landroid/media/MediaPlayer$$TrackInfo;" }
 priv const CUE_KIND: Java = Java { at: 2891, on: c"android/media/MediaPlayer$$TrackInfo", name: c"getTrackType", sig: c"()I" }
@@ -13,16 +12,12 @@ priv const CUE_PICK: Java = Java { at: 2893, on: c"android/media/MediaPlayer", n
 priv const CUE_UNPICK: Java = Java { at: 2894, on: c"android/media/MediaPlayer", name: c"deselectTrack", sig: c"(I)V" }
 priv const CUE_HEAR: Java = Java { at: 2895, on: c"android/media/MediaPlayer", name: c"setOnTimedTextListener", sig: c"(Landroid/media/MediaPlayer$$OnTimedTextListener;)V" }
 priv const CUE_TEXT: Java = Java { at: 2896, on: c"android/media/TimedText", name: c"getText", sig: c"()Ljava/lang/String;" }
-priv const CUE_BACK: Java = Java { at: 2897, on: c"android/view/View", name: c"setBackgroundColor", sig: c"(I)V" }
 priv const SMALL_NEW: Java = Java { at: 2898, on: c"android/app/PictureInPictureParams$$Builder", name: c"<init>", sig: c"()V" }
 priv const SMALL_SHAPE: Java = Java { at: 2899, on: c"android/app/PictureInPictureParams$$Builder", name: c"setAspectRatio", sig: c"(Landroid/util/Rational;)Landroid/app/PictureInPictureParams$$Builder;" }
 priv const SMALL_DONE: Java = Java { at: 2900, on: c"android/app/PictureInPictureParams$$Builder", name: c"build", sig: c"()Landroid/app/PictureInPictureParams;" }
 priv const SMALL_PART: Java = Java { at: 2901, on: c"android/util/Rational", name: c"<init>", sig: c"(II)V" }
 priv const SMALL_GO: Java = Java { at: 2902, on: c"android/app/Activity", name: c"enterPictureInPictureMode", sig: c"(Landroid/app/PictureInPictureParams;)Z" }
 priv const SMALL_IS: Java = Java { at: 2903, on: c"android/app/Activity", name: c"isInPictureInPictureMode", sig: c"()Z" }
-priv const SMALL_FRONT: Java = Java { at: 2904, on: c"android/content/Intent", name: c"addFlags", sig: c"(I)Landroid/content/Intent;" }
-priv const SMALL_PAGE: Java = Java { at: 2905, on: c"android/app/Activity", name: c"getIntent", sig: c"()Landroid/content/Intent;" }
-priv const SMALL_OPEN: Java = Java { at: 2906, on: c"android/app/Activity", name: c"startActivity", sig: c"(Landroid/content/Intent;)V" }
 
 /// With `film_dress` and when the film is ready: what the app wants of subtitles.
 pub fn DroidHost.film_more<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
@@ -43,7 +38,7 @@ pub fn DroidHost.film_more<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm,
 }
 
 priv fn film_file_droid(d: Droid, link: str) -> str needs { Vm, std.Unsafe } {
-    let from = if link.starts_with("asset:") { d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(link[6..link.len()])]) } else { d.make(CUE_FILE, [d.words(frame_file(d, link))]) }
+    let from = if link.starts_with("asset:") { d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(link[6..link.len()])]) } else { d.make(FILE_IN, [d.words(frame_file(d, link))]) }
     // Android has written into its log that there is none.
     if from == 0 { return "" }
     let scan = d.make(NEW_SCANNER, [from, d.words("UTF-8")])
@@ -100,7 +95,7 @@ pub fn DroidHost.film_cue<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, 
         label = d.hold(d.make(NEW_TEXT, [d.get(D_ACTIVITY)]))
         h.frame.films[k].cue_label = label
         d.run(label, TEXT_COLOR, [0xFFFF_FFFF])
-        d.run(label, CUE_BACK, [0x9900_0000])
+        d.run(label, BACK_COLOR, [0x9900_0000])
         d.run(label, TEXT_ALIGN, [ji(17)])
         let side = ji((6.0 * k_dots).round().to_i32())
         d.run(label, PADDING, [side, ji((2.0 * k_dots).round().to_i32()), side, ji((2.0 * k_dots).round().to_i32())])
@@ -144,7 +139,7 @@ pub fn DroidHost.film_small<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) 
     let me = d.get(D_ACTIVITY)
     if !on {
         // Android has no way back but to open the app.
-        if h.frame.films[k].small == 2 { d.run(me, SMALL_OPEN, [d.obj(d.obj(me, SMALL_PAGE, [0]), SMALL_FRONT, [ji(0x2002_0000)])]) }
+        if h.frame.films[k].small == 2 { d.run(me, GO, [d.obj(d.obj(me, PAGE_INTENT, [0]), INTENT_FLAGS, [ji(0x2002_0000)])]) }
         return true
     }
     if h.frame.films[k].small != 0 || !h.frame.films[k].ready { return false }

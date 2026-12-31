@@ -1,10 +1,6 @@
 /// Small sounds on Android: each is a short track of its own, played as a sound of the phone's buttons.
 namespace bone
 
-priv const BLIP_NEW_USE: Java = Java { at: 2030, on: c"android/media/AudioAttributes$$Builder", name: c"<init>", sig: c"()V" }
-priv const BLIP_USE_FOR: Java = Java { at: 2031, on: c"android/media/AudioAttributes$$Builder", name: c"setUsage", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
-priv const BLIP_USE_KIND: Java = Java { at: 2032, on: c"android/media/AudioAttributes$$Builder", name: c"setContentType", sig: c"(I)Landroid/media/AudioAttributes$$Builder;" }
-priv const BLIP_USE_DONE: Java = Java { at: 2033, on: c"android/media/AudioAttributes$$Builder", name: c"build", sig: c"()Landroid/media/AudioAttributes;" }
 priv const NEW_FORM: Java = Java { at: 2034, on: c"android/media/AudioFormat$$Builder", name: c"<init>", sig: c"()V" }
 priv const FORM_KIND: Java = Java { at: 2035, on: c"android/media/AudioFormat$$Builder", name: c"setEncoding", sig: c"(I)Landroid/media/AudioFormat$$Builder;" }
 priv const FORM_RATE: Java = Java { at: 2036, on: c"android/media/AudioFormat$$Builder", name: c"setSampleRate", sig: c"(I)Landroid/media/AudioFormat$$Builder;" }
@@ -37,7 +33,7 @@ pub fn DroidHost.blip_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> Did n
     }
     let all = blip_samples(n[0].to_u64(), n[1], n[2])
     // 13: a sound of the phone's own buttons and pages. 4: neither music nor speech.
-    let use_as = d.obj(d.obj(d.obj(d.make(BLIP_NEW_USE, [0]), BLIP_USE_FOR, [ji(13)]), BLIP_USE_KIND, [ji(4)]), BLIP_USE_DONE, [0])
+    let use_as = d.obj(d.obj(d.obj(d.make(NEW_USE, [0]), USE_FOR, [ji(13)]), USE_KIND, [ji(4)]), USE_DONE, [0])
     // Numbers with a point, one side.
     let form = d.obj(d.obj(d.obj(d.obj(d.make(NEW_FORM, [0]), FORM_KIND, [ji(4)]), FORM_RATE, [ji(RATE.to_i32())]), FORM_SIDES, [ji(4)]), FORM_DONE, [0])
     let track = d.make(NEW_TRACK, [use_as, form, ji(all.len().to_i32() * 4), 0, 0])

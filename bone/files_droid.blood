@@ -1,44 +1,33 @@
 /// Files on Android. `Droid.files_work` runs on the thread of its line, see `off_droid.blood`. Its Java methods have the places 3210 to 3239.
 namespace bone
 
-priv const FILES_HOME: Java = Java { at: 3210, on: c"android/content/Context", name: c"getFilesDir", sig: c"()Ljava/io/File;" }
-priv const FILES_CACHE: Java = Java { at: 3211, on: c"android/content/Context", name: c"getCacheDir", sig: c"()Ljava/io/File;" }
-priv const FILES_AT: Java = Java { at: 3212, on: c"java/io/File", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
-priv const FILES_MAKE: Java = Java { at: 3213, on: c"java/io/File", name: c"mkdirs", sig: c"()Z" }
-priv const FILES_THERE: Java = Java { at: 3214, on: c"java/io/File", name: c"exists", sig: c"()Z" }
 priv const FILES_IS_FOLDER: Java = Java { at: 3215, on: c"java/io/File", name: c"isDirectory", sig: c"()Z" }
-priv const FILES_LONG: Java = Java { at: 3216, on: c"java/io/File", name: c"length", sig: c"()J" }
 priv const FILES_NAMES: Java = Java { at: 3217, on: c"java/io/File", name: c"list", sig: c"()[Ljava/lang/String;" }
-priv const FILES_DROP: Java = Java { at: 3218, on: c"java/io/File", name: c"delete", sig: c"()Z" }
-priv const FILES_PATH: Java = Java { at: 3219, on: c"java/io/File", name: c"toPath", sig: c"()Ljava/nio/file/Path;" }
-priv const FILES_READ: Java = Java { at: 3220, on: c"java/nio/file/Files", name: c"readAllBytes", sig: c"(Ljava/nio/file/Path;)[B" }
 priv const FILES_COPY: Java = Java { at: 3221, on: c"java/nio/file/Files", name: c"copy", sig: c"(Ljava/nio/file/Path;Ljava/nio/file/Path;[Ljava/nio/file/CopyOption;)Ljava/nio/file/Path;" }
 priv const FILES_MOVE: Java = Java { at: 3222, on: c"java/nio/file/Files", name: c"move", sig: c"(Ljava/nio/file/Path;Ljava/nio/file/Path;[Ljava/nio/file/CopyOption;)Ljava/nio/file/Path;" }
 priv const FILES_OUT: Java = Java { at: 3223, on: c"java/io/FileOutputStream", name: c"<init>", sig: c"(Ljava/lang/String;Z)V" }
 priv const FILES_IS_LINK: Java = Java { at: 3224, on: c"java/nio/file/Files", name: c"isSymbolicLink", sig: c"(Ljava/nio/file/Path;)Z" }
 priv const FILES_CLIP: Java = Java { at: 3225, on: c"android/content/ClipData", name: c"newRawUri", sig: c"(Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;" }
 priv const FILES_SET_CLIP: Java = Java { at: 3226, on: c"android/content/Intent", name: c"setClipData", sig: c"(Landroid/content/ClipData;)V" }
-priv const FILES_FLAGS: Java = Java { at: 3227, on: c"android/content/Intent", name: c"addFlags", sig: c"(I)Landroid/content/Intent;" }
-priv const FILES_PUT_URI: Java = Java { at: 3228, on: c"android/content/Intent", name: c"putExtra", sig: c"(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;" }
 priv const FILES_ENCODE: Java = Java { at: 3229, on: c"android/net/Uri", name: c"encode", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
 
 pub fn Droid.files_folder(d: Droid, room: FileRoom) -> str needs { Vm, std.Unsafe } {
     let me = d.get(D_ACTIVITY)
     match room {
-        .Own => "${d.str(d.obj(me, FILES_HOME, [0]))}/bone_files"
-        .Temp => "${d.str(d.obj(me, FILES_CACHE, [0]))}/bone_temp"
-        .Picked => "${d.str(d.obj(me, FILES_HOME, [0]))}/picked"
-        .Parts => "${d.str(d.obj(me, FILES_CACHE, [0]))}/bone_parts"
+        .Own => "${d.str(d.obj(me, FILES_DIR, [0]))}/bone_files"
+        .Temp => "${d.str(d.obj(me, CACHE_DIR, [0]))}/bone_temp"
+        .Picked => "${d.str(d.obj(me, FILES_DIR, [0]))}/picked"
+        .Parts => "${d.str(d.obj(me, CACHE_DIR, [0]))}/bone_parts"
         // `bone.Share` in tools/classes.blood reads there.
-        .Shares => "${d.str(d.obj(me, FILES_CACHE, [0]))}/bone_shares"
+        .Shares => "${d.str(d.obj(me, CACHE_DIR, [0]))}/bone_shares"
     }
 }
 
-pub fn Droid.files_at(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.make(FILES_AT, [d.words(path)]) }
+pub fn Droid.files_at(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.make(NEW_FILE, [d.words(path)]) }
 
-pub fn Droid.files_path(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.files_at(path), FILES_PATH, [0]) }
+pub fn Droid.files_path(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.files_at(path), FILE_PATH, [0]) }
 
-pub fn Droid.files_make_folder(d: Droid, path: str) needs { Vm, std.Unsafe } { let _ = d.yes(d.files_at(path), FILES_MAKE, [0]) }
+pub fn Droid.files_make_folder(d: Droid, path: str) needs { Vm, std.Unsafe } { let _ = d.yes(d.files_at(path), FILE_FOLDER, [0]) }
 
 /// What a Java error says of itself.
 priv fn files_why_fault(text: str) -> FileWhy {
@@ -52,9 +41,9 @@ priv fn files_why_fault(text: str) -> FileWhy {
 /// How large it is and whether it is a folder, or None when there is nothing.
 pub fn Droid.files_look(d: Droid, path: str) -> Option<(u64, bool)> needs { Vm, std.Unsafe } {
     let f = d.files_at(path)
-    if !d.yes(f, FILES_THERE, [0]) { return .None }
+    if !d.yes(f, FILE_THERE, [0]) { return .None }
     let is_folder = d.yes(f, FILES_IS_FOLDER, [0])
-    .Some((if is_folder { 0u64 } else { std.num.max(d.long(f, FILES_LONG, [0]), 0).to_u64() }, is_folder))
+    .Some((if is_folder { 0u64 } else { std.num.max(d.long(f, FILE_LONG, [0]), 0).to_u64() }, is_folder))
 }
 
 /// The names in a folder.
@@ -77,7 +66,7 @@ pub fn Droid.files_drop(d: Droid, path: str) -> bool needs { Vm, std.Unsafe } {
     d.end_frame()
     for name in names { let _ = d.files_drop("$path/$name") }
     d.frame()
-    let ok = d.yes(d.files_at(path), FILES_DROP, [0])
+    let ok = d.yes(d.files_at(path), FILE_GONE, [0])
     d.end_frame()
     ok
 }
@@ -89,7 +78,7 @@ pub fn Droid.files_move(d: Droid, from: str, to: str, mut fault: u64) -> bool ne
 }
 
 pub fn Droid.files_copy(d: Droid, from: str, to: str, mut fault: u64) -> bool needs { Vm, std.Unsafe } {
-    let _ = d.yes(d.files_at(to), FILES_DROP, [0])
+    let _ = d.yes(d.files_at(to), FILE_GONE, [0])
     d.still_attempt(FILES_COPY, JAVA_STILL_OBJECT, [d.files_path(from), d.files_path(to), pick_no(d, c"java/nio/file/CopyOption")], mut fault) != 0
 }
 
@@ -110,7 +99,7 @@ pub fn Droid.files_work(d: Droid, j: OffJob) -> str needs { Vm, std.Unsafe } {
         let .Some(it) = d.files_look(path) else { return files_failed(what, t[0], .Missing) }
         if it.1 { return files_failed(what, t[0], .Broken) }
         if it.0 > FILES_MOST { return files_failed(what, t[0], .TooLarge) }
-        let data = d.still_attempt(FILES_READ, JAVA_STILL_OBJECT, [d.files_path(path)], mut fault)
+        let data = d.still_attempt(FILE_READ, JAVA_STILL_OBJECT, [d.files_path(path)], mut fault)
         if data == 0 { return files_failed(what, t[0], files_why_fault(d.str(fault))) }
         return files_read_says(t[0], d.read_bytes(data, d.count_bytes(data)), t[1] == "t")
     }
@@ -138,7 +127,7 @@ pub fn Droid.files_work(d: Droid, j: OffJob) -> str needs { Vm, std.Unsafe } {
         let bytes = files_given(t[1], t[2])
         if bytes.len() > FILES_MOST { return files_failed(what, t[0], .TooLarge) }
         d.files_make_folder(files_above(path))
-        let _ = d.yes(d.files_at(part), FILES_DROP, [0])
+        let _ = d.yes(d.files_at(part), FILE_GONE, [0])
         if what == "add" && !(d.files_look(path) is .None) {
             if !d.files_copy(path, part, mut fault) { return files_failed(what, t[0], files_why_fault(d.str(fault))) }
         }
@@ -147,7 +136,7 @@ pub fn Droid.files_work(d: Droid, j: OffJob) -> str needs { Vm, std.Unsafe } {
         let _ = d.attempt(out, OUT_WRITE, JAVA_NOTHING, [d.bytes(bytes)], mut fault)
         d.run(out, OUT_CLOSE, [0])
         if fault == 0 && d.files_move(part, path, mut fault) { return files_done(what, t[0]) }
-        let _ = d.yes(d.files_at(part), FILES_DROP, [0])
+        let _ = d.yes(d.files_at(part), FILE_GONE, [0])
         return files_failed(what, t[0], files_why_fault(d.str(fault)))
     }
     if what == "share" && t.len() == 2 {
@@ -175,7 +164,7 @@ pub fn Droid.files_work(d: Droid, j: OffJob) -> str needs { Vm, std.Unsafe } {
             from = part.clone()
         }
         if d.files_move(from, to, mut fault) { return files_done(what, t[1]) }
-        if what == "copy" { let _ = d.yes(d.files_at(part), FILES_DROP, [0]) }
+        if what == "copy" { let _ = d.yes(d.files_at(part), FILE_GONE, [0]) }
         return files_failed(what, t[1], files_why_fault(d.str(fault)))
     }
     files_failed(what, t[0], .Broken)
@@ -194,10 +183,10 @@ pub fn Droid.files_share(d: Droid, mut w: Wire, text: str) needs { Vm, std.Unsaf
     let go = d.make(NEW_INTENT, [d.words("android.intent.action.SEND")])
     let ending = pick_ending(t[1])
     let _ = d.obj(go, INTENT_TYPE, [d.words(if ending.len() > 0 { pick_mime(d, ending) } else { "application/octet-stream" })])
-    let _ = d.obj(go, FILES_PUT_URI, [d.words("android.intent.extra.STREAM"), uri])
+    let _ = d.obj(go, INTENT_URI, [d.words("android.intent.extra.STREAM"), uri])
     d.run(go, FILES_SET_CLIP, [d.still(FILES_CLIP, [d.words(t[1]), uri])])
     // Whoever gets it may read this one file.
-    let _ = d.obj(go, FILES_FLAGS, [ji(1)])
+    let _ = d.obj(go, INTENT_FLAGS, [ji(1)])
     let fault: u64 = 0
     let _ = d.attempt(d.get(D_ACTIVITY), GO, JAVA_NOTHING, [d.still(CHOOSER, [go, 0])], mut fault)
     say_news(mut w, if fault == 0 { files_done("share", t[0]) } else { files_failed("share", t[0], .Broken) })

@@ -5,10 +5,6 @@ namespace bone
 
 priv const TURN_BY: Java = Java { at: 2864, on: c"android/view/ViewPropertyAnimator", name: c"rotation", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
 priv const TIE_START: Java = Java { at: 2865, on: c"android/view/ViewPropertyAnimator", name: c"start", sig: c"()V" }
-priv const TIE_X: Java = Java { at: 2866, on: c"android/view/ViewPropertyAnimator", name: c"translationX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
-priv const TIE_WIDE: Java = Java { at: 2867, on: c"android/view/ViewPropertyAnimator", name: c"scaleX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
-priv const TIE_HIGH: Java = Java { at: 2868, on: c"android/view/ViewPropertyAnimator", name: c"scaleY", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
-priv const TIE_HOW: Java = Java { at: 2869, on: c"android/view/ViewPropertyAnimator", name: c"setInterpolator", sig: c"(Landroid/animation/TimeInterpolator;)Landroid/view/ViewPropertyAnimator;" }
 priv const TIE_CURVE: Java = Java { at: 2870, on: c"android/view/animation/PathInterpolator", name: c"<init>", sig: c"(Landroid/graphics/Path;)V" }
 
 /// About as long as Android's own keyboard takes.
@@ -42,13 +38,13 @@ priv fn DroidHost.glide_moves<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
     d.frame()
     let a = d.obj(o, MOVE_BY, [0])
     let _ = d.obj(a, MOVE_ALPHA, [jf(clear)])
-    let _ = d.obj(a, TIE_X, [jf(s.move_x * k)])
+    let _ = d.obj(a, GLIDE_X, [jf(s.move_x * k)])
     let _ = d.obj(a, MOVE_Y, [jf(s.move_y * k)])
-    let _ = d.obj(a, TIE_WIDE, [jf(s.scale)])
-    let _ = d.obj(a, TIE_HIGH, [jf(s.scale)])
+    let _ = d.obj(a, GLIDE_WIDE, [jf(s.scale)])
+    let _ = d.obj(a, GLIDE_HIGH, [jf(s.scale)])
     let _ = d.obj(a, TURN_BY, [jf(s.rotate)])
     let _ = d.obj(a, MOVE_TIME, [(how.lasts() * 1000.0).round().to_u64()])
-    let _ = d.obj(a, TIE_HOW, [d.tie_curve(how)])
+    let _ = d.obj(a, GLIDE_HOW, [d.tie_curve(how)])
     // At once, so that it begins from where the view is now, whatever is set in the same moment.
     d.run(a, TIE_START, [0])
     d.end_frame()

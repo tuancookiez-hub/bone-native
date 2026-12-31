@@ -1,24 +1,16 @@
 /// The free canvas on Android, see `sketch.blood`. Android keeps the list of what to draw (`Picture`), and its graphics card draws it, so it stays sharp when it grows.
 namespace bone
 
-priv const SKETCH_SAVE: Java = Java { at: 2838, on: c"android/graphics/Canvas", name: c"save", sig: c"()I" }
-priv const SKETCH_MOVE: Java = Java { at: 2839, on: c"android/graphics/Canvas", name: c"translate", sig: c"(FF)V" }
 priv const SKETCH_TURN: Java = Java { at: 2840, on: c"android/graphics/Canvas", name: c"rotate", sig: c"(F)V" }
 priv const SKETCH_SIZE: Java = Java { at: 2841, on: c"android/graphics/Canvas", name: c"scale", sig: c"(FF)V" }
-priv const SKETCH_CLIP: Java = Java { at: 2842, on: c"android/graphics/Canvas", name: c"clipPath", sig: c"(Landroid/graphics/Path;)Z" }
 priv const SKETCH_PART: Java = Java { at: 2843, on: c"android/graphics/Canvas", name: c"saveLayerAlpha", sig: c"(Landroid/graphics/RectF;I)I" }
-priv const SKETCH_LETTERS: Java = Java { at: 2844, on: c"android/graphics/Canvas", name: c"drawText", sig: c"(Ljava/lang/String;FFLandroid/graphics/Paint;)V" }
 priv const SKETCH_PICTURE: Java = Java { at: 2845, on: c"android/graphics/Canvas", name: c"drawBitmap", sig: c"(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/RectF;Landroid/graphics/Paint;)V" }
 priv const SKETCH_BOX: Java = Java { at: 2846, on: c"android/graphics/RectF", name: c"<init>", sig: c"(FFFF)V" }
-pub const SKETCH_SHADER: Java = Java { at: 2847, on: c"android/graphics/Paint", name: c"setShader", sig: c"(Landroid/graphics/Shader;)Landroid/graphics/Shader;" }
 priv const SKETCH_EFFECT: Java = Java { at: 2848, on: c"android/graphics/Paint", name: c"setPathEffect", sig: c"(Landroid/graphics/PathEffect;)Landroid/graphics/PathEffect;" }
 priv const SKETCH_DASHES: Java = Java { at: 2849, on: c"android/graphics/DashPathEffect", name: c"<init>", sig: c"([FF)V" }
-priv const SKETCH_FACE: Java = Java { at: 2850, on: c"android/graphics/Paint", name: c"setTypeface", sig: c"(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;" }
-priv const SKETCH_TALL: Java = Java { at: 2851, on: c"android/graphics/Paint", name: c"setTextSize", sig: c"(F)V" }
 priv const SKETCH_GAP: Java = Java { at: 2852, on: c"android/graphics/Paint", name: c"setLetterSpacing", sig: c"(F)V" }
 priv const SKETCH_SIDE: Java = Java { at: 2853, on: c"android/graphics/Paint", name: c"setTextAlign", sig: c"(Landroid/graphics/Paint$$Align;)V" }
 priv const SKETCH_DIGITS: Java = Java { at: 2854, on: c"android/graphics/Paint", name: c"setFontFeatureSettings", sig: c"(Ljava/lang/String;)V" }
-priv const SKETCH_STRAIGHT: Java = Java { at: 2855, on: c"android/graphics/LinearGradient", name: c"<init>", sig: c"(FFFF[I[FLandroid/graphics/Shader$$TileMode;)V" }
 priv const SKETCH_ROUND: Java = Java { at: 2856, on: c"android/graphics/RadialGradient", name: c"<init>", sig: c"(FFF[I[FLandroid/graphics/Shader$$TileMode;)V" }
 
 /// The pictures of the assets that a canvas has drawn. They are few, and drawing them again needs them at once.
@@ -33,7 +25,7 @@ pub fn DroidHost.sketch_draw<S, Msg>(mut h: DroidHost<S, Msg>, canvas: u64, i: u
     let r = SketchReader {}
     let _ = r.num(text)
     let _ = r.num(text)
-    let _ = d.int(canvas, SKETCH_SAVE, [0])
+    let _ = d.int(canvas, SAVE_PLACE, [0])
     d.run(canvas, SKETCH_SIZE, [jf(h.env.scale), jf(h.env.scale)])
     let open: u32 = 1
     while r.next(text) is .Some(one) {
@@ -44,7 +36,7 @@ pub fn DroidHost.sketch_draw<S, Msg>(mut h: DroidHost<S, Msg>, canvas: u64, i: u
             .Fill { path, holes, with } => {
                 let way = d.path_of(path, 1.0)
                 if holes { d.run(way, PATH_FILL, [d.constant(c"android/graphics/Path$$FillType", c"EVEN_ODD", c"Landroid/graphics/Path$$FillType;")]) }
-                if with.kind == 0 { d.run(brush, PAINT_COLOR, [with.colors[0].argb.to_u64()]) } else { let _ = d.obj(brush, SKETCH_SHADER, [d.sketch_flow(with)]) }
+                if with.kind == 0 { d.run(brush, PAINT_COLOR, [with.colors[0].argb.to_u64()]) } else { let _ = d.obj(brush, PAINT_SHADER, [d.sketch_flow(with)]) }
                 d.run(canvas, DRAW_PATH, [way, brush])
             }
             .Stroke { path, color, line } => {
@@ -70,26 +62,26 @@ pub fn DroidHost.sketch_draw<S, Msg>(mut h: DroidHost<S, Msg>, canvas: u64, i: u
             }
             .Text { text, x, y, align, style } => {
                 d.run(brush, PAINT_COLOR, [style.color.argb.to_u64()])
-                let _ = d.obj(brush, SKETCH_FACE, [h.font(style)])
-                d.run(brush, SKETCH_TALL, [jf(style.font_size)])
+                let _ = d.obj(brush, PAINT_FACE, [h.font(style)])
+                d.run(brush, PAINT_SIZE, [jf(style.font_size)])
                 if style.letter_spacing != 0.0 { d.run(brush, SKETCH_GAP, [jf(style.letter_spacing / style.font_size)]) }
                 if style.tabular { d.run(brush, SKETCH_DIGITS, [d.words("tnum")]) }
                 let side = if align == 1 { c"CENTER" } else if align == 2 { c"RIGHT" } else { c"LEFT" }
                 d.run(brush, SKETCH_SIDE, [d.constant(c"android/graphics/Paint$$Align", side, c"Landroid/graphics/Paint$$Align;")])
-                d.run(canvas, SKETCH_LETTERS, [d.words(text), jf(x), jf(y), brush])
+                d.run(canvas, DRAW_TEXT, [d.words(text), jf(x), jf(y), brush])
             }
             .Image { name, x, y, w, h: tall } => {
                 let picture = h.sketch_picture(name)
                 if picture != 0 { d.run(canvas, SKETCH_PICTURE, [picture, 0, d.make(SKETCH_BOX, [jf(x), jf(y), jf(x + w), jf(y + tall)]), brush]) }
             }
             .Clip { path } => {
-                let _ = d.int(canvas, SKETCH_SAVE, [0])
-                let _ = d.yes(canvas, SKETCH_CLIP, [d.path_of(path, 1.0)])
+                let _ = d.int(canvas, SAVE_PLACE, [0])
+                let _ = d.yes(canvas, CLIP_PATH, [d.path_of(path, 1.0)])
                 open += 1
             }
             .Push { to } => {
-                let _ = if to.opacity < 1.0 { d.int(canvas, SKETCH_PART, [0, ji((to.opacity * 255.0).round().to_i32())]) } else { d.int(canvas, SKETCH_SAVE, [0]) }
-                d.run(canvas, SKETCH_MOVE, [jf(to.x), jf(to.y)])
+                let _ = if to.opacity < 1.0 { d.int(canvas, SKETCH_PART, [0, ji((to.opacity * 255.0).round().to_i32())]) } else { d.int(canvas, SAVE_PLACE, [0]) }
+                d.run(canvas, SHIFT_PLACE, [jf(to.x), jf(to.y)])
                 d.run(canvas, SKETCH_TURN, [jf(to.turn)])
                 d.run(canvas, SKETCH_SIZE, [jf(to.scale), jf(to.scale)])
                 open += 1
@@ -108,7 +100,7 @@ priv fn Droid.sketch_flow(d: Droid, with: SketchPaint) -> u64 needs { Vm, std.Un
     let colors: Vec<i32> = []
     for c in with.colors { colors.push(c.argb.to_i32()) }
     let edge = d.constant(c"android/graphics/Shader$$TileMode", c"CLAMP", c"Landroid/graphics/Shader$$TileMode;")
-    if with.kind == 1 { return d.make(SKETCH_STRAIGHT, [jf(with.a), jf(with.b), jf(with.c), jf(with.d), d.ints(colors), d.floats(with.places), edge]) }
+    if with.kind == 1 { return d.make(NEW_FLOW, [jf(with.a), jf(with.b), jf(with.c), jf(with.d), d.ints(colors), d.floats(with.places), edge]) }
     d.make(SKETCH_ROUND, [jf(with.a), jf(with.b), jf(std.num.max(with.c, 0.01)), d.ints(colors), d.floats(with.places), edge])
 }
 

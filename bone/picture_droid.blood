@@ -12,12 +12,10 @@ priv const FADE_OF: Java = Java { at: 2663, on: c"android/animation/ObjectAnimat
 priv const FADE_LONG: Java = Java { at: 2664, on: c"android/animation/ValueAnimator", name: c"setDuration", sig: c"(J)Landroid/animation/ValueAnimator;" }
 priv const FADE_GO: Java = Java { at: 2665, on: c"android/animation/ValueAnimator", name: c"start", sig: c"()V" }
 priv const PICTURE_SCALED: Java = Java { at: 2666, on: c"android/graphics/Bitmap", name: c"createScaledBitmap", sig: c"(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;" }
-priv const REEL_FILE: Java = Java { at: 2667, on: c"android/graphics/ImageDecoder", name: c"createSource", sig: c"(Ljava/io/File;)Landroid/graphics/ImageDecoder$$Source;" }
 priv const REEL_ASSET: Java = Java { at: 2668, on: c"android/graphics/ImageDecoder", name: c"createSource", sig: c"(Landroid/content/res/AssetManager;Ljava/lang/String;)Landroid/graphics/ImageDecoder$$Source;" }
 priv const REEL_DECODE: Java = Java { at: 2669, on: c"android/graphics/ImageDecoder", name: c"decodeDrawable", sig: c"(Landroid/graphics/ImageDecoder$$Source;)Landroid/graphics/drawable/Drawable;" }
 priv const REEL_OFTEN: Java = Java { at: 2670, on: c"android/graphics/drawable/AnimatedImageDrawable", name: c"setRepeatCount", sig: c"(I)V" }
 priv const REEL_GO: Java = Java { at: 2671, on: c"android/graphics/drawable/AnimatedImageDrawable", name: c"start", sig: c"()V" }
-priv const REEL_PATH: Java = Java { at: 2672, on: c"java/io/File", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
 /// False when the person switched the phone's animations off.
 pub const MOTION_ON: Java = Java { at: 2673, on: c"android/animation/ValueAnimator", name: c"areAnimatorsEnabled", sig: c"()Z" }
 
@@ -159,7 +157,7 @@ pub fn Droid.reel_reads(d: Droid, at: u64) needs { Vm, std.Unsafe } {
     let j = job_at(at)
     d.frame()
     let name = d.item(j.words, 0)
-    let source = if j.status == 1 { d.still(REEL_ASSET, [d.obj(d.get(D_ACTIVITY), ASSETS, [0]), name]) } else { d.still(REEL_FILE, [d.make(REEL_PATH, [name])]) }
+    let source = if j.status == 1 { d.still(REEL_ASSET, [d.obj(d.get(D_ACTIVITY), ASSETS, [0]), name]) } else { d.still(IMAGE_IN, [d.make(NEW_FILE, [name])]) }
     let reel = if source == 0 { 0 } else { d.still(REEL_DECODE, [source]) }
     // Anything that does not move is another kind of drawable.
     if reel != 0 && d.str(reel).contains("AnimatedImageDrawable") {

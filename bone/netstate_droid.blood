@@ -8,7 +8,6 @@ priv const EYE_HEARS: Java = Java { at: 3660, on: c"android/net/ConnectivityMana
 priv const EYE_WAY: Java = Java { at: 3661, on: c"android/net/NetworkCapabilities", name: c"hasTransport", sig: c"(I)Z" }
 priv const EYE_CAN: Java = Java { at: 3662, on: c"android/net/NetworkCapabilities", name: c"hasCapability", sig: c"(I)Z" }
 priv const EYE_SAVES: Java = Java { at: 3663, on: c"android/net/ConnectivityManager", name: c"getRestrictBackgroundStatus", sig: c"()I" }
-priv const EYE_NOW: Java = Java { at: 3664, on: c"android/net/ConnectivityManager", name: c"getActiveNetwork", sig: c"()Landroid/net/Network;" }
 
 /// The first page is there. It lives as long as the app's process.
 pub fn DroidHost.net_open<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
@@ -18,7 +17,7 @@ pub fn DroidHost.net_open<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs {
     let net = d.system("connectivity")
     if h.eye.watch != 0 { d.run(net, EYE_HEARS, [h.eye.watch, d.get(D_HANDLER)]) }
     // Android is silent about a network that is not there.
-    if d.obj(net, EYE_NOW, [0]) == 0 { h.net_changed(mut w, net_says(NetState {})) }
+    if d.obj(net, NET_NOW, [0]) == 0 { h.net_changed(mut w, net_says(NetState {})) }
 }
 
 pub fn DroidHost.net_look<S, Msg>(mut h: DroidHost<S, Msg>) -> Did {

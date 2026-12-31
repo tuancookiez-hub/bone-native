@@ -935,7 +935,7 @@ pub fn DroidHost.control_context<S, Msg>(h: DroidHost<S, Msg>, slot: u64) -> u64
     let me = h.d.get(D_ACTIVITY)
     if h.app.view.tree.on_dark(h.nodes[slot], h.env.dark) { return me }
     let style = pick_style(h.d, c"Theme_DeviceDefault_Light")
-    if style == 0 { me } else { h.d.make(DATE_THEME, [me, ji(style)]) }
+    if style == 0 { me } else { h.d.make(NEW_LOOK, [me, ji(style)]) }
 }
 
 /// Android's own switch is almost white on white while it is off. So its groove is grey then, and has the phone's own color while it is on.

@@ -17,19 +17,16 @@ priv const ACTS_KEY: i32 = 0x7F0B_0001
 /// The numbers of the views that are read in an order.
 priv const FIRST_ID: i32 = 0x0100_0000
 
-priv const PUT_NOTE: Java = Java { at: 2680, on: c"android/view/View", name: c"setTag", sig: c"(ILjava/lang/Object;)V" }
-priv const TAKE_NOTE: Java = Java { at: 2681, on: c"android/view/View", name: c"getTag", sig: c"(I)Ljava/lang/Object;" }
+pub const PUT_NOTE: Java = Java { at: 2680, on: c"android/view/View", name: c"setTag", sig: c"(ILjava/lang/Object;)V" }
+pub const TAKE_NOTE: Java = Java { at: 2681, on: c"android/view/View", name: c"getTag", sig: c"(I)Ljava/lang/Object;" }
 priv const READ_AFTER: Java = Java { at: 2682, on: c"android/view/View", name: c"setAccessibilityTraversalAfter", sig: c"(I)V" }
 priv const DO_ABOVE: Java = Java { at: 2683, on: c"android/view/View$$AccessibilityDelegate", name: c"performAccessibilityAction", sig: c"(Landroid/view/View;ILandroid/os/Bundle;)Z" }
 priv const SPAN_TONGUE: Java = Java { at: 2684, on: c"android/text/style/LocaleSpan", name: c"<init>", sig: c"(Ljava/util/Locale;)V" }
-priv const TONGUE_OF: Java = Java { at: 2685, on: c"java/util/Locale", name: c"forLanguageTag", sig: c"(Ljava/lang/String;)Ljava/util/Locale;" }
 priv const READER_ON: Java = Java { at: 2686, on: c"android/view/accessibility/AccessibilityManager", name: c"isTouchExplorationEnabled", sig: c"()Z" }
 priv const HEAR_READER: Java = Java {
     at: 2687, on: c"android/view/accessibility/AccessibilityManager", name: c"addTouchExplorationStateChangeListener"
     sig: c"(Landroid/view/accessibility/AccessibilityManager$$TouchExplorationStateChangeListener;)Z"
 }
-priv const READER_WORDS: Java = Java { at: 2692, on: c"android/content/Context", name: c"getResources", sig: c"()Landroid/content/res/Resources;" }
-priv const READER_WORD_ID: Java = Java { at: 2690, on: c"android/content/res/Resources", name: c"getIdentifier", sig: c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I" }
 priv const READER_WORD: Java = Java { at: 2691, on: c"android/content/res/Resources", name: c"getString", sig: c"(I)Ljava/lang/String;" }
 priv const CONTRAST: Java = Java { at: 2688, on: c"android/app/UiModeManager", name: c"getContrast", sig: c"()F" }
 
@@ -102,8 +99,8 @@ pub fn DroidHost.reader_clears<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, node: u
     h.parts[slot].reads = sum
     let d = h.d
     // Android's own word for it, in the person's language.
-    let all = d.obj(d.get(D_ACTIVITY), READER_WORDS, [0])
-    let id = d.int(all, READER_WORD_ID, [d.words("searchview_description_clear"), d.words("string"), d.words("android")])
+    let all = d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0])
+    let id = d.int(all, RES_ID, [d.words("searchview_description_clear"), d.words("string"), d.words("android")])
     d.run(o, PUT_NOTE, [ji(ACTS_KEY), if id == 0 { d.words("Clear") } else { d.obj(all, READER_WORD, [ji(id)]) }])
     d.run(o, SET_DELEGATE, [d.reader_helper(slot, named.to_u64())])
     true
@@ -167,7 +164,7 @@ pub fn DroidHost.reader_news<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, abou
 }
 
 /// The language that all of a text is written in.
-pub fn Droid.tongue_span(d: Droid, code: str) -> u64 needs { Vm, std.Unsafe } { d.make(SPAN_TONGUE, [d.still(TONGUE_OF, [d.words(code)])]) }
+pub fn Droid.tongue_span(d: Droid, code: str) -> u64 needs { Vm, std.Unsafe } { d.make(SPAN_TONGUE, [d.still(LOCALE_OF, [d.words(code)])]) }
 
 /// After each layout, when all views are there: the orders in which things are read. Android goes by numbers that the views have.
 pub fn DroidHost.reader_orders<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
