@@ -99,6 +99,6 @@ tap "page/settings"
 - Without a `say` the app fills the whole picture. Tablet pictures for Google never have a headline, because Google advises against text there that is not in the app.
 - `--only apple`, `--look dark` and `--browser FILE` are for a single run.
 
-**They come from the preview and not from a phone.** Everything is where it is on the phone, but the letters are those of your computer, and switches and other controls look a little different. A map, a film or the camera is only a box there, and the command says when one is in a picture. Apple wants pictures that show the app in use as it is ([guideline 2.3.3](https://developer.apple.com/help/app-review/guideline-reference/2-3-3-screenshots)), so put them beside a phone or a simulator before you use them.
+**They come from the preview and not from a phone.** Everything is where it is on the phone, but the iPhone's letters are those of a free font of the same width, and switches and other controls are drawn after the real ones. A map, a film or the camera is only a box there, and the command says when one is in a picture. Apple wants pictures that show the app in use as it is ([guideline 2.3.3](https://developer.apple.com/help/app-review/guideline-reference/2-3-3-screenshots)), so put them beside a phone or a simulator before you use them.
 
 Not made: Google's wide picture of 1024 by 500, which it requires, and pictures for the iPhone Duo, which Apple wants from April 2027 on for apps built with iOS 27.1 or later.

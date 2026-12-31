@@ -46,6 +46,10 @@ SOFTWARE.
 
 `Anton-Regular.ttf` is Anton, under the SIL Open Font License 1.1: see `examples/ink/assets/fonts/Anton-OFL.txt`.
 
+## Fonts of the preview in the browser
+
+They are in `tools/live/fonts` and in no app. `inter.woff2` is Inter 4.1, Copyright 2016 The Inter Project Authors, changed by `fit.py` so that its letters are as wide as those of the iPhone. `roboto.woff2` and `roboto-italic.woff2` are Roboto 3.016, Copyright 2011 The Roboto Project Authors, with fewer letters. Both are under the SIL Open Font License 1.1: see `inter-license.txt` and `roboto-license.txt` there.
+
 ## wasm3
 
 Only apps that take updates (`v.updates`) contain [wasm3](https://github.com/wasm3/wasm3). It is not in this repository: `tools/ota/fetch.py` fetches it.
