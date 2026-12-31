@@ -196,7 +196,9 @@ pub fn guarded(env: u64, at: u64, kind: u64, what: u64, args: u64) -> u64 {
             let gives = keep(what, args)
             return if gives == 0 { 1 } else { gives }
         }
-        if pass(d, (kind & 0xFFFF_FFFF).to_u32(), what, args, kind & bone.WAITED != 0) { 1 } else { 2 }
+        let did: u64 = if pass(d, (kind & 0xFFFF_FFFF).to_u32(), what, args, kind & bone.WAITED != 0) { 1 } else { 2 }
+        if bone.HAS_CRASH_SEND && did == 1 { provide { bone.CrashKit } { let _ = std.hot.try_with_box_mut<App, ()>(d.get(bone.D_APP)) { mut it => it.host.crash_keeps() } } }
+        did
     } } }
 }
 
@@ -210,7 +212,7 @@ fn pass(d: bone.Droid, kind: u32, what: u64, args: u64, waited: bool) -> bool ne
     let free = false
     if std.hot.try_box_take<App>(box) is .Some(it) {
         free = true
-        it.host.event(kind, what, args, app.draw, app.on)
+        it.host.event(kind, what, args, app.draw, if bone.HAS_CRASH_SEND { own_on } else { app.on })
         if bone.HAS_OTA { while it.host.far.fresh.len() < bone.OTA_FRESH { it.host.far.fresh.push(app.State {}) } }
         live_after(mut it.host, kind)
         std.hot.box_put<App>(box, move it)

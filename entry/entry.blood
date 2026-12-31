@@ -104,7 +104,9 @@ pub fn hear_more(this: u64, cmd: u64, a: u64) { provide { bone.Kit, bone.PickKit
 pub fn guarded(page: u64, what: u64, a: u64, b: u64) -> u64 {
     provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls, std.Unsafe } {
         if what == bone.AT_BEGIN.to_u64() { return new_page(a) }
-        if heard(page, what.to_u32(), a, b) { 1 } else { 2 }
+        let did: u64 = if heard(page, what.to_u32(), a, b) { 1 } else { 2 }
+        if bone.HAS_CRASH_SEND && did == 1 { provide { bone.CrashKit } { let _ = std.hot.try_with_box_mut<App, ()>(bone.owner(page)) { mut it => it.host.crash_keeps() } } }
+        did
     }
 }
 
@@ -135,7 +137,7 @@ fn heard(page: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, bone.Pi
         return true
     }
     let .Some(it) = std.hot.try_box_take<App>(box) else { return false }
-    it.host.event(what, a, b, app.draw, app.on)
+    it.host.event(what, a, b, app.draw, if bone.HAS_CRASH_SEND { own_on } else { app.on })
     if bone.HAS_OTA { while it.host.far.fresh.len() < bone.OTA_FRESH { it.host.far.fresh.push(app.State {}) } }
     live_after(mut it.host, what)
     std.hot.box_put<App>(box, move it)

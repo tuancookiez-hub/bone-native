@@ -1,0 +1,306 @@
+/// Sends the reports of `crash.blood` to an address that the app's developer names in Info.plist:
+///
+///     <key>BoneCrashURL</key><string>https://crashes.example.com/</string>
+///
+/// That key is all, and without it nothing of this is in an app. At the next start after a fault the report goes there: what stopped, the place in the code, the
+/// versions of the app, of Bone Native and of the system, the model of the phone, its language, the time, and the names of the app's last messages without what was
+/// in them. No name, nothing that the person typed, and no number by which a phone could be known again. `tools/crashes.py` is the other end, `bone crashes`.
+///
+/// With `BoneCrashAsk` nothing goes before the person has said yes, and an app may offer a switch at any time:
+///
+///     cmds.crashes_allow(true)
+///
+/// The app hears nothing of the sending, and nothing of it can hold the app up: at most three reports go in a day, one after the other. What finds no internet waits
+/// on the phone for a later start, five at the most, and the same fault only once.
+///
+/// All of it runs in `Runtime`, by the two calls that both phones know anyway: the storage and a request.
+namespace bone
+
+/// So many go in 24 hours, and so many wait.
+priv const CRASH_DAILY: u64 = 3
+priv const CRASH_WAIT: u64 = 5
+pub const CRASH_DAY: i64 = 86_400_000
+/// Under this name they lie in the storage of `Cmds.save`.
+priv const CRASH_KEPT: str = "bone.crashes"
+
+/// Whether reports may be sent from now on, also after the next start. `false` throws away what waits. Without `BoneCrashAsk` they are allowed until an app says no.
+pub fn Cmds.crashes_allow<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("crashes", if on { "allow" } else { "forbid" }, "[]") }
+
+/// What waits to be sent. `CrashBook` in parts.blood holds it, which is empty in an app that sends nothing.
+pub struct CrashPost {
+    /// The numbers of the two calls that may be on their way, or 0.
+    load: u32 = 0
+    going: u32 = 0
+    /// What the phone kept is here, and: nothing more is sent before the next start.
+    read: bool = false
+    over: bool = false
+    /// "yes", "no", or "" while nobody has said anything.
+    may: str = ""
+    /// When the present 24 hours began, and how many went in them.
+    day: i64 = 0
+    sent: u64 = 0
+    /// Each with the sum of its fault, by which it is known again.
+    waits: Vec<(str, str)> = []
+    /// The names of the last messages with how often each came in a row, and whether the file does not know the newest.
+    last: Vec<(str, u64)> = []
+    fresh: bool = true
+}
+
+pub fn CrashPost.text(p: CrashPost) -> str {
+    let w: Vec<str> = ["1", p.may.clone(), "${p.day}", "${p.sent}"]
+    for one in p.waits {
+        w.push(one.0.clone())
+        w.push(one.1.clone())
+    }
+    off_list(w)
+}
+
+/// The storage has answered. What the app said meanwhile counts more, and what came meanwhile goes to the end.
+pub fn CrashPost.wear(mut p: CrashPost, text: str) {
+    p.read = true
+    let w = list_words(text)
+    if w.len() < 4 || w[0] != "1" { return }
+    p.day = std.num.parse_i64(w[2]) ?? 0
+    p.sent = std.num.parse_u64(w[3]) ?? 0
+    if p.may == "no" { return }
+    if p.may.len() == 0 { p.may = w[1].clone() }
+    let fresh = std.mem.take(mut p.waits)
+    let i: u64 = 4
+    while i + 1 < w.len() {
+        p.add(w[i], w[i + 1])
+        i += 2
+    }
+    for one in fresh { p.add(one.0, one.1) }
+}
+
+pub fn CrashPost.add(mut p: CrashPost, sum: str, letter: str) {
+    // The first ones say most: what stops an app at each start would push out everything else.
+    if p.may == "no" || p.waits.len() >= CRASH_WAIT || (p.waits.any { one => one.0 == sum }) { return }
+    p.waits.push((sum.clone(), letter.clone()))
+}
+
+/// Whether the first one that waits may go now. Then it counts, whatever becomes of it.
+pub fn CrashPost.goes(mut p: CrashPost, now: i64, ask: bool) -> bool {
+    if !p.read || p.over || p.going != 0 || p.waits.is_empty() || p.may == "no" || ask && p.may != "yes" { return false }
+    // Also when the clock was put back.
+    if now < p.day || now - p.day >= CRASH_DAY {
+        p.day = now
+        p.sent = 0
+    }
+    if p.sent >= CRASH_DAILY { return false }
+    p.sent += 1
+    true
+}
+
+/// The server has answered, or nobody has.
+pub fn CrashPost.went(mut p: CrashPost, status: u32) {
+    p.going = 0
+    if status == 0 || status == 429 || status >= 500 {
+        // It waits for the next start.
+        p.over = true
+        return
+    }
+    // It is there, or this server will never want it.
+    let first = true
+    p.waits.retain { one =>
+        let stays = !first
+        first = false
+        stays
+    }
+}
+
+/// The report as it is sent, from the news of `crash_read`: behind the seven words of a crash stand the language, the version of Bone Native and the last messages.
+pub fn crash_letter(news: str) -> Option<(str, str)> {
+    let .Some(c) = read_crash(news) else { return .None }
+    let w = list_words(news)
+    let (language, bone, last) = if w.len() > 9 { (w[7].clone(), w[8].clone(), w[9].clone()) } else { ("", "", "") }
+    let kind = match c.kind {
+        .Stop => "stop"
+        .Signal => "signal"
+        .Exception => "exception"
+    }
+    let names: Vec<str> = []
+    for n in last.split(" ") { if n.len() > 0 { names.push(n.clone()) } }
+    let out = "{\"form\":1,\"id\":${quoted(CRASH_APP)},\"kind\":\"$kind\",\"name\":${quoted(c.name)},\"text\":${quoted(c.text)},\"time\":${c.time},\"app\":${quoted(c.app)}"
+    out.push(",\"bone\":${quoted(bone)},\"system\":${quoted(c.system)},\"phone\":${quoted(c.phone)},\"language\":${quoted(language)},\"last\":${off_list(names)}}")
+    .Some(("${std.hash.fnv1a("${c.app} ${c.name} ${c.text}")}", out))
+}
+
+// ---------------------------------------------------------------- in the app
+
+priv fn Runtime.crash_call<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, answers: bool, module: str, method: str, args: str) -> u32 {
+    if answers { r.token += 1 }
+    let token: u32 = if answers { r.token } else { 0 }
+    r.out.word(OP_CALL)
+    r.out.word(token)
+    r.out.str(module)
+    r.out.str(method)
+    r.out.str(args)
+    token
+}
+
+/// The app starts: what was kept is asked for.
+pub fn Runtime.crash_begins<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    let at = r.crashes.post()
+    if at == 0 { return }
+    let token = r.crash_call(true, "storage", "get", off_list([CRASH_KEPT.clone()]))
+    std.hot.with_box_mut<CrashPost, ()>(at) { mut p => p.load = token }
+}
+
+/// News from the phone, of which the app hears too.
+pub fn Runtime.crash_comes<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, news: str) {
+    let at = r.crashes.post()
+    if at == 0 { return }
+    let .Some(one) = crash_letter(news) else { return }
+    std.hot.with_box_mut<CrashPost, ()>(at) { mut p => p.add(one.0, one.1) }
+    r.crash_turn(true)
+}
+
+/// `Cmds.crashes_allow`.
+pub fn Runtime.crash_allows<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, method: str) {
+    let at = r.crashes.post()
+    if at == 0 { return }
+    std.hot.with_box_mut<CrashPost, ()>(at) { mut p =>
+        p.may = if method == "allow" { "yes" } else { "no" }
+        if method != "allow" { p.waits.clear() }
+    }
+    r.crash_turn(true)
+}
+
+/// Whether an answer belongs to this part. Then the app does not hear it.
+pub fn Runtime.crash_answer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, token: u32, status: u32, body: str) -> bool {
+    let at = r.crashes.post()
+    if at == 0 || token == 0 { return false }
+    let mine = std.hot.with_box_mut<CrashPost, u32>(at) { mut p =>
+        if token == p.load {
+            p.load = 0
+            // Something came before the storage had answered, and is not kept yet.
+            let more = !p.waits.is_empty() || p.may.len() > 0
+            p.wear(body)
+            if more { 2 } else { 1 }
+        } else if token == p.going {
+            p.went(status)
+            2
+        } else { 0 }
+    }
+    if mine != 0 { r.crash_turn(mine == 2) }
+    mine != 0
+}
+
+/// Sends the next one when that may be, and keeps what has changed. Before the storage has answered nothing is written into it.
+priv fn Runtime.crash_turn<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, changed: bool) {
+    let at = r.crashes.post()
+    let now = r.now
+    let (read, goes, letter) = std.hot.with_box_mut<CrashPost, (bool, bool, str)>(at) { mut p =>
+        let goes = p.goes(now, CRASH_ASK)
+        (p.read, goes, if goes { p.waits[0].1.clone() } else { "" })
+    }
+    if !read || !changed && !goes { return }
+    // First what is kept: when the app stops while it sends, that has counted all the same.
+    let text = std.hot.with_box_mut<CrashPost, str>(at) { mut p => p.text() }
+    let _ = r.crash_call(false, "storage", "set", off_list([CRASH_KEPT.clone(), move text]))
+    if !goes { return }
+    let ask = Request { url: CRASH_URL.clone(), method: "POST", body: move letter, headers: [("Content-Type", "application/json")], timeout: 20.0 }
+    let token = r.crash_call(true, "http", "fetch", ask.to_json())
+    std.hot.with_box_mut<CrashPost, ()>(at) { mut p => p.going = token }
+}
+
+// ---------------------------------------------------------------- the last messages
+
+/// Behind the report in the file of `crash.blood` lie the names of the last messages: how long the text is, and the text. In front of the file stands which box they
+/// are in, because after a stop nobody can ask the app any more.
+priv const CRASH_LAST: i64 = 8192
+priv const CRASH_LASTS: u64 = 8
+priv const CRASH_NAME_MOST: u64 = 48
+priv const CRASH_BOX: i64 = 16
+
+/// Before the app hears a message. The front doors call this with the name alone: see `own_on` that tools/names.py writes.
+pub fn Cmds.crash_note<Msg>(mut c: Cmds<Msg>, name: str) {
+    let at = c.crashes.post()
+    if at != 0 { std.hot.with_box_mut<CrashPost, ()>(at) { mut p => p.note(name) } }
+}
+
+pub fn CrashPost.note(mut p: CrashPost, name: str) {
+    let n = p.last.len()
+    p.fresh = true
+    if n > 0 && p.last[n - 1].0 == name {
+        p.last[n - 1].1 += 1
+        return
+    }
+    if n >= CRASH_LASTS { let _ = p.last.remove(0) catch { _ => ("", 0u64) } }
+    p.last.push((name.clone(), 1u64))
+}
+
+/// Such as "Add Tick*12 Save", the last one at the end.
+pub fn CrashPost.lasts(p: CrashPost) -> str {
+    let out: Vec<str> = []
+    for one in p.last {
+        let name = if one.0.len() > CRASH_NAME_MOST { one.0[0..CRASH_NAME_MOST].clone() } else { one.0.clone() }
+        out.push(if one.1 > 1 { "$name*${one.1}" } else { name })
+    }
+    std.text.join(out, " ")
+}
+
+/// After each piece of news that brought the app a message, so that they are there also when the phone's own code ends the app.
+pub fn Runtime.crash_keeps<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) needs { CrashKit } { crash_lasts_put(r.crashes.post()) }
+
+priv fn crash_lasts_put(at: u64) needs { CrashKit } {
+    if at == 0 { return }
+    let found = std.hot.try_with_box_mut<CrashPost, (bool, str)>(at) { mut p =>
+        (p.fresh, if p.fresh { p.lasts() } else { "" })
+    }
+    let .Some(one) = found else { return }
+    if !one.0 { return }
+    let text = std.bytes.of_str(one.1)
+    // The first time before any message, so that the box is known when the first one stops the app.
+    let box: [u64; 1] = [at]
+    // An iPhone opens the file a moment after the start.
+    if CrashKit.write_at(CRASH_FILE, box, 8, CRASH_BOX) != 8 { return }
+    let long: [u64; 1] = [text.len()]
+    let _ = CrashKit.write_at(CRASH_FILE, long, 8, CRASH_LAST)
+    let _ = CrashKit.write_bytes(CRASH_FILE, text, text.len(), CRASH_LAST + 8)
+    let _ = std.hot.try_with_box_mut<CrashPost, ()>(at) { mut p => p.fresh = false }
+}
+
+/// Blood has stopped the app. Called by `crash_stop`.
+priv fn crash_lasts_stop() needs { CrashKit } {
+    let box: [u64; 1] = [0]
+    if CrashKit.read_at(CRASH_FILE, mut box, 8, CRASH_BOX) == 8 { crash_lasts_put(box[0]) }
+}
+
+priv fn crash_lasts(fd: i32) -> str needs { CrashKit } {
+    let long: [u64; 1] = [0]
+    if CrashKit.read_at(fd, mut long, 8, CRASH_LAST) != 8 || long[0] > 1000 { return "" }
+    crash_piece(fd, CRASH_LAST + 8, long[0])
+}
+
+// ---------------------------------------------------------------- tests
+
+/// In a test: the reports that the app has sent, as they went to the server.
+pub fn Test.crashes_sent<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>) -> Vec<str> { t.screen.letters.clone() }
+
+/// A test plays the storage and the server for this part by itself, so that `t.reply("storage", ..)` is for the calls of the app.
+pub fn Test.crash_replies<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    for _ in 0..32 {
+        let at = t.screen.calls.len()
+        for i in 0..t.screen.calls.len() {
+            let c = t.screen.calls[i].args.clone()
+            if at == t.screen.calls.len() && (c.starts_with("[${quoted(CRASH_KEPT)}") || c.starts_with("[${quoted(CRASH_URL)},")) { at = i }
+        }
+        if at == t.screen.calls.len() { return }
+        let c = t.screen.calls.remove(at) catch { _ => return }
+        let w = list_words(c.args)
+        if c.module == "storage" && c.method == "set" {
+            if w.len() == 2 { t.screen.letters_kept = w[1].clone() }
+            continue
+        }
+        let news = Wire {}
+        if c.module == "storage" {
+            say_reply(mut news, c.token, true, 0, t.screen.letters_kept)
+        } else {
+            t.screen.letters.push(net_ask(w).body.clone())
+            say_reply(mut news, c.token, true, 204, "")
+        }
+        t.step(news)
+    }
+}

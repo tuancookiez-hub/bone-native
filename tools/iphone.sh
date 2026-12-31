@@ -44,8 +44,8 @@ fi
 parts=build/$kind/parts; rm -rf $parts; mkdir -p $parts; extra=()
 # First, because the alarm adds to it.
 cp "$app/Info.plist" "$out/Info.plist"
-# Updates from this computer, for trying them: iOS wants to know of an address without https.
-if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$out/Info.plist"; fi
+# Updates from this computer, or reports of crashes to it, for trying them: iOS wants to know of an address without https.
+if [ -n "${BONE_UPDATE_LOCAL:-}${BONE_CRASH_LOCAL:-}" ]; then plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$out/Info.plist"; fi
 # What Apple wants to have in there for some of our keys, see tools/features.py. After the line above, which would take the keys of BonePins away.
 python3 tools/features.py plist "$app/Info.plist" "$out/Info.plist"
 export KIND=$kind SDK=$sdk TRIPLE=$triple OUT="$PWD/$out" PARTS="$PWD/$parts" APP="$app"

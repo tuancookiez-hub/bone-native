@@ -29,6 +29,8 @@ pub struct Cmds<Msg> {
     offset: i64 = 0
     tongue: Tongue = Tongue {}
     marks: Marks = Marks {}
+    /// For the names of the last messages, see crash_send.blood. Empty in an app that sends no reports.
+    crashes: CrashBook = CrashBook {}
 }
 
 pub fn Cmds.time<Msg>(c: Cmds<Msg>) -> i64 { c.now }

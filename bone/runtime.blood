@@ -98,6 +98,8 @@ pub struct Runtime<S, Msg> {
     missed: Vec<str> = []
     /// For the inspector and the recorder of `bone dev`, otherwise empty.
     look: LookIn<Msg> = LookIn<Msg> {}
+    /// Reports of crashes that wait to be sent, see crash_send.blood. Empty in an app that sends none.
+    crashes: CrashBook = CrashBook {}
 }
 
 pub struct Native {
@@ -157,6 +159,7 @@ pub fn Runtime.hear<S: std.Storable, Msg: std.Clone + std.Storable>(
         if kind == EV_START {
             r.env = Env.read(mut src, input)
             r.start()
+            if HAS_CRASH_SEND { r.crash_begins() }
         } else if kind == EV_ENV {
             let fold = r.env.fold
             r.env = Env.read(mut src, input)
@@ -198,6 +201,7 @@ pub fn Runtime.hear<S: std.Storable, Msg: std.Clone + std.Storable>(
             let ok = src.word(input) != 0
             let status = src.word(input)
             let body = src.str(input)
+            if HAS_CRASH_SEND && r.crash_answer(token, status, body) { continue }
             r.answer(token, ok, status, body, draw, on)
         } else if kind == EV_REDRAW {
             r.dirty = true
@@ -214,6 +218,7 @@ pub fn Runtime.hear<S: std.Storable, Msg: std.Clone + std.Storable>(
             if at != NONE { r.dispatch(r.view.msgs[at.to_u64()].clone(), on) }
         } else if kind == EV_NEWS {
             let text = src.str(input)
+            if HAS_CRASH_SEND && text.starts_with("crash ") { r.crash_comes(text) }
             if (HAS_ICON || HAS_SHARED || HAS_DROP) && text.starts_with(CAME_MARK) {
                 let rest = text[1..text.len()].clone()
                 r.ask_view(Probe { kind: P_CAME, text: move rest }, draw, on)
@@ -305,6 +310,7 @@ pub fn Runtime.dispatch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     while !queue.is_empty() && turns < 1000 {
         turns += 1
         let cmds = Cmds<Msg> { now: r.now, offset: r.offset, tongue: r.env.tongue, marks: r.env.marks }
+        if HAS_CRASH_SEND { cmds.crashes = r.crashes }
         for m in move queue {
             r.look_msg(m)
             on(mut r.state, move m, mut cmds)
@@ -1071,6 +1077,10 @@ priv fn Runtime.after_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut
                 r.command(id, C_SCROLL_TO, "[$x,$to,$animated]")
             }
             .Call { module, method, args } => {
+                if HAS_CRASH_SEND && module == "crashes" {
+                    r.crash_allows(method)
+                    continue
+                }
                 r.out.word(OP_CALL)
                 r.out.word(0)
                 r.out.str(module)

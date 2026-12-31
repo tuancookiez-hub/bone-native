@@ -223,7 +223,7 @@ if kept:
         rules += (f'  <domain-config cleartextTrafficPermitted="false">\n    <domain includeSubdomains="{str(below).lower()}">{server}</domain>\n    <pin-set>\n'
                   + "".join(f'      <pin digest="SHA-256">{k}</pin>\n' for k in keys) + "    </pin-set>\n  </domain-config>\n")
     # With this file Android looks no more at usesCleartextTraffic, which tools/android.sh sets for trying updates from this computer.
-    if os.environ.get("BONE_UPDATE_LOCAL"):
+    if os.environ.get("BONE_UPDATE_LOCAL") or os.environ.get("BONE_CRASH_LOCAL"):
         rules = '  <base-config cleartextTrafficPermitted="true"/>\n' + rules
     to = pathlib.Path(sys.argv[4]) / "xml/bone_net.xml"
     to.parent.mkdir(parents=True, exist_ok=True)

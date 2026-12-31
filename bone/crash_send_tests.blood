@@ -1,0 +1,87 @@
+/// What waits to be sent, without an app. The whole way is in examples/crashes.
+namespace bone
+
+const DAY: i64 = 1_767_258_000_000
+
+test "without internet a report waits for the next start" {
+    let p = CrashPost {}
+    p.add("a", "first")
+    assert !p.goes(1000, false)
+    p.wear("")
+    assert p.goes(1000, false)
+    p.going = 7
+    assert !p.goes(1000, false)
+    p.went(0)
+    assert p.waits.len() == 1 && !p.goes(1000, false)
+    let next = CrashPost {}
+    next.wear(p.text())
+    assert next.waits.len() == 1 && next.waits[0].1 == "first" && next.goes(2000, false)
+    next.went(204)
+    assert next.waits.is_empty() && next.sent == 2
+}
+
+test "three go in a day, five wait, and the same fault only once" {
+    let p = CrashPost { read: true }
+    for name in ["a", "a", "b", "c", "d", "e", "f"] { p.add(name, name) }
+    assert p.waits.len() == 5
+    let n: u64 = 0
+    while p.goes(DAY, false) { n += 1; p.went(200) }
+    assert n == 3 && p.waits.len() == 2
+    assert !p.goes(DAY + CRASH_DAY - 1, false)
+    assert p.goes(DAY + CRASH_DAY, false)
+    // The clock was put back.
+    p.sent = 3
+    assert p.goes(10, false)
+}
+
+test "a server that does not want it gets it once, one that is busy again" {
+    let p = CrashPost { read: true }
+    p.add("a", "a")
+    p.went(503)
+    assert p.waits.len() == 1 && p.over
+    p.went(400)
+    assert p.waits.is_empty()
+}
+
+test "who was asked counts, and a no throws all of it away" {
+    let p = CrashPost {}
+    p.add("a", "a")
+    p.wear("")
+    assert !p.goes(1, true)
+    p.may = "yes"
+    assert p.goes(1, true)
+    let kept = p.text()
+    let q = CrashPost { may: "no" }
+    q.wear(kept)
+    assert q.waits.is_empty() && q.may == "no"
+    q.add("b", "b")
+    assert q.waits.is_empty()
+    let broken = CrashPost {}
+    broken.wear("[\"1\",\"yes\",\"x\"")
+    broken.wear("nonsense \"")
+    assert broken.waits.is_empty() && broken.may == ""
+}
+
+test "a report has the last messages, and is JSON whatever is in it" {
+    let news = crash_news(Crash { kind: .Signal, name: "SIG\"SEGV\"", text: "app+0x12\nmore\\", time: 5, app: "1 (2)", system: "iOS 26.1", phone: "iPhone17,1" })
+    let whole = "${news[0..news.len() - 1]},\"de-CH\",\"0.2.0\",\"Add Tick*12\"]"
+    let .Some(one) = crash_letter(whole) else {
+        assert false
+        return
+    }
+    let c = std.json.Cursor.new(std.bytes.of_str(one.1))
+    try {
+        assert c.field("name")?.as_str()? == "SIG\"SEGV\"" && c.field("text")?.as_str()? == "app+0x12\nmore\\" && c.field("language")?.as_str()? == "de-CH"
+        assert c.field("last")?.index(1)?.as_str()? == "Tick*12" && c.field("kind")?.as_str()? == "signal"
+    } catch { std.json.Bad { .. } => assert false }
+    assert read_crash(whole) is .Some(_)
+    assert crash_letter("alarm set") is .None
+}
+
+test "the last eight messages, and how often each came in a row" {
+    let p = CrashPost {}
+    for name in ["One", "Two", "Tick", "Tick", "Tick", "Four"] { p.note(name) }
+    assert p.lasts() == "One Two Tick*3 Four"
+    for name in ["a", "b", "c", "d", "e"] { p.note(name) }
+    assert p.lasts() == "Two Tick*3 Four a b c d e"
+}
