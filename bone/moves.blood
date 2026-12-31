@@ -474,7 +474,7 @@ priv fn Runtime.grip_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
     let (speed_x, speed_y) = r.grip.speed(r.now)
     if w.wants & M_ASIDE != 0 {
         r.aside_moves(r.grip.x - r.grip.base_x)
-        r.aside_ends(speed_x, on)
+        r.aside_ends(true, speed_x, on)
     }
     if w.wants & M_SORT != 0 {
         r.sort_moves()
@@ -482,7 +482,7 @@ priv fn Runtime.grip_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
     }
     if w.wants & M_SHEET != 0 {
         r.sheet_moves(r.grip.x - r.grip.base_x, r.grip.y - r.grip.base_y)
-        r.sheet_ends(w, speed_x, speed_y, draw, on)
+        r.sheet_ends(true, w, speed_x, speed_y, draw, on)
     }
     if HAS_GLIDE && w.wants & M_TIED != 0 { r.tie_tell(w.slot, 0.0, 0.0, true) }
     r.grip_says(.End, draw, on)
@@ -519,9 +519,9 @@ pub fn Runtime.grip_cancel<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
     if r.grip.stage == GRIP_DRAGS {
-        if r.grip.mine.wants & M_ASIDE != 0 { r.aside_ends(0.0, on) }
+        if r.grip.mine.wants & M_ASIDE != 0 { r.aside_ends(false, 0.0, on) }
         if r.grip.mine.wants & M_SORT != 0 { r.sort_ends(false, draw, on) }
-        if r.grip.mine.wants & M_SHEET != 0 { r.sheet_ends(r.grip.mine, 0.0, 0.0, draw, on) }
+        if r.grip.mine.wants & M_SHEET != 0 { r.sheet_ends(false, r.grip.mine, 0.0, 0.0, draw, on) }
         if HAS_GLIDE && r.grip.mine.wants & M_TIED != 0 { r.tie_tell(r.grip.mine.slot, 0.0, 0.0, true) }
         r.grip_says(.Cancel, draw, on)
     }
