@@ -37,23 +37,16 @@ def has(name):
 
 # ---- iPhone
 
-# The same as in tools/iphone.sh.
-# Network and, below, sqlite3 too: the linker of an app takes out what nobody calls, but that of another app, while it is being written, wants to find all of it.
-ALWAYS = ["UIKit", "Foundation", "QuartzCore", "CoreGraphics", "CoreText", "AudioToolbox", "AVFAudio", "MediaPlayer", "Network"]
+# What the framework calls beside what tools/features.py names, and below sqlite3 too: the linker of an app takes out what nobody calls, but that of another app, while it is being written, wants to find all of it.
+MORE = ["Network"]
 # For the same reason: the door to an update without a store, which a library does not have. It answers 0.
 NO_DOOR = ".globl _bone_ota_door\n.p2align 2\n_bone_ota_door:\n  mov x0, #0\n  ret\n.subsections_via_symbols\n"
-SOME = {"OTA": ["Security"], "PLAYER": ["AVFoundation", "CoreMedia"], "PHOTO": ["ImageIO"], "PICTURE": ["CoreImage"], "GIF": ["ImageIO"], "SHADE": ["Metal"], "SIGN": ["AuthenticationServices"]}
 
 
 def iphone(app, info):
     if info.get("BoneAlarm") or (app / "ios/build.sh").is_file():
         sys.exit("An alarm, and an app with its own ios/build.sh, cannot be a library yet.")
-    names = set(ALWAYS)
-    for part, more in SOME.items():
-        names |= set(more) if has(part) else set()
-    if info.get("BoneNotify"):
-        names.add("UserNotifications")
-    names |= set(re.findall(r"-framework (\S+)", tool("features", "iphone", app / "Info.plist") + " " + tool("addons", "frameworks")))
+    names = {*MORE, *re.findall(r"-framework (\S+)", tool("features", "iphone", app / "Info.plist"))}
     shutil.rmtree(OUT, ignore_errors=True)
     # In a folder with the name of the module, so that it does not meet the module.modulemap of another library.
     headers = OUT / "headers"
@@ -301,7 +294,6 @@ def android(app, info, abis):
         run("blood", "build", "droid", "--release", "--opt=" + os.environ.get("BONE_OPT", "z"), "--lto=full", "--emit", "cdylib", "--target", target, "-o", OUT / f"{abi}.so", env=env)
         libraries[abi] = (OUT / f"{abi}.so").read_bytes()
     wants = tool("features", "classes", app / "Info.plist").split()
-    wants += [want for part, want in (("TOUCHES", "box"), ("PLAYER", "player"), ("FINDS", "link"), ("BLUR", "glass"), ("READER", "reader"), ("SHARE", "share"), ("PAPER", "paper")) if has(part)]
     # This one runs here, so it needs a clang for this computer.
     env = dict(os.environ, BLOOD_CC=str(clang)) if not WINDOWS and clang and not shutil.which("clang") and "BLOOD_CC" not in os.environ else None
     run("blood", "run", "tools/classes.blood", "--", OUT / "classes.txt", *wants, env=env)

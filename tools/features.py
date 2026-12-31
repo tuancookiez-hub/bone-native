@@ -3,9 +3,9 @@
     python tools/features.py begin INFO.plist MANIFEST.xml CODE VERSION   writes the manifest from tools/AndroidManifest.xml, with the app's id and name
     python tools/features.py android INFO.plist MANIFEST.xml RES   takes out of the manifest what the app does not ask for, puts its links in, and
                                                               writes the keys of BonePins into the folder RES
-    python tools/features.py iphone INFO.plist                 prints the frameworks to link
+    python tools/features.py iphone INFO.plist                 prints what to link: Apple's frameworks for the parts, the keys and the add-ons of the app
     python tools/features.py plist INFO.plist BUILT.plist      writes into the iPhone app's own Info.plist what Apple wants for some of our keys
-    python tools/features.py classes INFO.plist                prints which Java classes tools/classes.blood should write
+    python tools/features.py classes INFO.plist                prints which Java classes tools/classes.blood should write, for the parts and the keys of the app
     python tools/features.py libs INFO.plist                   prints for what tools/libs.sh should fetch Google's libraries, or nothing
     python tools/features.py rights INFO.plist production     prints the entitlements with which the iPhone app must be signed, or nothing;
                                                               `development` is for apps that do not come from TestFlight or the App Store
@@ -19,6 +19,13 @@ from xml.sax.saxutils import escape, quoteattr
 import addon_more
 import addons
 
+# What the larger parts need, which tools/names.py has found in the app's code and written into bone/parts.blood. What a key of Info.plist asks for is below.
+# iOS checks the signatures of updates, and SQLite is in iOS itself: what begins with -l is a library.
+ALWAYS = ["UIKit", "Foundation", "QuartzCore", "CoreGraphics", "CoreText", "AudioToolbox", "AVFAudio", "MediaPlayer", "-lobjc"]
+PART_FRAMES = {"OTA": ["Security"], "PLAYER": ["AVFoundation", "CoreMedia"], "PHOTO": ["ImageIO"], "DB": ["-lsqlite3"], "PICTURE": ["CoreImage"], "SHADE": ["Metal"], "GIF": ["ImageIO"],
+               "SIGN": ["AuthenticationServices"]}
+PART_CLASSES = {"TOUCHES": "box", "PLAYER": "player", "NOTES_MORE": "notes_more", "FINDS": "link", "BLUR": "glass", "READER": "reader", "SHARE": "share", "PAPER": "paper"}
+
 SECTIONS = {"BoneCamera": "camera", "BoneLocation": "location", "BoneFace": "face", "BoneShop": "shop", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneMic": "mic", "BoneRefresh": "refresh", "BoneSave": "save", "BonePhotos": "photos", "BoneScreenshots": "screenshots"}
 FRAMES = {"BoneCamera": ["PhotosUI", "UniformTypeIdentifiers", "AVFoundation"], "BoneLocation": ["CoreLocation"], "BoneFace": ["LocalAuthentication"], "BoneMaps": ["MapKit", "CoreLocation"],
           "BoneVideo": ["AVKit", "AVFoundation", "CoreMedia"], "BoneWeb": ["WebKit"], "BoneShop": ["StoreKit"], "BonePush": ["UserNotifications"],
@@ -29,6 +36,10 @@ FRAMES = {"BoneCamera": ["PhotosUI", "UniformTypeIdentifiers", "AVFoundation"], 
 CLASSES = {"BoneAlarm": "alarm", "BoneNotify": "notes", "BoneFace": "face", "BoneCamera": "camera", "BoneWeb": "web", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneRefresh": "later"}
 LIBS = {"BoneShop": "shop", "BonePush": "push"}
 
+
+def parts():
+    """The parts that the app at hand has."""
+    return re.findall(r"HAS_(\w+): bool = true", (pathlib.Path(__file__).resolve().parent.parent / "bone/parts.blood").read_text("utf-8"))
 
 
 def pins(info):
@@ -77,8 +88,11 @@ def receives(info):
 
 phone, info = sys.argv[1], plistlib.loads(pathlib.Path(sys.argv[2]).read_bytes())
 if phone == "iphone":
-    names = sorted({f for key, list_ in FRAMES.items() if info.get(key) for f in list_})
-    print(" ".join(f"-framework {n}" for n in names))
+    has = parts()
+    names = [*ALWAYS, *(["UserNotifications"] if info.get("BoneNotify") else []), *sorted({f for key, list_ in FRAMES.items() if info.get(key) for f in list_}),
+             *sorted({f for addon in addons.brought() for f in (addon["iphone"] or {}).get("frameworks", [])}), *(f for part, list_ in PART_FRAMES.items() if part in has for f in list_)]
+    # Each of them once.
+    print(" ".join(n if n.startswith("-l") else f"-framework {n}" for n in dict.fromkeys(names)))
     sys.exit()
 
 if phone == "begin":
@@ -149,8 +163,14 @@ if phone == "rights":
         sys.stdout.write(plistlib.dumps(rights).decode())
     sys.exit()
 
-if phone in ("classes", "libs"):
-    print(" ".join(name for key, name in (CLASSES if phone == "classes" else LIBS).items() if info.get(key)))
+if phone == "libs":
+    print(" ".join(name for key, name in LIBS.items() if info.get(key)))
+    sys.exit()
+
+if phone == "classes":
+    has = parts()
+    # Days, buttons and pictures of notifications are for an app that shows some.
+    print(" ".join([name for key, name in CLASSES.items() if info.get(key)] + [name for part, name in PART_CLASSES.items() if part in has and (part != "NOTES_MORE" or info.get("BoneNotify"))]))
     sys.exit()
 
 path = pathlib.Path(sys.argv[3])
