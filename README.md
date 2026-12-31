@@ -163,7 +163,7 @@ The kits for widgets and Siri have a small part in Swift, because Apple offers t
 
 ## Known problems
 
-- **iPhone:** once in about ten runs of the test app, the text of `v.keep_state` was gone after a restart. We do not know why yet. Keep what must not be lost with `cmds.save` or in a file.
+- **iPhone:** what is new in `v.keep_state` can be lost when the app is ended within about a second after the person leaves it. In a simulator that had just started this happened in 7 of 15 tries, and in none of 75 others, 60 of which gave it three seconds or more. The older text stayed each time. Keep what must not be lost with `cmds.save` or in a file.
 - **Android:** the kit `away` told of its area in the last run in the emulator, and of none in those before. Not tried on a real phone.
 - **iPhone:** swiping back from the edge worked in earlier versions. In this one nobody has seen it, because our test tool cannot make that swipe.
 - **iPhone:** once, reading aloud did not say which word it was at.
