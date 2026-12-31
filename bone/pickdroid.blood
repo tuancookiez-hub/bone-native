@@ -221,21 +221,14 @@ priv fn pick_thread(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } { 
 
 // Files.
 
-priv fn pick_home(d: Droid) -> str needs { Vm, std.Unsafe } { "${d.str(d.obj(d.get(D_ACTIVITY), PICK_HOME, [0]))}/picked/" }
-
 /// The place in the phone of an address such as "file:picked/17-0.jpg", or nothing when it is no file.
 pub fn Droid.pick_path(d: Droid, link: str) -> str needs { Vm, std.Unsafe } {
     // Not when it leads out of the folder.
-    if link.starts_with(PICK_FOLDER) { return if files_place(link, false) is .None { "" } else { "${pick_home(d)}${link[PICK_FOLDER.len()..link.len()]}" } }
+    if link.starts_with(PICK_FOLDER) { return if files_place(link, false) is .None { "" } else { "${d.files_folder(.Picked)}/${link[PICK_FOLDER.len()..link.len()]}" } }
     if link.starts_with("file:///") { return link[7..link.len()].clone() }
     if link.starts_with("file:/") { return link[5..link.len()].clone() }
     ""
 }
-
-priv fn pick_file_at(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.make(PICK_FILE_AT, [d.words(path)]) }
-
-/// Java's name for a place, for `java.nio.file.Files`.
-priv fn pick_place(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.obj(pick_file_at(d, path), PICK_PATH, [0]) }
 
 /// An empty list, where Java wants options.
 priv fn pick_no(d: Droid, class: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
@@ -245,15 +238,15 @@ priv fn pick_no(d: Droid, class: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
 
 /// The place for a new file, and its address. `mark` tells apart those that come in the same moment.
 priv fn pick_fresh(d: Droid, mark: u64, ending: str) -> (str, str) needs { Vm, std.Unsafe } {
-    let folder = pick_home(d)
-    let _ = d.yes(pick_file_at(d, folder), PICK_FOLDERS, [0])
+    let folder = d.files_folder(.Picked)
+    d.files_make_folder(folder)
     let file = "${d.still_long(CLOCK, [0])}-$mark${if ending.len() > 0 { ".$ending" } else { "" }}"
-    ("$folder$file", "$PICK_FOLDER$file")
+    ("$folder/$file", "$PICK_FOLDER$file")
 }
 
 /// Whether a file is there and has nothing in it. A copy that failed also counts 0 bytes.
 priv fn pick_is_empty(d: Droid, path: str) -> bool needs { Vm, std.Unsafe } {
-    let all = d.still(PICK_READ_ALL, [pick_place(d, path)])
+    let all = d.still(PICK_READ_ALL, [d.files_path(path)])
     all != 0 && pick_count(d, all) == 0
 }
 
@@ -278,10 +271,10 @@ priv fn pick_fetch(d: Droid, uri: u64, mark: u64, may_empty: bool) -> str needs 
     let from = d.obj(store, PICK_IN, [uri])
     if from == 0 { return "" }
     let (path, link) = pick_fresh(d, mark, ending)
-    let bytes = d.still_long(PICK_COPY_IN, [from, pick_place(d, path), pick_no(d, c"java/nio/file/CopyOption")])
+    let bytes = d.still_long(PICK_COPY_IN, [from, d.files_path(path), pick_no(d, c"java/nio/file/CopyOption")])
     d.run(from, PICK_CLOSE_IN, [0])
     if bytes == 0 && !(may_empty && pick_is_empty(d, path)) {
-        let _ = d.yes(pick_file_at(d, path), PICK_DROP, [0])
+        let _ = d.yes(d.files_at(path), PICK_DROP, [0])
         return ""
     }
     pick_three(link, name, "$bytes")
@@ -311,7 +304,7 @@ priv fn pick_copies(d: Droid, at: u64) needs { Vm, std.Unsafe } {
         let store = d.obj(d.get(D_ACTIVITY), PICK_STORE, [0])
         // "wt": an older and longer file there must not show its end.
         let out = d.obj(store, PICK_OUT, [d.item(j.list, 0), d.words("wt")])
-        let bytes = if out == 0 { 0 } else { d.still_long(PICK_COPY_OUT, [pick_place(d, d.str(j.path)), out]) }
+        let bytes = if out == 0 { 0 } else { d.still_long(PICK_COPY_OUT, [d.files_path(d.str(j.path)), out]) }
         if out != 0 { d.run(out, OUT_CLOSE, [0]) }
         said = if bytes > 0 || out != 0 && pick_is_empty(d, d.str(j.path)) { "pick exported" } else { "pick failed export" }
         d.end_frame()
@@ -420,7 +413,7 @@ pub fn DroidHost.pick_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     let t = list_words(args)
     if method == "read" && t.len() == 1 {
         let path = d.pick_path(t[0])
-        let bytes = if path.len() == 0 { 0 } else { d.still(PICK_READ_ALL, [pick_place(d, path)]) }
+        let bytes = if path.len() == 0 { 0 } else { d.still(PICK_READ_ALL, [d.files_path(path)]) }
         let text = if bytes == 0 { 0 } else { d.make(PICK_TEXT_OF, [bytes, d.words("UTF-8")]) }
         if text == 0 {
             h.reply_news("pick failed text")
@@ -445,8 +438,8 @@ pub fn DroidHost.pick_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
             h.reply_news("pick failed export")
             return .No
         }
-        h.pick.export = if text { "${pick_home(d)}export.waiting" } else { d.pick_path(t[0]) }
-        if !text && !d.yes(pick_file_at(d, h.pick.export), PICK_THERE, [0]) {
+        h.pick.export = if text { "${d.files_folder(.Picked)}/export.waiting" } else { d.pick_path(t[0]) }
+        if !text && !d.yes(d.files_at(h.pick.export), PICK_THERE, [0]) {
             h.reply_news("pick failed export")
             return .No
         }
@@ -458,18 +451,18 @@ pub fn DroidHost.pick_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
         let _ = d.obj(go, INTENT_EXTRA, [d.words("android.intent.extra.TITLE"), d.words(name)])
         return h.pick_open(go, ASK_EXPORT, "file")
     }
-    if method == "forget" && t.len() == 1 { return if t[0].starts_with(PICK_FOLDER) && d.yes(pick_file_at(d, d.pick_path(t[0])), PICK_DROP, [0]) { .Yes } else { .No } }
+    if method == "forget" && t.len() == 1 { return if t[0].starts_with(PICK_FOLDER) && d.yes(d.files_at(d.pick_path(t[0])), PICK_DROP, [0]) { .Yes } else { .No } }
     .No
 }
 
 /// Writes a text into our folder, under another name first: there is always the old one or the new one.
 priv fn DroidHost.pick_put<S, Msg>(h: DroidHost<S, Msg>, name: str, text: str) -> bool needs { Vm, std.Unsafe } {
     let d = h.d
-    let folder = pick_home(d)
-    let _ = d.yes(pick_file_at(d, folder), PICK_FOLDERS, [0])
-    let part = "$folder$name.part"
+    let folder = d.files_folder(.Picked)
+    d.files_make_folder(folder)
+    let part = "$folder/$name.part"
     let fault: u64 = 0
-    d.still(PICK_WRITE_ALL, [pick_place(d, part), d.obj(d.words(text), TEXT_BYTES, [0]), pick_no(d, c"java/nio/file/OpenOption")]) != 0 && d.files_move(part, "$folder$name", mut fault)
+    d.still(PICK_WRITE_ALL, [d.files_path(part), d.obj(d.words(text), TEXT_BYTES, [0]), pick_no(d, c"java/nio/file/OpenOption")]) != 0 && d.files_move(part, "$folder/$name", mut fault)
 }
 
 /// Opens the phone's own camera page. It writes into a file that we made for it.
@@ -487,7 +480,7 @@ priv fn DroidHost.pick_take<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Un
         let folder = d.obj(d.get(D_ACTIVITY), PICK_OUTER, [0])
         if folder != 0 {
             d.still_run(PICK_SET_POLICY, [d.obj(d.make(PICK_POLICY, [0]), PICK_POLICY_MADE, [0])])
-            uri = d.still(PICK_URI_FILE, [pick_file_at(d, "${d.str(folder)}/${if video { "video.mp4" } else { "photo.jpg" }}")])
+            uri = d.still(PICK_URI_FILE, [d.files_at("${d.str(folder)}/${if video { "video.mp4" } else { "photo.jpg" }}")])
         }
     }
     if uri == 0 {
