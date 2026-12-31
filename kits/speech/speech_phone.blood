@@ -69,6 +69,8 @@ priv const HEARD_QUIET: u32 = 7
 priv const HEARD_LATE: u32 = 8
 /// Nobody began to listen again at once, so the speaker may go back.
 priv const HEARD_BACK: u32 = 9
+/// The last sound may still be on its way from the microphone's thread to a request, so it is let go a little later.
+priv const HEARD_FREE: u32 = 10
 
 // The news name Apple's object for the text by its address, which is only compared with those that the add-on holds.
 
@@ -152,6 +154,10 @@ pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bon
     let number = std.num.parse_u64(first) ?? 0
     if heard.what <= HEARD_ENDED {
         it.phone_read_on(heard.what, number, rest)
+        return
+    }
+    if heard.what == HEARD_FREE {
+        if number != 0 { bone.Kit.release(bone.obj(number)) }
         return
     }
     if heard.what == HEARD_BACK {
@@ -429,7 +435,7 @@ priv fn Addon.phone_close(mut it: Addon) needs { bone.Kit, Mouth, std.Unsafe } {
         Mouth.cancel(bone.obj(it.task))
         bone.Kit.release(bone.obj(it.task))
     }
-    if it.request != 0 { bone.Kit.release(bone.obj(it.request)) }
+    if it.request != 0 { bone.addon_after("speech", HEARD_FREE, 1.0, "${it.request}") }
     if it.helper != 0 { bone.Kit.release(bone.obj(it.helper)) }
     it.engine = 0
     it.task = 0

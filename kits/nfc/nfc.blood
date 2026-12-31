@@ -71,7 +71,8 @@ priv fn ready_of(text: str) -> Ready {
 priv fn read_news(text: str) -> News {
     let i = bone.addon_in(text)
     let writable = i.yes()
-    let room = i.count().to_u32()
+    // Not `count`, which never says more than the text is long.
+    let room = std.num.clamp(i.whole(), 0, 0xFFFF_FFFF).to_u32()
     .Read { notes: from_bytes(unhex(i.str())), writable, room }
 }
 

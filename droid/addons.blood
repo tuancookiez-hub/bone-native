@@ -97,11 +97,12 @@ fn addons_heard(d: bone.Droid, e: bone.Ear, name: str, args: u64) -> u64 needs {
 fn addons_result(d: bone.Droid, kind: u32, about: u64, args: u64) -> bool needs { bone.Vm, std.Unsafe } {
     let .Some(asked) = bone.addon_requested(about) else { return false }
     let box = addons_box(d)
+    let name = if kind == bone.AT_RESULT { "result" } else { "allowed" }
+    let heard = bone.AddonHeard { what: asked.1, name, args, code: (about & 0xFFFF_FFFF).to_u32().to_i32() }
     if std.hot.try_box_take<Addons>(box) is .Some(it) {
-        let name = if kind == bone.AT_RESULT { "result" } else { "allowed" }
-        let _ = addons_pass(mut it, d, asked.0, bone.AddonHeard { what: asked.1, name, args, code: (about & 0xFFFF_FFFF).to_u32().to_i32() })
+        let _ = addons_pass(mut it, d, asked.0, heard)
         std.hot.box_put<Addons>(box, move it)
-    }
+    } else { d.addon_answered_late(asked.0, heard) }
     true
 }
 

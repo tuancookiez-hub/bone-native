@@ -126,7 +126,7 @@ pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bon
         // 1: not for such notes, 2: reads and writes, 3: only reads.
         let state = i.whole()
         it.writable = state == 2
-        it.room = i.count()
+        it.room = std.num.max(i.whole(), 0).to_u64()
         if state != 2 && state != 3 { return it.finish(false, "This tag has no notes of the common form (NDEF).", "This tag cannot be used.") }
         if !it.writes {
             let block = bone.addon_block(Tags.on_read().raw(), 0)

@@ -82,7 +82,7 @@ pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }
 
 - Both are slow on purpose: a crossing is often told some minutes late, and areas below 100 metres are hit and miss.
 - **iPhone:** when the person ends the app by hand in the list of apps, iOS still begins it for areas. With `.Partly` nothing is told while the app is closed.
-- **Android:** this is Android's own watching (`addProximityAlert`), not the one of Google Play services, which would need a library. It tells while the phone is awake,
-  and from Android 8 on Android looks for the place of a closed app only a few times an hour. Somebody who drives through a small area can be missed. An app that was stopped in the
+- **Android:** this is Android's own watching (`addProximityAlert`), not the one of Google Play services, which would need a library. It tells while the phone is awake.
+  Newer Androids look for the place only every 30 minutes for this, also while the app is open, unless another app asks for the place meanwhile. `watch` itself looks once, at once. Somebody who drives through a small area can be missed. An app that was stopped in the
   settings hears nothing until it is opened again; some makers do the same to apps that are wiped away.
 - Not here: following the exact way while the app is closed.

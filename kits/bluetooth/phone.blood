@@ -245,17 +245,20 @@ priv fn thing_id(thing: u64) -> str needs { bone.Kit, Core } { bone.addon_text(C
 pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit, Core, std.Unsafe } {
     let i = bone.addon_in(heard.text)
     if heard.what == POWER {
-        let word = power_word(Core.state(bone.obj(it.center)))
-        if word == "" { return }
-        bone.addon_say("bluetooth.power", word_text(word))
+        let state = Core.state(bone.obj(it.center))
+        let word = power_word(state)
+        // 1: iOS begins anew with Bluetooth, and no connection outlives that.
+        if word == "" && state != 1 { return }
+        if word != "" { bone.addon_say("bluetooth.power", word_text(word)) }
         if word != "on" {
             // iOS forgets all connections without another word.
             it.searches = false
             for l in std.mem.take(mut it.lines) {
-                it.ended(l.id, power_why(word), l.wanted)
+                it.ended(l.id, if state == 1 { "The iPhone began anew with Bluetooth." } else { power_why(word) }, l.wanted)
                 bone.Kit.release(bone.obj(l.thing))
             }
         }
+        if word == "" { return }
         for ask in std.mem.take(mut it.early) {
             if word != "on" {
                 bone.addon_answer(ask.id, false, power_why(word))
@@ -368,6 +371,7 @@ pub fn hear_gone(this: u64, cmd: u64, center: u64, thing: u64, error: u64) { pro
 @c_fn("bluetooth_services")
 pub fn hear_services(this: u64, cmd: u64, thing: u64, error: u64) {
     provide { std.Unsafe } { provide { bone.Kit, Core } {
+        if error != 0 { return tell(CLOSED, word_text(thing_id(thing))) }
         let list = Core.services(bone.obj(thing))
         let n = if list == 0 { 0u64 } else { bone.Kit.count(bone.obj(list)) }
         for k in 0..n { Core.look_in(bone.obj(thing), 0, bone.Kit.item(bone.obj(list), k)) }

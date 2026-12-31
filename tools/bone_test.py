@@ -1,9 +1,9 @@
 """Tests of tools/bone.py and tools/doctor.py: python tools/bone_test.py"""
-import contextlib, os, pathlib, plistlib, subprocess, sys, tempfile, unittest
+import contextlib, io, os, pathlib, plistlib, subprocess, sys, tempfile, unittest
 import xml.etree.ElementTree as xml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import bone, doctor, live, replay
+import addons, bone, doctor, live, replay
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 
@@ -64,6 +64,35 @@ class Bone(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             bone.kept(work)
         self.assertEqual(file.read_bytes(), b"old")
+
+    def test_add_on_with_changes_stays(self):
+        app = self.app("mine")
+        (app / "Info.plist").write_bytes(plistlib.dumps({}))
+        there, file = app / "addons/lamp", app / "addons/lamp/lamp.blood"
+
+        def say(what, *words):
+            with contextlib.redirect_stdout(io.StringIO()):
+                return what([*words, "--yes"], lambda _: app)
+        with contextlib.redirect_stdout(io.StringIO()):
+            addons.new([str(self.at / "lamp")])
+        add = lambda: say(addons.add, str(self.at / "lamp"))
+        self.assertEqual(add(), 0)
+        self.assertEqual(add(), 0)
+        old = file.read_bytes()
+        file.write_bytes(old + b"// mine\n")
+        with self.assertRaisesRegex(addons.Wrong, "changes that are only there"):
+            add()
+        self.assertTrue(file.read_bytes().endswith(b"// mine\n"))
+        file.write_bytes(old)
+        (there / ".git").mkdir()
+        for what, name in ((addons.add, str(self.at / "lamp")), (addons.remove, "lamp")):
+            with self.assertRaisesRegex(addons.Wrong, "has a .git"):
+                say(what, name)
+        self.assertTrue((there / ".git").is_dir())
+        (there / ".git").rmdir()
+        self.assertEqual(say(addons.remove, "lamp"), 0)
+        self.assertFalse(there.exists())
+        self.assertEqual(add(), 0)
 
     def test_newest(self):
         self.assertIsNone(doctor.newest(self.at / "none"))

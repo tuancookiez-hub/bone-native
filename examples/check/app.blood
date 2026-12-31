@@ -329,6 +329,11 @@ fn heard(mut s: State, move msg: Msg, mut c: bone.Cmds<Msg>) {
 fn turned(mut s: State, on: bool, mut c: bone.Cmds<Msg>) {
     s.on = on
     let name = s.now()
+    if name == "away.watch" {
+        // Watched once more, now that the phone has moved: the kit looks for the exact place only when it begins to watch.
+        plain_begin(mut s, name, mut c)
+        return
+    }
     if name == "work.stop" && on {
         c.work_stop("long")
         c.after(1500.0, .Turn(false))
