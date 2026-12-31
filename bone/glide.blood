@@ -134,6 +134,14 @@ pub fn Tree.tied_look(t: Tree, node: u32, kind: u32, slot: u32, x: f32, y: f32) 
     .Some((s, motion_read(n, 4)))
 }
 
+/// How a node looks now that is tied to the keyboard, which is `keys` high, or to the view in the hand.
+pub fn Tree.tied_now(t: Tree, node: u32, hand: TieHand, keys: f32) -> Option<Style> {
+    if t.tied_look(node, TIE_KEYS, NONE, 0.0, keys) is .Some(look) { return .Some(look.0) }
+    if hand.slot == NONE { return .None }
+    if t.tied_look(node, TIE_FINGER, hand.slot, hand.dx, hand.dy) is .Some(look) { return .Some(look.0) }
+    .None
+}
+
 /// Runtime: tells the phone how far the finger is, without the app.
 pub fn Runtime.tie_tell<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, slot: u32, dx: f32, dy: f32, over: bool) {
     r.out.word(OP_CALL)

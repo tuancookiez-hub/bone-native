@@ -117,15 +117,10 @@ pub fn DroidHost.tie_keys<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsa
 pub fn DroidHost.tie_again<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     let t = h.app.view.tree
     for i in 0..t.nodes.len() {
-        if t.attr(i.to_u32(), K_TIED) == NONE { continue }
         let at = t.nodes[i].slot.to_u64()
         let o = h.parts[at].obj
         // The animator is at work on it and knows the end.
         if o == 0 || h.parts[at].glides && h.hand_tie.slot == NONE { continue }
-        let keys = t.tied_look(i.to_u32(), TIE_KEYS, NONE, 0.0, h.keys_high())
-        if keys is .Some(look) { h.d.place_moves(o, look.0, h.env.scale) }
-        if h.hand_tie.slot == NONE { continue }
-        let hand = t.tied_look(i.to_u32(), TIE_FINGER, h.hand_tie.slot, h.hand_tie.dx, h.hand_tie.dy)
-        if hand is .Some(look) { h.d.place_moves(o, look.0, h.env.scale) }
+        if t.tied_now(i.to_u32(), h.hand_tie, h.keys_high()) is .Some(s) { h.d.place_moves(o, s, h.env.scale) }
     }
 }
