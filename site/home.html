@@ -1,0 +1,78 @@
+<main id="main">
+<div class="hero"><div class="in">
+<div class="first">
+<h1><img src="name.webp" width="756" height="456" alt="Bone Native"></h1>
+<p class="lead">Make iPhone and Android apps in the <a href="https://blood-lang.org">Blood</a> language. You describe the screen once, and it keeps the phone's own views in step with it.</p>
+<p class="go"><a class="main" href="guide/first-app.html">Make your first app</a><a href="{GITHUB}">Code on GitHub</a></p>
+<p class="soft">Version {VERSION}, early work. <a href="https://apps.apple.com/us/app/dozewave/id6852057073">Dozewave</a>, an app made with it, is in the App Store. <a href="#limits">What it cannot do yet</a></p>
+</div>
+{PHONE}
+</div></div>
+
+<section class="whole" aria-labelledby="whole"><div class="in">
+<div class="say"><h2 id="whole">The counter above, in full</h2><p>An app is a state, the messages that change it, and a function that draws it. The same file becomes both apps, and the one in this page.</p></div>
+<div class="piece"><p><strong>The state,</strong> and what can happen to it.</p>{STATE}</div>
+<div class="piece"><p><strong>What a message changes.</strong> <code>cmds</code> asks the phone for something, here a light knock in the hand.</p>{ON}</div>
+<div class="piece"><p><strong>What the screen looks like now.</strong> It runs again after each message, and only what is different reaches the phone.</p>{DRAW}</div>
+</div></section>
+
+<section class="start" aria-labelledby="start"><div class="in">
+<h2 id="start">Three steps to an app</h2>
+<ol>
+<li><h3>Get it</h3><p>Clone it, and put its folder <code>bin</code> on your PATH. It needs <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.28">Blood 0.0.28</a>, Clang, Python 3.9 or later and, on Windows, Git.</p>
+<pre class="code" tabindex="0"><code>git clone {GITHUB}.git
+export PATH="$PWD/bone-native/bin:$PATH"</code></pre></li>
+<li><h3>Ask what is missing</h3><p>It looks at your computer and says in plain words what an iPhone build and an Android build still need.</p>
+<pre class="code" tabindex="0"><code>bone doctor</code></pre></li>
+<li><h3>Make an app and see it</h3><p>With no Mac, no Android SDK and no phone, it opens in your browser like the one above. Each time you save, it changes.</p>
+<pre class="code" tabindex="0"><code>bone new my-app --no-run
+cd my-app
+bone dev --browser</code></pre></li>
+</ol>
+<p class="after">Next: <a href="guide/first-app.html">a shopping list, step by step</a>, then <a href="guide/building.html">building it for the phones and the stores</a>. An app for the iPhone is built on a Mac with Xcode.</p>
+</div></section>
+
+<section class="can" aria-labelledby="can"><div class="in">
+<div class="say"><h2 id="can">What it can do</h2><p>Most of this was seen in the iPhone simulator and the Android emulator. <a href="{GITHUB}#what-works">The table in the README</a> says for each part where it was tried, and what was only compiled.</p></div>
+<dl>
+<dt><a href="guide/lists.html">Lists</a></dt><dd>Thousands of rows, of one height or any. Chats, grids, headings that stay, rows that are swiped aside or put in order.</dd>
+<dt><a href="guide/pages-and-sheets.html">Pages</a></dt><dd>Forward and back, sheets from below, <a href="guide/tabs.html">tabs</a>, <a href="guide/menus.html">menus</a>, two pages side by side on a tablet.</dd>
+<dt><a href="guide/motion.html">Movement</a></dt><dd>Springs, <a href="guide/gestures.html">dragging, swiping and pinching</a>, and movements that the phone does alone.</dd>
+<dt><a href="guide/text.html">Text and fields</a></dt><dd>Mixed styles, own fonts, gradients, numbers that roll. <a href="guide/forms.html">Forms</a> that check what is typed.</dd>
+<dt><a href="guide/internet.html">Internet and data</a></dt><dd>Requests, WebSockets, transfers in the background, <a href="guide/saving.html">a database, files and secrets</a>.</dd>
+<dt><a href="guide/phone.html">The phone</a></dt><dd>Camera, photos, maps, place, face and fingerprint, <a href="guide/notifications.html">notifications</a>, purchases. An app gets only the permissions it asks for.</dd>
+<dt><a href="guide/sound.html">Sound</a></dt><dd>Calculated by your app while it plays, or from a file, also with the screen off.</dd>
+<dt><a href="guide/languages.html">Everyone</a></dt><dd>Several languages with their plurals, pages that run from the right, the phone's text size, names and roles for screen readers.</dd>
+<dt><a href="guide/tests.html">Tests</a></dt><dd>Taps, typing and scrolling without a phone, on any computer.</dd>
+<dt><a href="guide/updates.html">Updates</a></dt><dd>New code without a store, signed with your key. An update that fails goes back by itself.</dd>
+</dl>
+</div></section>
+
+<section class="try" aria-labelledby="try"><div class="in">
+<h2 id="try">Try more of it here</h2>
+<ul class="works">{MORE}</ul>
+</div></section>
+
+<section class="sizes" aria-labelledby="sizes"><div class="in">
+<h2 id="sizes">The same screen in each</h2>
+<p class="lead">Megabytes, smaller is better. React Native and Flutter put an engine of their own into every app. SwiftUI and Kotlin are smaller still, because theirs is part of the phone.</p>
+<div class="charts">{BARS}</div>
+<div class="when">{WHEN}</div>
+<details><summary>All numbers, and how they were measured</summary>
+<div class="numbers">{TABLES}</div>
+{HOW}
+</details>
+</div></section>
+
+<section class="limits" aria-labelledby="limits"><div class="in">
+<h2 id="limits">Before you choose it</h2>
+<ul>
+<li><strong>It is hardly tried on real phones.</strong> We ran it on one real iPhone, with one app, and on no real Android phone. The rest is from simulators and emulators.</li>
+<li><strong>One app is in the App Store,</strong> and none in Google Play yet.</li>
+<li><strong>It will change.</strong> What an app may write can differ from version to version, and Blood itself is an early pre-alpha.</li>
+<li><strong>Purchases, push messages and VoiceOver</strong> are built, and nobody has tried them for real.</li>
+<li><strong>Phones and tablets only.</strong> The browser is for looking while you work, and not a way to publish.</li>
+</ul>
+<p>If you need any of this today, take React Native. If you only need an iPhone app and like Swift, take SwiftUI. <a href="{GITHUB}#limits">The full list of limits</a> is in the README.</p>
+</div></section>
+</main>
