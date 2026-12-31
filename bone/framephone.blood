@@ -810,7 +810,8 @@ priv fn film_play(f: FrameFilm) needs { FrameKit } {
 /// A film with sound plays also when the phone is set to silent, as everywhere. One without leaves the music of others alone. While the app's own
 /// sound plays, that one decides.
 priv fn Host.film_speaker<S, Msg>(h: Host<S, Msg>, quiet: bool) needs { Kit } {
-    if mute() || h.sound.playing { return }
+    // While the app records, another kind of sound would close the microphone.
+    if mute() || h.sound.playing || HAS_RECORD && h.record.runs { return }
     for f in h.frame.films { if quiet && !f.quiet && f.told == FILM_PLAYS { return } }
     let _ = Kit.set_category(session(), words(if quiet { "AVAudioSessionCategoryAmbient" } else { "AVAudioSessionCategoryPlayback" }), 0, 0)
 }

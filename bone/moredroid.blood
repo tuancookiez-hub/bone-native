@@ -39,10 +39,7 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_PHOTO && module == "photo" { did = h.photo_call(method, args) }
     if HAS_DEVICE && module == "device" { did = h.device_call(method, args) }
     if HAS_DEVICE_PLACE && module == "address" { did = h.address_call(method, args) }
-    if HAS_DEVICE_SCREEN && module == "screens" {
-        if method == "hide" { h.secret = args == "[true]" }
-        did = h.screens_call(method, args)
-    }
+    if HAS_DEVICE_SCREEN && module == "screens" { did = h.screens_call(method, args) }
     if HAS_DEVICE_TRACK && module == "track" { did = h.track_call() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }

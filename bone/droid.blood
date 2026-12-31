@@ -121,8 +121,6 @@ pub struct DroidHost<S, Msg> {
     areas: Vec<(u32, u32)> = []
     /// All views are new, though the app is not.
     fresh: bool = false
-    /// The page on top is hidden from screenshots, see `device_screen.blood`. This belongs to the window, which a new page of Android has of its own.
-    secret: bool = false
     /// The page of Android that the app's own Java was told of.
     greeted: u64 = 0
     pic: PicState = PicState {}

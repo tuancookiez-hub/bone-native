@@ -57,11 +57,9 @@ pub fn DroidHost.screens_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, arg
 }
 
 /// A new activity has taken the place of the one that is gone, with a window that hides nothing. For `DroidHost.again`.
-pub fn DroidHost.screens_again<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
-    let d = h.d
-    let me = d.get(D_ACTIVITY)
-    if h.screens.hides { d.run(d.obj(me, WINDOW, [0]), FLAGS_ON, [ji(8192)]) }
-    if h.screens.taken != 0 { d.run(me, SCREEN_HEAR, [d.obj(me, MAIN_THREAD, [0]), h.screens.taken]) }
+pub fn DroidHost.screens_again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.screens.hides { let _ = h.screens_call("hide", "[true]") }
+    if h.screens.taken != 0 || h.screens.recorded != 0 { for on in ["[false]", "[true]"] { let _ = h.screens_call("watch", on) } }
 }
 
 pub fn DroidHost.screens_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, args: u64) -> bool needs { Vm, std.Unsafe } {

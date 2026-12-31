@@ -263,7 +263,8 @@ priv fn Addon.phone_hush(mut it: Addon) needs { bone.Kit, Mouth } {
     if it.reader != 0 { let _ = Mouth.stop(bone.obj(it.reader), 0) }
     for l in old {
         tell_said(.Stopped { name: l.how.name.clone() })
-        bone.Kit.release(bone.obj(l.object))
+        // Later: news of it may still be on its way, and a new line at the same address would take that for its own.
+        bone.addon_after("speech", HEARD_FREE, 1.0, "${l.object}")
     }
 }
 
