@@ -9,18 +9,24 @@ priv const GLOW_BOX: Java = Java { at: 2859, on: c"android/graphics/drawable/Sha
 priv const GLOW_ROUND: Java = Java { at: 2860, on: c"android/graphics/drawable/shapes/RoundRectShape", name: c"<init>", sig: c"([FLandroid/graphics/RectF;[F)V" }
 priv const GLOW_BRUSH: Java = Java { at: 2861, on: c"android/graphics/drawable/ShapeDrawable", name: c"getPaint", sig: c"()Landroid/graphics/Paint;" }
 priv const GLOW_AGAIN: Java = Java { at: 2862, on: c"android/graphics/drawable/Drawable", name: c"invalidateSelf", sig: c"()V" }
-priv const GLOW_SEEN: Java = Java { at: 2863, on: c"android/view/View", name: c"getWindowVisibility", sig: c"()I" }
+priv const GLOW_ONCE: Java = Java { at: 2863, on: c"android/view/Choreographer", name: c"removeFrameCallback", sig: c"(Landroid/view/Choreographer$$FrameCallback;)V" }
 
 /// One shader on the page. `mark` is that of its view, so a view that came later in the same slot is not taken for it.
 priv struct ShadeOne { slot: u64, mark: u64, shader: u64, box: u64, code: str, began: i64, runs: bool, w: f32, h: f32 }
 
-pub struct ShadeDroid { list: Vec<ShadeOne> = [], marks: u64 = 0, waiting: bool = false }
+pub struct ShadeDroid { list: Vec<ShadeOne> = [], marks: u64 = 0, clock: u64 = 0 }
 
 /// With `draw_ink`: when the shader or the size is another. `dress_box` has just painted the color that stands in for it.
 pub fn DroidHost.shade_draw<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f: Frame) needs { Vm, std.Unsafe } {
     let d = h.d
     h.shade_sweep()
-    if h.app.view.tree.attr(i.to_u32(), K_SHADE) == NONE || f.w <= 0.0 || f.h <= 0.0 || d.get(D_SDK) < 33 { return }
+    if h.app.view.tree.attr(i.to_u32(), K_SHADE) == NONE {
+        // The view stays without it, so nothing need run or be kept.
+        h.parts[slot].shade = 0
+        h.shade_sweep()
+        return
+    }
+    if f.w <= 0.0 || f.h <= 0.0 || d.get(D_SDK) < 33 { return }
     let what = shade_read(h.app.view.tree.attr_str(i.to_u32(), K_SHADE))
     let k = h.env.scale
     let n = h.shade_at(slot)
@@ -84,18 +90,21 @@ priv fn DroidHost.shade_sweep<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.
     }
 }
 
+/// One listener for all of the time, taken out before it is put in: whoever asks twice, such as after a permission question, still has one clock.
 priv fn DroidHost.shade_wait<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
-    if h.shade.waiting { return }
-    h.shade.waiting = true
-    h.d.run(h.d.still(CHOREO, [0]), NEXT_FRAME, [h.d.listener(c"android/view/Choreographer$$FrameCallback", AT_SHADE, 0)])
+    let d = h.d
+    if h.shade.clock == 0 { h.shade.clock = d.hold(d.listener(c"android/view/Choreographer$$FrameCallback", AT_SHADE, 0)) }
+    let screen = d.still(CHOREO, [0])
+    d.run(screen, GLOW_ONCE, [h.shade.clock])
+    d.run(screen, NEXT_FRAME, [h.shade.clock])
 }
 
-/// The next picture of the screen. The app need not hear of it.
+/// The next picture of the screen, or the app is back. The app need not hear of it. Android says only some time later that its window can be seen again, so
+/// what counts is what the app was told itself.
 pub fn DroidHost.shade_event<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
-    h.shade.waiting = false
     h.shade_sweep()
     let d = h.d
-    if d.int(d.get(D_ROOT), GLOW_SEEN, [0]) != 0 { return }
+    if h.away { return }
     let more = false
     for n in 0..h.shade.list.len() {
         if !h.shade.list[n].runs || h.shade.list[n].box == 0 { continue }
