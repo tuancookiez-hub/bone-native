@@ -11,6 +11,13 @@ fn sent() -> bone.Test<State, Msg> {
     t
 }
 
+test "a kept session opens the app without the form" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    assert !t.has("form")
+    t.reply("secret", 200, "abc")
+    assert t.app.state.token == "abc" && t.app.state.loading
+}
+
 test "an empty form is not sent" {
     let t = begun()
     t.tap("form/act/go")

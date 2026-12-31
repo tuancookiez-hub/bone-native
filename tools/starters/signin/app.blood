@@ -5,7 +5,7 @@
 ///     POST /sign-in   {"mail": "..", "password": ".."}     200 {"token": ".."}, or 401 when they do not fit
 ///     GET  /me        Authorization: Bearer TOKEN          200 {"name": "..", "mail": ".."}, or 401 when the session is over
 ///
-/// To see the second page before that, use `bone dev --browser`: under "Phone calls" switch "Real answers" off, and type these answers yourself.
+/// To see the second page before that, use `bone dev --browser`: under "Phone calls" switch "Real answers" off, press "Sign in", and type the server's answers yourself.
 namespace app
 
 const SERVER: str = "https://api.example.com"
@@ -17,7 +17,7 @@ pub struct Person { name: str, mail: str }
 struct Session { token: str }
 
 pub struct State {
-    /// The safe store has answered. Before that nobody knows whether to show the form.
+    /// The safe store has answered. Before that nobody knows whether to show the form, and it would only flash.
     ready: bool = false
     mail: str = ""
     password: str = ""
@@ -30,7 +30,7 @@ pub struct State {
     loading: bool = false
 }
 
-pub enum Msg { Kept(bone.Secret), Mail(str), Password(str), Next, SignIn, SignedIn(bone.Reply), Load, Loaded(bone.Reply), AskOut, SignOut, Stay }
+pub enum Msg { Kept(bone.Secret), Waited, Mail(str), Password(str), Next, SignIn, SignedIn(bone.Reply), Load, Loaded(bone.Reply), AskOut, SignOut, Stay }
 
 /// What a message changes.
 pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
@@ -42,6 +42,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
                 s.loading = true
             }
         }
+        .Waited => { s.ready = true }
         .Mail(text) => { s.mail = move text }
         .Password(text) => { s.password = move text }
         .Next => cmds.focus("form/password")
@@ -125,14 +126,18 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
         v.fetch("sign-in", bone.Request { url: "$SERVER/sign-in", method: "POST", body, headers: [("Content-Type", "application/json")], timeout: 20.0 }) { move r => .SignedIn(move r) }
     }
     if s.loading { v.fetch("me", bone.Request { url: "$SERVER/me", headers: [("Authorization", "Bearer ${s.token}")], timeout: 20.0 }) { move r => .Loaded(move r) } }
-    if !s.ready { v.col("wait", bone.Style { flex: 1.0, background: v.colors().paper }) { _ => () } } else if s.token == "" { form(s, mut v) } else { home(s, mut v) }
+    if !s.ready {
+        // The safe store answers at once. The browser has none, so there the form comes after a moment.
+        v.after("wait", 700.0, .Waited)
+        v.space("empty", bone.Style { flex: 1.0, background: v.colors().paper })
+    } else if s.token == "" { form(s, mut v) } else { home(s, mut v) }
 }
 
 fn form(s: State, mut v: bone.View<Msg>) {
     let page = bone.Style { flex: 1.0, background: v.colors().paper, padding_x: 24.0, padding_top: v.env.top + 56.0, padding_bottom: v.env.bottom + v.env.keyboard + 24.0, gap: 20.0 }
     v.scroll("form", page) { mut v =>
         v.col("head", bone.Style { gap: 6.0, margin_bottom: 12.0 }) { mut v =>
-            v.text("title", "Welcome back", v.letters(.Title))
+            headline("title", "Welcome back", mut v)
             v.text("about", "Sign in to go on where you stopped.", bone.Style { color: v.colors().soft, ..v.letters(.Body) })
         }
         v.form_field("mail", s.mail, bone.FormField {
@@ -157,7 +162,7 @@ fn home(s: State, mut v: bone.View<Msg>) {
     let page = bone.Style { flex: 1.0, background: v.colors().paper, padding_x: 24.0, padding_top: v.env.top + 56.0, padding_bottom: v.env.bottom + 24.0, gap: 20.0 }
     v.scroll("home", page) { mut v =>
         if s.me is .Some(me) {
-            v.text("hello", "Hello, ${me.name}", v.letters(.Title))
+            headline("hello", "Hello, ${me.name}", mut v)
             v.card("card", bone.Style { padding: 0.0, gap: 0.0 }) { mut v =>
                 v.list_row("name", bone.ListRow { title: "Name", value: me.name.clone() }, .None, bone.Style {})
                 v.divider("line", 16.0)
@@ -174,6 +179,14 @@ fn home(s: State, mut v: bone.View<Msg>) {
             v.push_button("again", "Try again", .Main, .Load, bone.Style {})
         }
         v.push_button("out", "Sign out", .Soft, .AskOut, bone.Style {})
+    }
+}
+
+/// A title is large already, so it grows less than the rest. Otherwise its words would break in the middle.
+fn headline(key: str, words: str, mut v: bone.View<Msg>) {
+    v.col(key, bone.Style {}) { mut v =>
+        v.most_letters(1.8)
+        v.text("words", words, v.letters(.Title))
     }
 }
 

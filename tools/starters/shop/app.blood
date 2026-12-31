@@ -157,7 +157,7 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
 
 fn cart_button(s: State, mut v: bone.View<Msg>) {
     let n = things(s)
-    v.bar_button("cart", .Right, bone.BarButton { icon: bone.ICON_CART, lines: true, text: if n > 0 { "$n" } else { "" }, label: "Cart, $n things" }, .Show(.Cart))
+    v.bar_button("cart", .Right, bone.BarButton { icon: bone.ICON_CART, lines: true, text: if n > 0 { "$n" } else { "" }, label: if n == 1 { "Cart, 1 thing" } else { "Cart, $n things" } }, .Show(.Cart))
 }
 
 /// A page that scrolls, clear of the keyboard and the edge of the phone.
@@ -199,7 +199,7 @@ fn details(p: Product, mut v: bone.View<Msg>) {
         v.col("words", bone.Style { gap: 6.0 }) { mut v =>
             v.text("name", p.name, v.letters(.Title))
             let price = v.money_text(bone.Money { units: p.price, currency: CURRENCY })
-            v.text("price", price, bone.Style { color: v.colors().soft, ..v.letters(.Heading) })
+            v.text("price", price, bone.Style { color: v.colors().soft, ..v.letters(.Body) })
         }
         v.text("about", p.about, v.letters(.Body))
         v.push_button("add", "Add to cart", .Main, .Add(p.id), bone.Style {})
