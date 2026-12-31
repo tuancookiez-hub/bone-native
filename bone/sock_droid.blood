@@ -263,6 +263,8 @@ priv fn Droid.sock_live(d: Droid, s: u64) needs { Vm, std.Unsafe } {
             continue
         }
         if why != "" {
+            // The writer may hang in a server that reads nothing, and only this ends it.
+            d.sock_cut(s, false)
             d.sock_tell(s, TOLD_FAILED, 0, why)
             return
         }

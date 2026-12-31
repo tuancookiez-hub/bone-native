@@ -293,7 +293,8 @@ priv fn pick_folder() -> str needs { Kit } {
 
 /// The place in the phone of an address such as "file:picked/17-0.jpg", or nothing when it is no file.
 pub fn pick_path(link: str) -> str needs { Kit } {
-    if link.starts_with(PICK_FOLDER) { return "${pick_folder()}${link[PICK_FOLDER.len()..link.len()]}" }
+    // Not when it leads out of the folder.
+    if link.starts_with(PICK_FOLDER) { return if files_place(link, false) is .None { "" } else { "${pick_folder()}${link[PICK_FOLDER.len()..link.len()]}" } }
     if link.starts_with("file:///") { return link[7..link.len()].clone() }
     if link.starts_with("file:/") { return link[5..link.len()].clone() }
     ""
