@@ -67,39 +67,14 @@ priv fn DroidHost.flat_look<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, mut left: 
     h.flat.adopt(h.app.view.tree.nodes[up.to_u64()].slot.to_u64())
 }
 
-/// The slots of what is in a node and in the flat boxes in it.
-pub fn DroidHost.flat_kids<S, Msg>(h: DroidHost<S, Msg>, i: u64) -> Vec<u64> {
-    let out: Vec<u64> = []
-    let c = i + 1
-    while c < h.app.view.tree.nodes[i].end.to_u64() {
-        let slot = h.app.view.tree.nodes[c].slot.to_u64()
-        if h.parts[slot].flat {
-            c += 1
-        } else {
-            out.push(slot)
-            c = h.app.view.tree.nodes[c].end.to_u64()
-        }
-    }
-    out
-}
+priv fn DroidHost.flat_kids<S, Msg>(h: DroidHost<S, Msg>, i: u64) -> Vec<u64> { h.app.view.tree.flat_kids(i) { at => h.parts[at].flat } }
 
 /// How far the flat boxes around node `i` move it. Nodes come after what is around them.
 pub fn DroidHost.flat_shift<S, Msg>(mut h: DroidHost<S, Msg>, i: u64) -> Frame {
-    let f = h.layout.frames[i]
-    if i == 0 { h.flat.shift.clear() }
     let up = h.app.view.tree.nodes[i].parent
-    let by: (f32, f32) = (0.0, 0.0)
-    if up != NONE && h.parts[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat {
-        let (x, y) = h.flat.shift[up.to_u64()]
-        by = (x + h.layout.frames[up.to_u64()].x, y + h.layout.frames[up.to_u64()].y)
-    }
-    h.flat.shift.push(by)
-    Frame { x: f.x + by.0, y: f.y + by.1, ..f }
+    let inside = up != NONE && h.parts[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat
+    h.flat.moved(h.layout.frames, i, up, inside)
 }
 
 /// The nearest node around `i` that has a view, or NONE.
-pub fn DroidHost.flat_around<S, Msg>(h: DroidHost<S, Msg>, i: u64) -> u32 {
-    let up = h.app.view.tree.nodes[i].parent
-    while up != NONE && h.parts[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat { up = h.app.view.tree.nodes[up.to_u64()].parent }
-    up
-}
+pub fn DroidHost.flat_around<S, Msg>(h: DroidHost<S, Msg>, i: u64) -> u32 { h.app.view.tree.flat_around(i) { at => h.parts[at].flat } }
