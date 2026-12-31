@@ -20,6 +20,9 @@
     bone new-addon NAME           makes one of your own, in Blood. Also: --native for one with Swift and Java
     bone addon-libs FOLDER        writes the checksums of the libraries that your add-on for Android names
     bone upgrade [APP]            what a new version of Blood wants of the app: shows it, and corrects names after a yes. Also: --show and --yes
+    bone publish [APP]            is it ready for the stores? Checks everything and sends nothing. Then: bone publish ios, bone publish android, for a test there
+    bone publish pictures [APP]   pictures for the stores, from the browser preview. See: bone publish --help
+    bone move [APP]               which versions of Bone Native there are, and what they change for this app. bone move VERSION takes it there, bone move back returns
     bone doctor                   what this computer lacks
     bone version                  the version of Bone Native
 
@@ -28,6 +31,7 @@ import os, pathlib, plistlib, subprocess, sys, tempfile, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import doctor
+import move
 
 ROOT = doctor.ROOT
 # What tools/names.py and `blood pkg lock` write for the app at hand. Afterwards these are as before.
@@ -39,6 +43,12 @@ def is_app(folder):
 
 
 def take_app(words):
+    app = which_app(words)
+    move.tell(app)
+    return app
+
+
+def which_app(words):
     """The app that is named first in `words`, or else the one around the present folder. Takes it out of `words`."""
     if words and not words[0].startswith("-"):
         app = pathlib.Path(words.pop(0)).resolve()
@@ -47,7 +57,7 @@ def take_app(words):
         return app
     # Behind the options, as in `bone dev --browser my-app`. What follows one of these is its value, whatever folders there are.
     for at, word in enumerate(words):
-        if not word.startswith("-") and words[at - 1] not in ("-k", "--device", "--name", "--port", "--address", "--phone") and is_app(pathlib.Path(word)):
+        if not word.startswith("-") and words[at - 1] not in ("-k", "--device", "--name", "--port", "--address", "--phone", "--into", "--only") and is_app(pathlib.Path(word)):
             return pathlib.Path(words.pop(at)).resolve()
     here = pathlib.Path.cwd()
     for folder in (here, *here.parents):
@@ -220,6 +230,12 @@ def main():
         need(doctor.code()[1], "A check")
         try:
             return fits.main(words, take_app, kept)
+        except addons.Wrong as error:
+            sys.exit(str(error))
+    if what in ("move", "publish"):
+        import addons, publish
+        try:
+            return move.main(words, take_app) if what == "move" else publish.main(words, take_app, kept)
         except addons.Wrong as error:
             sys.exit(str(error))
     if what == "replay":
