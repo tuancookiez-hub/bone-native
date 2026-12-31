@@ -17,12 +17,22 @@ priv const DROP_LOOK: Java = Java { at: 2926, on: c"android/view/View$$DragShado
 priv const DROP_FILE: Java = Java { at: 2927, on: c"android/content/ClipData", name: c"newUri", sig: c"(Landroid/content/ContentResolver;Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;" }
 priv const DROP_SAY: Java = Java { at: 2928, on: c"java/lang/Object", name: c"toString", sig: c"()Ljava/lang/String;" }
 
+priv const DROP_OWNER: Java = Java { at: 2930, on: c"android/net/Uri", name: c"getAuthority", sig: c"()Ljava/lang/String;" }
+
 /// Files of one gift: at most so many.
 priv const DROP_MOST: u64 = 50
 
 /// Work for `AT_DROP_COPY`. `list` has the addresses, `head` the beginning of the news and `result` all of them. All are held.
 @repr(C) @derive(Copy)
 priv struct DropCopy { count: u64, list: u64, head: u64, result: u64 }
+
+/// Whether an address names a store of this app. `owner` is as Android reads it, because the address itself may be written in many ways. Before an @ may stand
+/// the number of a user of the phone, which Android passes over.
+pub fn drop_is_ours(owner: str, package: str) -> bool {
+    let from = owner.len()
+    while from > 0 && owner.byte(from - 1) != '@' { from -= 1 }
+    owner[from..owner.len()].starts_with("$package.")
+}
 
 /// Tells the app what came, after its files are copied.
 priv fn DroidHost.drop_take<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, head: str, uris: Vec<u64>) needs { Vm, std.Unsafe } {
@@ -31,7 +41,7 @@ priv fn DroidHost.drop_take<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, head:
     for uri in uris {
         // Only what another app hands over. An address of a file, or of our own store, would make us read our own secrets for somebody.
         let text = d.str(d.obj(uri, DROP_SAY, [0]))
-        if text.starts_with("content://") && !text.starts_with("content://${d.package()}.") && good.len() < DROP_MOST { good.push(uri) }
+        if text.starts_with("content://") && !drop_is_ours(d.str(d.obj(uri, DROP_OWNER, [0])), d.package()) && good.len() < DROP_MOST { good.push(uri) }
     }
     if good.is_empty() {
         say_came(mut w, "$head]")
