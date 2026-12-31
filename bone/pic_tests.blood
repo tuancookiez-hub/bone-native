@@ -40,6 +40,21 @@ test "no picture grows beyond its original or fills the memory" {
     assert pic_sample(1, 1, PicBox { w: 1, h: 1 }) == (1, true)
 }
 
+test "a GIF from the internet with too many dots stands still" {
+    assert !pic_huge(4000, 4000)
+    assert pic_huge(4001, 4000)
+    assert pic_huge(65535, 65535)
+    let p = Pics {}
+    p.show(0, 1, "a", false)
+    assert !p.stands_still(0) && !p.stands_still(9)
+    let ask = p.fit(0, 1, PIC_ROW, 10)
+    let _ = p.came(ask.load, PicGot { huge: true, ..pic_a(7, 100, 40) }, 1000, 11)
+    assert p.stands_still(0)
+    // Another picture in the same view.
+    p.show(0, 2, "b", true)
+    assert !p.stands_still(0)
+}
+
 test "Android scales to the size on the screen when leaving out dots is not enough" {
     // As wide as a screen of 1080 dots: not the whole 1600.
     assert pic_steps(1600, 1200, PicBox { w: 1080, h: 810 }) == (1, 1600, 1080, false)

@@ -53,6 +53,12 @@ priv fn pic_need(w: u32, h: u32, box: PicBox) -> f64 {
 /// The largest part of the original that is allowed: 1, or less for a huge one.
 priv fn pic_limit(w: u32, h: u32) -> f64 { std.num.min((PIC_MOST_DOTS / std.num.max(w.to_f64() * h.to_f64(), 1.0)).sqrt(), 1.0) }
 
+/// Whether a picture of this size is too much for the memory as a whole.
+pub fn pic_huge(w: u32, h: u32) -> bool { pic_limit(w, h) < 1.0 }
+
+/// Whether the GIF from the internet in this view is too large to move.
+pub fn Pics.stands_still(p: Pics, slot: u64) -> bool { slot < p.views.len() && p.views[slot].got.huge }
+
 /// The size to decode an original of `w` by `h` to, and whether a larger box could not make it better.
 pub fn pic_size(w: u32, h: u32, box: PicBox) -> (u32, u32, bool) {
     let most = pic_limit(w, h)
@@ -82,7 +88,7 @@ pub fn pic_steps(w: u32, h: u32, box: PicBox) -> (u32, u32, u32, bool) {
 
 /// A decoded picture. `best` is one that no larger box makes better.
 @derive(Copy, Eq, Show)
-pub struct PicGot { pub picture: u64 = 0, pub w: u32 = 0, pub h: u32 = 0, pub best: bool = false, pub bytes: u64 = 0, pub until: u64 = 0 }
+pub struct PicGot { pub picture: u64 = 0, pub w: u32 = 0, pub h: u32 = 0, pub best: bool = false, pub bytes: u64 = 0, pub until: u64 = 0, pub huge: bool = false }
 
 /// Whether it is sharp enough for this box.
 priv fn PicGot.sharp(g: PicGot, box: PicBox) -> bool {
@@ -111,16 +117,18 @@ pub struct PicOrder {
     pub wrote: u64 = 0
     /// How soft it becomes, in dots of the screen, as the bits of an `f64`.
     pub blur: u64 = 0
+    /// 1 when the original has more dots than any picture may have. Such a GIF does not move: each of its pictures would need them all.
+    pub huge: u64 = 0
 }
 
 pub fn PicOrder.box(o: PicOrder) -> PicBox { PicBox { w: o.w.to_u32(), h: o.h.to_u32(), fit: o.fit.to_u32() } }
 
 pub fn PicOrder.got(o: PicOrder, picture: u64) -> PicGot {
-    PicGot { picture, w: o.got_w.to_u32(), h: o.got_h.to_u32(), best: o.best != 0, bytes: o.bytes, until: o.until }
+    PicGot { picture, w: o.got_w.to_u32(), h: o.got_h.to_u32(), best: o.best != 0, bytes: o.bytes, until: o.until, huge: o.huge != 0 }
 }
 
 /// So many words it takes.
-pub const PIC_ORDER_WORDS: u64 = 12
+pub const PIC_ORDER_WORDS: u64 = 13
 
 /// A load has the serial 0, which no view has.
 pub const PIC_LOAD: u64 = 0

@@ -117,6 +117,7 @@ priv fn Droid.pic_decode(d: Droid, mut o: PicOrder, bytes: u64) -> u64 needs { V
     o.got_w = d.int(picture, PIC_W, [0]).to_u32().to_u64()
     o.got_h = d.int(picture, PIC_H, [0]).to_u32().to_u64()
     o.best = if best { 1 } else { 0 }
+    o.huge = if pic_huge(w.to_u32(), h.to_u32()) { 1 } else { 0 }
     if HAS_PICTURE && o.blur != 0 { picture = d.pic_blurred(picture, pic_softness(o.got_w.to_u32(), o.got_h.to_u32(), o.box(), std.f64.from_bits(o.blur))) }
     o.bytes = d.int(picture, PIC_BYTES, [0]).to_u32().to_u64()
     d.hold(picture)

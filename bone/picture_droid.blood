@@ -23,6 +23,7 @@ pub const MOTION_ON: Java = Java { at: 2673, on: c"android/animation/ValueAnimat
 
 /// The view of this slot has another source.
 pub fn DroidHost.pic_fresh<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, had: bool) needs { Vm, std.Unsafe } {
+    h.pic.soft.retain { s => s != slot }
     // One that showed something keeps it until it is known whether the next one is there already.
     if !had { h.pic_stand_in(slot, K_WAITING) }
 }
@@ -144,6 +145,7 @@ pub fn DroidHost.pic_ahead<S, Msg>(mut h: DroidHost<S, Msg>, address: str, w: f3
 priv fn DroidHost.reel_begin<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, node: u32) needs { Vm, std.Unsafe } {
     let d = h.d
     let from = h.app.view.tree.pic_from(node)
+    if from.starts_with("http") && h.pic.pics.stands_still(slot) { return }
     let own = from.starts_with("asset:")
     let path = if own { from[6..from.len()].clone() } else if HAS_PICK && from.starts_with("file:") { d.pick_path(from) } else { "${h.pic.home}/${pic_file(from)}" }
     let at = Vm.room(7, 8)
