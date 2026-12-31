@@ -89,9 +89,48 @@ pub fn DroidHost.cross_touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot
     if !h.parts[at].on_cross { return }
     d.set(D_PULL, 1)
     if act == 1 || act == 3 { h.parts[at].on_cross = false }
-    if act != 1 { return }
+    if act == 1 { h.clear_field(mut w, slot) }
+}
+
+/// By the cross, or by the action of a screen reader.
+pub fn DroidHost.clear_field<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32) needs { Vm, std.Unsafe } {
+    let at = slot.to_u64()
+    let d = h.d
     d.run(h.parts[at].obj, SET_TEXT, [d.words("")])
     // What the field says itself while the app is busy is not heard.
     view_says(mut w, slot, "")
+    // The new text has nobody yet who hears of its cursor.
+    if HAS_TYPING { h.typing_dress(h.parts[at].obj, at) }
     h.dress_cross(at, false)
+}
+
+priv const LIMIT_WORD: Java = Java { at: 1657, on: c"android/view/inputmethod/BaseInputConnection", name: c"getComposingSpanStart", sig: c"(Landroid/text/Spannable;)I" }
+priv const LIMIT_KEYS: Java = Java { at: 1658, on: c"android/view/inputmethod/InputMethodManager", name: c"getCurrentInputMethodSubtype", sig: c"()Landroid/view/inputmethod/InputMethodSubtype;" }
+priv const LIMIT_TONGUE: Java = Java { at: 1659, on: c"android/view/inputmethod/InputMethodSubtype", name: c"getLanguageTag", sig: c"()Ljava/lang/String;" }
+
+/// Whether a word of Chinese, Japanese or Korean is still being written. Android marks every word like that, also English ones, and those need no waiting.
+pub fn Droid.field_unfinished(d: Droid, o: u64) -> bool needs { Vm, std.Unsafe } {
+    let text = d.obj(o, GET_TEXT, [0])
+    if text == 0 || d.still_int(LIMIT_WORD, [text]) < 0 { return false }
+    if field_builds(d.str(text)) { return true }
+    // Chinese is often written in Latin letters first. Then only the keyboard says it.
+    let keys = d.obj(d.obj(d.get(D_ACTIVITY), SERVICE, [d.words("input_method")]), LIMIT_KEYS, [0])
+    if keys == 0 { return false }
+    let tongue = d.str(d.obj(keys, LIMIT_TONGUE, [0]))
+    tongue.starts_with("zh") || tongue.starts_with("ja") || tongue.starts_with("ko")
+}
+
+/// See `field_over`.
+pub fn DroidHost.field_waits<S, Msg>(h: DroidHost<S, Msg>, slot: u64, want: str) -> bool needs { Vm, std.Unsafe } {
+    let node = h.nodes[slot]
+    if node == NONE { return false }
+    field_over(want, h.d.str(h.d.obj(h.parts[slot].obj, GET_TEXT, [0])), h.app.view.tree.attr_num(node, K_MAX_LENGTH).to_u32())
+}
+
+/// The person leaves a field, perhaps in the middle of a word: now it shows what the app has.
+pub fn DroidHost.field_ends<S, Msg>(h: DroidHost<S, Msg>, slot: u32) needs { Vm, std.Unsafe } {
+    let node = h.nodes[slot.to_u64()]
+    if node == NONE { return }
+    let want = h.app.view.tree.attr_str(node, K_TEXT)
+    if h.field_waits(slot.to_u64(), want) { h.d.run(h.parts[slot.to_u64()].obj, SET_TEXT, [h.d.words(want)]) }
 }

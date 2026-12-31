@@ -189,6 +189,8 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
     }
     let named: u32 = if HAS_TEST_NAME { d.name_view(o, t.attr_str(node, K_TEST_ID)) } else { 0 }
     if own {
+        // A screen reader cannot reach the cross inside a field, so it offers the same as an action.
+        if HAS_CLEAR && HAS_READER && h.reader_clears(o, node, slot, named) { return }
         // Its own class goes on describing it. The helper only adds the name.
         if HAS_TEST_NAME && h.parts[slot].role != named {
             h.parts[slot].role = named

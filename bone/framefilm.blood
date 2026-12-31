@@ -17,12 +17,21 @@ pub fn DroidHost.film_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u
     if link != h.frame.films[k].link || bare != h.frame.films[k].bare {
         // Another film begins where the app says. The same one in a view that was made anew goes on where it was.
         let goes_on = if h.frame.films[k].player == 0 && h.frame.films[k].link.len() == 0 { h.frame.films[k].at } else { 0.0 }
+        let full = h.frame.films[k].full
         film_end(d, mut h.frame.films[k])
+        // The next film begins in its place on the page.
+        if full {
+            h.film_bars()
+            view_says(mut h.replies, slot, "full 0")
+        }
         let box = h.frame.films[k].box
         h.frame.films[k] = DroidFilm { slot, box, link: move link, wants, loops, quiet, bare, from: if goes_on > 0.0 { goes_on } else { from }, fit }
+        // The last one may have had the speaker.
+        if quiet || !wants { h.film_silence() }
         let fault = film_begin(d, mut h.frame.films[k])
         if fault.len() > 0 {
             film_end(d, mut h.frame.films[k])
+            h.film_silence()
             view_says(mut h.replies, slot, "failed $fault")
             return
         }
@@ -57,6 +66,11 @@ pub fn DroidHost.film_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u
     h.frame.films[k].asleep = false
     h.frame.films[k].held = false
     if !ready { return }
+    // Nobody sees it now: it goes on when the app is back.
+    if wants && h.frame.away {
+        h.frame.films[k].asleep = true
+        return
+    }
     d.run(player, if wants { PLAYER_START } else { PLAYER_PAUSE }, [0])
     // The app hears that it plays with the next look at it.
     d.later(AT_FILM_CONTROL, h.frame.films[k].note, 0)
@@ -234,9 +248,11 @@ pub fn DroidHost.film_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         film_loud(d, player, h.frame.films[k].quiet)
         view_says(mut w, slot, "ready ${std.num.max(d.int(player, PLAYER_LONG, [0]), 0).to_f64() / 1000.0}")
         // An app may ask for a place before the film is there.
-        let from = if h.frame.films[k].at > 0.0 { h.frame.films[k].at } else { h.frame.films[k].from }
+        let from = film_starts(h.frame.films[k].at, h.frame.films[k].from)
         if from > 0.0 { film_go(d, player, from) }
-        if h.frame.films[k].wants {
+        if h.frame.films[k].wants && h.frame.away {
+            h.frame.films[k].asleep = true
+        } else if h.frame.films[k].wants {
             d.run(player, PLAYER_START, [0])
             h.film_look(mut w, k)
         }
@@ -292,20 +308,20 @@ pub fn DroidHost.film_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64
     let player = h.frame.films[k].player
     let slot = h.frame.films[k].slot
     let plays = d.yes(player, PLAYER_PLAYS, [0])
-    let told = h.frame.films[k].told
-    if plays && told != FILM_PLAYS {
-        h.frame.films[k].told = FILM_PLAYS
-        h.frame.films[k].asleep = false
-        h.frame.films[k].held = false
-        view_says(mut w, slot, "playing")
-        if !h.frame.films[k].quiet { h.film_speak() }
-    }
-    if !plays && told == FILM_PLAYS && !h.frame.films[k].asleep {
-        h.frame.films[k].told = FILM_RESTS
-        let long = d.int(player, PLAYER_LONG, [0])
-        // At its end it did not pause: that news is `ended`.
-        if long <= 0 || d.int(player, PLAYER_NOW, [0]) < long - 100 { view_says(mut w, slot, "paused") }
-        h.film_silence()
+    match film_turn(h.frame.films[k].told, plays, !plays, h.frame.films[k].asleep) {
+        .Plays => {
+            h.frame.films[k].told = FILM_PLAYS
+            h.frame.films[k].asleep = false
+            h.frame.films[k].held = false
+            view_says(mut w, slot, "playing")
+            if !h.frame.films[k].quiet { h.film_speak() }
+        }
+        .Rests => {
+            h.frame.films[k].told = FILM_RESTS
+            if film_paused(film_now(d, player), d.int(player, PLAYER_LONG, [0]).to_f64() / 1000.0) { view_says(mut w, slot, "paused") }
+            h.film_silence()
+        }
+        .Stays => {}
     }
 }
 
@@ -340,20 +356,28 @@ pub fn DroidHost.film_silence<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.
 /// Another app wants the speaker, for good (-1) or for a while (-2), or gives it back (1). -3: it only wants us to be softer, which Android does.
 pub fn DroidHost.film_speaker<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, change: i32) needs { Vm, std.Unsafe } {
     let d = h.d
+    // Android has taken it for good, so the next film must ask anew.
+    if change == -1 { h.frame.speaks = false }
     for k in 0..h.frame.films.len() {
         if h.frame.films[k].quiet || !h.frame.films[k].ready { continue }
         if change == -1 || change == -2 {
+            // Nobody gives it back any more.
+            if change == -1 { h.frame.films[k].held = false }
             if h.frame.films[k].told != FILM_PLAYS { continue }
             h.frame.films[k].held = change == -2
             d.run(h.frame.films[k].player, PLAYER_PAUSE, [0])
             h.film_look(mut w, k)
         } else if change == 1 && h.frame.films[k].held {
             h.frame.films[k].held = false
+            // Nobody sees it now: it goes on when the app is back.
+            if h.frame.away {
+                h.frame.films[k].asleep = true
+                continue
+            }
             d.run(h.frame.films[k].player, PLAYER_START, [0])
             h.film_look(mut w, k)
         }
     }
-    if change == -1 { h.film_silence() }
 }
 
 // The whole screen, and the phone's controls.
@@ -414,6 +438,9 @@ pub fn DroidHost.film_whole<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) 
         let back = d.hold(d.listener(c"android/window/OnBackInvokedCallback", AT_FILM_CLOSE, note))
         d.run(d.obj(d.get(D_ACTIVITY), BACK_CALLS, [0]), ON_BACK, [ji(1_000_000), back])
         h.frame.films[k].back = back
+    } else {
+        // Before Android 13 back is a key, see `hear_keys`.
+        d.set(D_BACK, d.get(D_BACK) | 2)
     }
     h.frame.films[k].full = true
     // No bars at the edges until a finger pulls them in.
@@ -421,11 +448,23 @@ pub fn DroidHost.film_whole<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) 
     view_says(mut h.replies, slot, "full 1")
 }
 
+/// The back key before Android 13. True when a film was on the whole screen and has left it.
+pub fn DroidHost.film_leaves<S, Msg>(mut h: DroidHost<S, Msg>) -> bool needs { Vm, std.Unsafe } {
+    for k in 0..h.frame.films.len() {
+        if h.frame.films[k].full {
+            h.film_whole(k, false)
+            return true
+        }
+    }
+    false
+}
+
 priv fn film_back(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
     if f.control != 0 { d.run(f.control, CONTROL_HIDE, [0]) }
     d.run(d.obj(f.film, PARENT, [0]), REMOVE, [f.film])
     d.run(f.film, REMOVE, [f.close])
     d.let_go(f.close)
+    if d.get(D_SDK) < 33 { d.set(D_BACK, d.get(D_BACK) & 1) }
     if f.back != 0 {
         d.run(d.obj(d.get(D_ACTIVITY), BACK_CALLS, [0]), OFF_BACK, [f.back])
         d.let_go(f.back)
@@ -447,6 +486,7 @@ pub fn DroidHost.film_bars<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
 /// The app goes out of sight, or comes back. Films, pages and the search for the person rest meanwhile.
 pub fn DroidHost.frame_sleeps<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, asleep: bool) needs { Vm, std.Unsafe } {
     let d = h.d
+    h.frame.away = asleep
     for k in 0..h.frame.films.len() {
         if !h.frame.films[k].ready { continue }
         if asleep && h.frame.films[k].told == FILM_PLAYS {
@@ -454,7 +494,11 @@ pub fn DroidHost.frame_sleeps<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, asl
             d.run(h.frame.films[k].player, PLAYER_PAUSE, [0])
         } else if !asleep && h.frame.films[k].asleep {
             h.frame.films[k].asleep = false
+            // During a call it waits for the end of that.
+            if h.frame.films[k].held { continue }
             d.run(h.frame.films[k].player, PLAYER_START, [0])
+            // Another app may have taken the speaker meanwhile.
+            if !h.frame.films[k].quiet { h.film_speak() }
         }
     }
     for f in h.frame.webs { if f.web != 0 { d.run(f.web, if asleep { WEB_SLEEP } else { WEB_WAKE }, [0]) } }

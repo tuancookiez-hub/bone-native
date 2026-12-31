@@ -23,7 +23,7 @@ priv fn droid_may(a: bone.AddonDroid, asked: bool) -> bone.AddonMay needs { bone
 pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
     if ask.what == "pick" { return it.droid_pick(a, ask) }
     let m = droid_may(a, it.asked)
-    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(may_text(m)) }
+    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(bone.addon_one(m.word())) }
     if ask.what != "ask" && !needs_may(ask.what) { return .Unknown }
     if m == .Ask {
         it.waits.push(Waits { id: ask.id, what: ask.what.clone(), args: ask.args.clone() })
@@ -59,11 +59,11 @@ pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHea
         if from == 0 { a.answer(id, true, found_text("", [], false)) } else { a.job(id, "picked [${it.wants},${bone.quoted(d.str(from))}]") }
     }
     if heard.name == "allowed" && heard.what == ASKED_PERSON {
-        it.asked = true
-        let m = droid_may(a, true)
+        if a.was_asked(heard) { it.asked = true }
+        let m = droid_may(a, it.asked)
         for w in std.mem.take(mut it.waits) {
             if w.what == "ask" {
-                a.answer(w.id, true, may_text(m))
+                a.answer(w.id, true, bone.addon_one(m.word()))
             } else if m == .Yes {
                 a.job(w.id, "${w.what} ${w.args}")
             } else {
@@ -364,6 +364,8 @@ priv fn change_rows(a: bone.AddonDroid, p: Person, mut why: str) -> str needs { 
             let label = label_of(two, three, phone)
             let stays = false
             for l in if phone { p.phones.clone() } else { p.mails.clone() } { if tight(l.text) == tight(one) && l.label == label { stays = true } }
+            // The same number in another account under another label: `details` shows only the first, so the app has never seen this one.
+            if !stays && ((if phone { phones.clone() } else { mails.clone() }).any { x => x.ends_with(" ${tight(one)}") }) { stays = true }
             if !stays { end_step(d, steps, step_at(d, row, true)) } else if phone { phones.push("$label ${tight(one)}") } else { mails.push("$label ${tight(one)}") }
         }
     }

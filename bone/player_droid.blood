@@ -17,9 +17,6 @@ priv const NEW_SPEED: Java = Java { at: 3672, on: c"android/media/PlaybackParams
 priv const SPEED_IS: Java = Java { at: 3673, on: c"android/media/PlaybackParams", name: c"setSpeed", sig: c"(F)Landroid/media/PlaybackParams;" }
 priv const WORDS_LONG: Java = Java { at: 3674, on: c"android/media/MediaMetadata$$Builder", name: c"putLong", sig: c"(Ljava/lang/String;J)Landroid/media/MediaMetadata$$Builder;" }
 priv const WORDS_ART: Java = Java { at: 3675, on: c"android/media/MediaMetadata$$Builder", name: c"putBitmap", sig: c"(Ljava/lang/String;Landroid/graphics/Bitmap;)Landroid/media/MediaMetadata$$Builder;" }
-priv const ART_FILE: Java = Java { at: 3676, on: c"android/graphics/BitmapFactory", name: c"decodeFile", sig: c"(Ljava/lang/String;)Landroid/graphics/Bitmap;" }
-priv const ART_STREAM: Java = Java { at: 3677, on: c"android/graphics/BitmapFactory", name: c"decodeStream", sig: c"(Ljava/io/InputStream;)Landroid/graphics/Bitmap;" }
-priv const ART_OPEN: Java = Java { at: 3678, on: c"android/content/res/AssetManager", name: c"open", sig: c"(Ljava/lang/String;)Ljava/io/InputStream;" }
 priv const NEW_POOL: Java = Java { at: 3679, on: c"android/media/SoundPool$$Builder", name: c"<init>", sig: c"()V" }
 priv const POOL_MANY: Java = Java { at: 3680, on: c"android/media/SoundPool$$Builder", name: c"setMaxStreams", sig: c"(I)Landroid/media/SoundPool$$Builder;" }
 priv const POOL_AS: Java = Java { at: 3681, on: c"android/media/SoundPool$$Builder", name: c"setAudioAttributes", sig: c"(Landroid/media/AudioAttributes;)Landroid/media/SoundPool$$Builder;" }
@@ -392,13 +389,13 @@ pub fn DroidHost.player_place<S, Msg>(h: DroidHost<S, Msg>, state: u64) needs { 
 priv fn Droid.player_art(d: Droid, link: str) -> u64 needs { Vm, std.Unsafe } {
     if link.len() == 0 { return 0 }
     if link.starts_with("asset:") {
-        let from = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ART_OPEN, [d.words(link[6..link.len()])])
-        let out = if from == 0 { 0 } else { d.still(ART_STREAM, [from]) }
-        d.run(from, NET_IN_END, [0])
+        let from = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(link[6..link.len()])])
+        let out = if from == 0 { 0 } else { d.still(DECODE, [from]) }
+        d.run(from, STREAM_END, [0])
         return out
     }
     let path = d.player_file(link)
-    if path.len() == 0 { 0 } else { d.still(ART_FILE, [d.words(path)]) }
+    if path.len() == 0 { 0 } else { d.still(DECODE_FILE, [d.words(path)]) }
 }
 
 // ---------------------------------------------------------------- short sounds

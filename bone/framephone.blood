@@ -15,11 +15,6 @@ pub struct FrameState {
     clock: u64 = 0
 }
 
-/// What the app was told last about a film.
-priv const FILM_NEW: u32 = 0
-priv const FILM_PLAYS: u32 = 1
-priv const FILM_RESTS: u32 = 2
-
 priv struct FrameFilm {
     id: u32 = 0
     slot: u32 = NONE
@@ -51,6 +46,8 @@ priv struct FrameFilm {
     cues: Vec<Cue> = []
     cue_label: u64 = 0
     cue_told: str = ""
+    /// A clock runs for the next one.
+    cue_waits: bool = false
     /// What makes the small window, how often it is asked for again, and whether the app knows of it.
     small: u64 = 0
     small_asks: u32 = 0
@@ -365,25 +362,12 @@ pub fn frame_window(this: u64, cmd: u64, web: u64, setup: u64, action: u64, look
     0
 }
 
-/// The controller above all others, or 0.
-priv fn frame_top() -> u64 needs { Kit } {
-    let page = page_now()
-    let window = if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
-    let top = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
-    let next = top
-    while next != 0 {
-        top = next
-        next = Kit.presented(Obj { raw: top })
-    }
-    top
-}
-
 /// `alert` in a page. The page goes on at once and does not wait for the person.
 @c_fn("bone_frame_alert")
 pub fn frame_alert(this: u64, cmd: u64, web: u64, text: u64, from: u64, done: u64) {
     provide { std.Unsafe } { provide { Kit, Blocks } {
         Blocks.none(block_code(done), done)
-        let top = frame_top()
+        let top = page_top(page_now())
         if top == 0 { return }
         let box = Kit.alert(Kit.class(c"UIAlertController"), words(""), Obj { raw: text }, 1)
         Kit.add_action(box, Kit.action(Kit.class(c"UIAlertAction"), words("OK"), 0, 0))
@@ -673,6 +657,8 @@ priv fn Host.film_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs 
     let from = h.app.view.tree.attr_num(node, K_LEAST).to_f64()
     let other = link != h.frame.films[k].link || bare != h.frame.films[k].bare
     if other {
+        // The next film begins in its place on the page.
+        if h.frame.films[k].full != 0 { view_says(mut h.replies, h.frame.films[k].slot, "full 0") }
         film_close(mut h.frame.films[k])
         let old = FrameFilm { id: h.frame.films[k].id, slot: h.frame.films[k].slot, box }
         h.frame.films[k] = FrameFilm { link: move link, wants, loops, quiet, bare, from, fit, ..old }
@@ -686,7 +672,11 @@ priv fn Host.film_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs 
     if h.frame.films[k].player == 0 { return }
     if HAS_CUES || HAS_SMALL { h.film_more(k) }
     let player = Obj { raw: h.frame.films[k].player }
-    if quiet != h.frame.films[k].quiet { FrameKit.set_quiet(player, quiet) }
+    if quiet != h.frame.films[k].quiet {
+        FrameKit.set_quiet(player, quiet)
+        // One that began without sound was heard only while the phone was not set to silent.
+        if !quiet && h.frame.films[k].told == FILM_PLAYS { h.film_speaker(false) }
+    }
     if loops != h.frame.films[k].loops { FrameKit.set_at_end(player, if loops { 2 } else { 1 }) }
     if fit != h.frame.films[k].fit { film_fit(h.frame.films[k].shown, bare, fit) }
     h.frame.films[k].quiet = quiet
@@ -808,7 +798,8 @@ priv fn film_play(f: FrameFilm) needs { FrameKit } {
 /// A film with sound plays also when the phone is set to silent, as everywhere. One without leaves the music of others alone. While the app's own
 /// sound plays, that one decides.
 priv fn Host.film_speaker<S, Msg>(h: Host<S, Msg>, quiet: bool) needs { Kit } {
-    if mute() || h.sound.playing { return }
+    // While the app records, another kind of sound would close the microphone.
+    if mute() || h.sound.playing || HAS_RECORD && h.record.runs { return }
     for f in h.frame.films { if quiet && !f.quiet && f.told == FILM_PLAYS { return } }
     let _ = Kit.set_category(session(), words(if quiet { "AVAudioSessionCategoryAmbient" } else { "AVAudioSessionCategoryPlayback" }), 0, 0)
 }
@@ -843,6 +834,7 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
     let state = FrameKit.state(item)
     if state == 2 {
         h.frame.films[k].failed = true
+        h.frame.films[k].told = FILM_RESTS
         let error = FrameKit.error(item)
         let why = if error == 0 { "" } else { frame_text(FrameKit.why(Obj { raw: error })) }
         view_says(mut w, slot, "failed $why")
@@ -853,7 +845,9 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
         h.frame.films[k].ready = true
         if HAS_CUES { h.film_more(k) }
         view_says(mut w, slot, "ready ${std.f64.max(frame_seconds(FrameKit.long(item)), 0.0)}")
-        if h.frame.films[k].from > 0.0 { film_seek(h.frame.films[k], h.frame.films[k].from) }
+        // An app may ask for a place before the film is there.
+        let from = film_starts(h.frame.films[k].at, h.frame.films[k].from)
+        if from > 0.0 { film_seek(h.frame.films[k], from) }
         if h.frame.films[k].wants {
             h.film_speaker(h.frame.films[k].quiet)
             FrameKit.play(player)
@@ -861,17 +855,18 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
         return
     }
     let moves = FrameKit.moves(player)
-    let told = h.frame.films[k].told
-    if moves == 2 && told != FILM_PLAYS {
-        h.frame.films[k].told = FILM_PLAYS
-        h.frame.films[k].asleep = false
-        view_says(mut w, slot, "playing")
-    }
-    if moves == 0 && told == FILM_PLAYS && !h.frame.films[k].asleep {
-        h.frame.films[k].told = FILM_RESTS
-        let long = frame_seconds(FrameKit.long(item))
-        // At its end it did not pause: that news is `ended`.
-        if long <= 0.0 || frame_seconds(FrameKit.now(player)) < long - 0.1 { view_says(mut w, slot, "paused") }
+    // 1: it waits for more of the film.
+    match film_turn(h.frame.films[k].told, moves == 2, moves == 0, h.frame.films[k].asleep) {
+        .Plays => {
+            h.frame.films[k].told = FILM_PLAYS
+            h.frame.films[k].asleep = false
+            view_says(mut w, slot, "playing")
+        }
+        .Rests => {
+            h.frame.films[k].told = FILM_RESTS
+            if film_paused(frame_seconds(FrameKit.now(player)), frame_seconds(FrameKit.long(item))) { view_says(mut w, slot, "paused") }
+        }
+        .Stays => {}
     }
 }
 
@@ -909,7 +904,7 @@ priv fn Host.film_full<S, Msg>(mut h: Host<S, Msg>, k: u64, on: bool) needs { Ki
         return
     }
     if full != 0 || Kit.class_if(c"AVPlayerViewController") == 0 { return }
-    let top = frame_top()
+    let top = page_top(page_now())
     if top == 0 { return }
     let c = Kit.make(Kit.class(c"AVPlayerViewController"))
     FrameKit.set_player(c, h.frame.films[k].player)
@@ -1316,7 +1311,11 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         return
     }
     if HAS_CUES && word == "cue" {
-        for k in 0..h.frame.films.len() { h.film_cue(k) }
+        for k in 0..h.frame.films.len() {
+            if h.frame.films[k].id != id { continue }
+            h.frame.films[k].cue_waits = false
+            h.film_cue(k)
+        }
         return
     }
     if word == "sleep" {
@@ -1348,6 +1347,8 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         if word == "full" || word == "small" { view_says(mut w, slot, "$word $rest") }
         if word == "broke" && !h.frame.films[k].failed {
             h.frame.films[k].failed = true
+            // Else it would begin again when the app comes back, and keep the speaker from others.
+            h.frame.films[k].told = FILM_RESTS
             view_says(mut w, slot, "failed the film broke off")
         }
         if word == "end" {

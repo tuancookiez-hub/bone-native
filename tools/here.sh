@@ -24,14 +24,14 @@ if [ -n "$end" ]; then
 else
   python3() { command "$BONE_PYTHON" "$@"; }
 fi
-# The newest of a kind of folder, or a sentence about what is missing. $1 where, $2 the beginning of its name, $3 what it is.
+# The newest folder in $1, or a sentence about what is missing, $2.
 newest() {
   local found
-  found=$(ls -d "$1/$2"* 2>/dev/null | sort -V | tail -1 || true)
-  if [ -z "$found" ]; then echo "The Android SDK in $1 has no $3. \`bone doctor\` says how to get it." >&2; return 1; fi
+  found=$(python3 tools/doctor.py newest "$1")
+  if [ -z "$found" ]; then echo "The Android SDK in $1 has no $2. \`bone doctor\` says how to get it." >&2; return 1; fi
   echo "$found"
 }
 if [ ! -d "${ANDROID_HOME:-}" ]; then echo "ANDROID_HOME does not name the folder of the Android SDK. \`bone build android\` looks for it by itself, and \`bone doctor\` says what is missing." >&2; exit 1; fi
-tools=$(newest "$ANDROID_HOME/build-tools" "" "build tools")
-platform=$(newest "$ANDROID_HOME/platforms" android- "platform")
+tools=$(newest "$ANDROID_HOME/build-tools" "build tools")
+platform=$(newest "$ANDROID_HOME/platforms" "platform")
 java=java; if [ -n "${JAVA_HOME:-}" ]; then java="$JAVA_HOME/bin/java"; fi

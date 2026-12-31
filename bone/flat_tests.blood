@@ -1,0 +1,41 @@
+/// What both phones share about boxes without a view, see `flat.blood`.
+namespace bone
+
+priv fn draw_flat(s: u32, mut v: View<u32>) {
+    let _ = v.begin("a", V_VIEW, Style {})
+    let _ = v.begin("b", V_VIEW, Style {})
+    let _ = v.begin("c", V_VIEW, Style {})
+    let _ = v.leaf("d", V_VIEW, Style {})
+    v.close()
+    v.close()
+    let _ = v.leaf("e", V_VIEW, Style {})
+    v.close()
+}
+
+priv fn on_flat(mut s: u32, move msg: u32, mut c: Cmds<u32>) { s = msg }
+
+test "what is in flat boxes goes to the view around them, moved by where they stand" {
+    let t = Test.open<u32, u32>(0, draw_flat, on_flat)
+    let tree = t.app.view.tree
+    let at: Vec<u64> = []
+    let slots: Vec<u64> = []
+    for path in ["a", "a/b", "a/b/c", "a/b/c/d", "a/e"] {
+        at.push(tree.find(Id.of(path)).to_u64())
+        slots.push(tree.nodes[at[at.len() - 1]].slot.to_u64())
+    }
+    // b and c are flat.
+    let (b, c) = (slots[1], slots[2])
+    assert tree.flat_kids(at[0]) { s => s == b || s == c } == [slots[3], slots[4]]
+    assert tree.flat_kids(at[1]) { s => s == b || s == c } == [slots[3]]
+    assert tree.flat_around(at[3]) { s => s == b || s == c } == at[0].to_u32()
+    assert tree.flat_around(at[4]) { s => s == b || s == c } == at[0].to_u32()
+
+    let desk = FlatDesk {}
+    let frames: Vec<Frame> = []
+    for _ in 0..tree.nodes.len() { frames.push(Frame { x: 1.0, y: 10.0, w: 5.0, h: 6.0 }) }
+    let seen: Vec<Frame> = []
+    for i in 0..tree.nodes.len() { seen.push(desk.moved(frames, i, tree.nodes[i].parent, i == at[2] || i == at[3])) }
+    assert seen[at[1]] == frames[0]
+    assert seen[at[3]] == Frame { x: 3.0, y: 30.0, w: 5.0, h: 6.0 }
+    assert seen[at[4]] == frames[0]
+}

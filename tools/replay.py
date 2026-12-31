@@ -17,6 +17,8 @@ def text(value):
 
 
 def number(word):
+    if not re.fullmatch(r"-?\d+(\.\d+)?(e[+-]?\d+)?", word):
+        raise ValueError(word)
     return word if "." in word else word + ".0"
 
 

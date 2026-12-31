@@ -201,6 +201,7 @@ pub extern service Kit {
 
     // Texts.
     @objc("setText:") fn set_text(o: Obj, s: Obj);
+    @objc("markedTextRange") fn unfinished(o: Obj) -> u64;
     @objc("setTextColor:") fn set_color(o: Obj, c: Obj);
     @objc("setTextAlignment:") fn set_align(o: Obj, a: i64);
     @objc("setNumberOfLines:") fn set_lines(o: Obj, n: i64);
@@ -538,7 +539,6 @@ pub extern service Kit {
     @objc("allTouches") fn touches(o: Obj) -> Obj;
 
     // Typing.
-    @objc("setPlaceholder:") fn set_hint(o: Obj, s: Obj);
     @objc("setAttributedPlaceholder:") fn set_hint_look(o: Obj, s: Obj);
     @objc("alloc") fn alloc(class: Obj) -> Obj;
     @objc("initWithString:attributes:") fn styled(o: Obj, s: Obj, looks: Obj) -> Obj;
@@ -959,12 +959,14 @@ pub extern service Kit {
     @objc("windowScene") fn scene_of(o: Obj) -> u64;
     @objc("addToRunLoop:forMode:") fn join(o: Obj, loops: Obj, mode: Obj);
     @objc("mainRunLoop") fn main_loop(class: Obj) -> Obj;
+    @objc("addTimer:forMode:") fn time_in(loops: Obj, timer: Obj, mode: Obj);
     @objc("setPaused:") fn set_paused(o: Obj, on: bool);
     @objc("impactOccurred") fn bump(o: Obj);
     @objc("notificationOccurred:") fn notify(o: Obj, kind: i64);
     @objc("selectionChanged") fn tick(o: Obj);
     @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj;
     @objc("setObject:forKey:") fn save(o: Obj, value: Obj, key: Obj);
+    @objc("synchronize") fn save_now(o: Obj) -> bool;
     @objc("removeObjectForKey:") fn forget(o: Obj, key: Obj);
     @objc("setNeedsLayout") fn lay_again(o: Obj);
     @objc("stringForKey:") fn load(o: Obj, key: Obj) -> u64;

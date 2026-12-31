@@ -106,5 +106,20 @@ priv fn cookie_fits(asked: str, path: str) -> bool {
     asked.starts_with(path) && (path.ends_with("/") || asked.byte(path.len()) == '/')
 }
 
+/// Whether a server gets a cookie of this domain: only one of itself and for what is above it. "evilbank.com" is not below "bank.com".
+priv fn cookie_home(host: str, domain: str) -> bool {
+    let h = person_small(host)
+    let d = person_small(if domain.starts_with(".") { domain[1..domain.len()].clone() } else { domain.clone() })
+    // Java writes a server without a dot like this.
+    h == d || h.ends_with(".$d") || !h.contains(".") && d == "$h.local"
+}
+
+/// The domain with which a cookie has to lie in Java's store while `host` is asked. Two dots in front fit no server at all.
+priv fn cookie_parked(host: str, domain: str) -> str {
+    let plain = if domain.starts_with("..") { domain[2..domain.len()].clone() } else { domain.clone() }
+    // With one dot in front Java compares rightly.
+    if plain.len() == 0 || plain.starts_with(".") || cookie_home(host, plain) || !person_small(host).ends_with(person_small(plain)) { plain } else { "..$plain" }
+}
+
 /// In a test: the phone answers `cookies_look`.
 pub fn Test.cookies<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, url: str, list: Vec<Cookie>) { t.news(cookies_say(url, list)) }

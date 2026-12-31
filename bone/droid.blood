@@ -121,6 +121,8 @@ pub struct DroidHost<S, Msg> {
     areas: Vec<(u32, u32)> = []
     /// All views are new, though the app is not.
     fresh: bool = false
+    /// The page of Android that the app's own Java was told of.
+    greeted: u64 = 0
     pic: PicState = PicState {}
     pick: PickDroid = PickDroid {}
     frame: FrameDroid = FrameDroid {}
@@ -151,7 +153,7 @@ pub struct DroidHost<S, Msg> {
     sign: SignDesk = SignDesk {}
     money: MoneyDroid = MoneyDroid {}
     out: OutDroid = OutDroid {}
-    own: OwnDroid = OwnDroid {}
+    own: OwnViews = OwnViews {}
     fold: FoldDroid = FoldDroid {}
     sketch: SketchDesk = SketchDesk {}
     shade: ShadeDroid = ShadeDroid {}
@@ -225,7 +227,8 @@ pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
 /// Takes the phone's back gesture only while a screen can go back. Otherwise it leaves the app, as everywhere.
 pub fn Droid.hear_back(d: Droid, on: bool) needs { Vm, std.Unsafe } {
     if d.get(D_SDK) < 33 {
-        d.set(D_BACK, if on { 1 } else { 0 })
+        // The second bit is that of a film on the whole screen, see `film_whole`.
+        d.set(D_BACK, d.get(D_BACK) & 2 | (if on { 1 } else { 0 }))
         return
     }
     let calls = d.obj(d.get(D_ACTIVITY), BACK_CALLS, [0])
@@ -253,6 +256,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
 ) needs { Audio, Ruler, Vm, std.Unsafe } {
     let d = h.d
     let slot = (about & 0xFFFF_FFFF).to_u32()
+    let opening = !h.started
     let w = Wire {}
     if what >= AT_SERVICE && what <= AT_BROKEN || what == AT_TIMER && (slot == QUIET || slot == WATCH) {
         if HAS_PLAYER && h.player_night(mut w, what, about, args) {
@@ -274,7 +278,10 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         d.read_scale()
         if HAS_OTA && !h.started && h.far.box == 0 { h.ota_run_pick() }
         let env = h.read_env()
-        if env.width <= 0.0 || h.started && env == h.env { return }
+        if env.width <= 0.0 || h.started && env == h.env {
+            if h.started && h.replies.is_owed() { h.send(Wire {}, draw, on) }
+            return
+        }
         if env.scale != h.env.scale {
             for i in 0..h.parts.len() {
                 h.parts[i].changed = true
@@ -307,6 +314,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             h.dress_all()
             if !far { h.list_again() }
             h.fresh = false
+            if HAS_OTA { h.ota_auto() }
             return
         }
     } else if !h.started {
@@ -351,7 +359,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         hold_news(mut w, slot)
     } else if what == AT_KEY {
         if !d.is_back(args) || !d.key_up(args) { return }
-        w.word(EV_BACK)
+        if !HAS_FRAME || !h.film_leaves() { w.word(EV_BACK) }
     } else if what == AT_RESUME {
         h.night_wake()
         // The person may come back from the settings.
@@ -380,6 +388,13 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         view_counts(mut w, slot, d.wheel_time(h.parts[slot.to_u64()].obj).to_f32())
     } else if what == AT_FLIP {
         view_counts(mut w, slot, if d.yes(d.item(args, 0), IS_ON, [0]) { 1.0 } else { 0.0 })
+    } else if HAS_OTA && what == AT_TIMER && slot == OTA_NEXT {
+        h.ota.armed = false
+        h.ota_auto()
+        return
+    } else if HAS_OTA && what == AT_TIMER && slot == OTA_LEFT {
+        h.ota_auto_swap()
+        return
     } else if HAS_OTA && what == AT_TIMER && (slot == OTA_WELL || slot == OTA_SWAP) {
         if !h.ota_run_timer(mut w, slot, draw, on) { return }
     } else if what == AT_TIMER {
@@ -410,6 +425,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.cross_touch(mut w, slot, d.item(args, 1))
     } else if what == AT_SUBMIT || what == AT_FOCUS {
         if !h.still_there(slot, args) { return }
+        if HAS_LIMIT && (what == AT_SUBMIT || !d.yes(d.item(args, 1), TRUTH, [0])) { h.field_ends(slot) }
         view_did(mut w, if what == AT_SUBMIT { E_SUBMIT_EDITING } else if d.yes(d.item(args, 1), TRUTH, [0]) { E_FOCUS } else { E_BLUR }, slot)
     } else if what == AT_PICK || what == AT_PICK_ROW {
         say_reply(mut w, slot, true, if what == AT_PICK { (about >> 32).to_u32() } else { d.int(d.item(args, 1), NUMBER, [0]).to_u32() }, "")
@@ -430,13 +446,15 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             d.end_job(about)
             // A picture may have told that it is there.
             if !HAS_PICTURE || h.replies.words.is_empty() { return }
-            h.send(std.mem.replace(mut h.replies, Wire {}), draw, on)
+            h.send(Wire {}, draw, on)
             return
         }
         say_reply(mut w, j.token.to_u32(), j.status > 0, j.status.to_u32(), d.str(j.result))
         d.end_job(about)
     }
     h.send(move w, draw, on)
+    if HAS_OTA && (opening || what == AT_RESUME) { h.ota_auto() }
+    if HAS_OTA && what == AT_SLEEP { h.ota_auto_left() }
     if what == AT_PULL && h.grip != TELL_FREE && d.int(d.item(args, 1), ACTION, [0]) == 2 { d.set(D_PULL, 1) }
     if what == AT_FRAME && !h.waiting { h.last = 0.0 }
     d.keep_focus()
@@ -446,6 +464,8 @@ priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut h: DroidHost<S, Msg>, move news: Wire, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) needs { Audio, Ruler, Vm, std.Unsafe } {
     let w = move news
+    // What was answered outside `apply`, or had no turn left the last time.
+    w.join(std.mem.replace(mut h.replies, Wire {}))
     let turns: u32 = 0
     while !w.words.is_empty() && turns < 8 {
         turns += 1
@@ -454,6 +474,11 @@ priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.replies.words.clear()
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
+    }
+    // The rest comes in the phone's next turn, so that the page stays alive: an app may load one thing after the other.
+    if w.is_owed() {
+        h.replies = move w
+        h.d.later(AT_LAYOUT, 0, 0)
     }
     if HAS_RIPPLE { h.ripple_now() }
 }
@@ -485,6 +510,7 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
         // That of the app's own language, or of the phone's: 1 when from the right.
         rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { d.int(config, RTL_PHONE, [0]) == 1 })
         update: if HAS_OTA { h.far.number } else { 0 }
+        playing: if HAS_OTA { ota_hears_sound(h.sound.playing, HAS_PLAYER && h.player.leads, h.player.wants) } else { false }
         fold: if HAS_FOLD { h.fold.points(scale) } else { Fold {} }
         yours: if HAS_BARS { d.phone_colors(config) } else { PhoneColors {} }
     }
@@ -730,6 +756,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         let x = px(f.x, k)
         let y = px(f.y, k)
         // Letters need all the room they asked for, or the last one moves to a new line.
+        let was = h.parts[slot].frame.w
         let least = if is_measured(h.parts[slot].view) { (f.w * k - 0.01).ceil().to_i32() } else { 0 }
         if f != h.parts[slot].frame {
             if HAS_ANIMATE { h.slides(o, i, slot, h.parts[slot].frame, f) }
@@ -745,7 +772,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
             let high = px(f.y + f.h, k) - y
             d.run(o, MEASURE, [0x4000_0000 | std.num.max(wide, 0).to_u64(), 0x4000_0000 | std.num.max(high, 0).to_u64()])
         }
-        h.list_size(o, i, f)
+        h.list_size(o, i, f, was)
     }
     h.speak_top()
     h.speak_around()
@@ -921,7 +948,7 @@ pub fn DroidHost.control_context<S, Msg>(h: DroidHost<S, Msg>, slot: u64) -> u64
     let me = h.d.get(D_ACTIVITY)
     if h.app.view.tree.on_dark(h.nodes[slot], h.env.dark) { return me }
     let style = pick_style(h.d, c"Theme_DeviceDefault_Light")
-    if style == 0 { me } else { h.d.make(DATE_THEME, [me, ji(style)]) }
+    if style == 0 { me } else { h.d.make(NEW_LOOK, [me, ji(style)]) }
 }
 
 /// Android's own switch is almost white on white while it is off. So its groove is grey then, and has the phone's own color while it is on.
@@ -1155,7 +1182,7 @@ priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32
     if HAS_TYPING && name == C_MARK && n.len() == 2 { h.d.mark(o, n[0], n[1]) }
     if name == C_SET_TEXT_AND_SELECTION {
         let texts = list_words(args)
-        if texts.len() == 1 {
+        if texts.len() == 1 && !(HAS_LIMIT && h.d.field_unfinished(o) && h.field_waits(slot, texts[0])) {
             h.d.run(o, SET_TEXT, [h.d.words(texts[0])])
             let long: i32 = 0
             for c: u32 in texts[0].chars() { long += if c >= 0x10000 { 2 } else { 1 } }

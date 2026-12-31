@@ -61,23 +61,11 @@ step "Java classes, libraries and resources"
 if [ -z "$end" ] && ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang{,.exe} 2>/dev/null | head -1)}; fi
 wants=" $(python3 tools/features.py classes "$app/Info.plist") "
 libs=$(python3 tools/features.py libs "$app/Info.plist")
-# `v.touches` needs a class too, and that is a question of the code: see tools/names.py.
-if grep -q 'HAS_TOUCHES: bool = true' bone/parts.blood; then wants="${wants}box "; fi
 # Which add-ons bring Java, Kotlin or libraries. The app's own class BoneAddon in its folder android is called "own". Only then is there a Java compiler.
 code=$(python3 tools/addons.py code android "$app")
 alarm=; notes=
 if [[ "$wants" == *" alarm "* ]]; then alarm=alarm; fi
 if [[ "$wants" == *" notes "* ]]; then notes=notes; fi
-# So are sound files, which want more buttons on the lock screen.
-if grep -q 'HAS_PLAYER: bool = true' bone/parts.blood; then wants="${wants}player "; fi
-# Notifications with days, buttons and pictures: `cmds.notice` and its like.
-if [ -n "$notes" ] && grep -q 'HAS_NOTES_MORE: bool = true' bone/parts.blood; then wants="${wants}notes_more "; fi
-# Sharing a file is seen in the code: tools/names.py has written it down.
-if grep -q 'HAS_FINDS: bool = true' bone/parts.blood; then wants="${wants}link "; fi
-if grep -q 'HAS_BLUR: bool = true' bone/parts.blood; then wants="${wants}glass "; fi
-if grep -q 'HAS_READER: bool = true' bone/parts.blood; then wants="${wants}reader "; fi
-if grep -q 'HAS_SHARE: bool = true' bone/parts.blood; then wants="${wants}share "; fi
-if grep -q 'HAS_PAPER: bool = true' bone/parts.blood; then wants="${wants}paper "; fi
 # Callbacks of the add-ons that are classes of Android.
 if [ -s build/addons/tellers.txt ]; then wants="${wants}@build/addons/tellers.txt "; fi
 # Receivers of the add-ons that work without the app.   (kits2)
@@ -99,7 +87,7 @@ print(number)
 E
 )
 version=$(python3 -c 'import plistlib,re,sys; print(re.sub(r"[^0-9A-Za-z.+-]", "", str(plistlib.load(open(sys.argv[1],"rb")).get("CFBundleShortVersionString", "0.1"))))' "$app/Info.plist")
-sed -e "s/{code}/$number/" -e "s/{version}/$version/" -e "s/{id}/$(plist CFBundleIdentifier)/g" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
+python3 tools/features.py begin "$app/Info.plist" "$out/$name/AndroidManifest.xml" "$number" "$version"
 without() { sed -i.old "/<!-- $1/,/<!-- end of $1/d" "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"; }
 [ -n "$notes" ] || without notes
 [[ "$wants" == *" share "* ]] || without share

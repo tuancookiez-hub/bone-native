@@ -17,17 +17,17 @@ priv const ACTS_KEY: i32 = 0x7F0B_0001
 /// The numbers of the views that are read in an order.
 priv const FIRST_ID: i32 = 0x0100_0000
 
-priv const PUT_NOTE: Java = Java { at: 2680, on: c"android/view/View", name: c"setTag", sig: c"(ILjava/lang/Object;)V" }
-priv const TAKE_NOTE: Java = Java { at: 2681, on: c"android/view/View", name: c"getTag", sig: c"(I)Ljava/lang/Object;" }
+pub const PUT_NOTE: Java = Java { at: 2680, on: c"android/view/View", name: c"setTag", sig: c"(ILjava/lang/Object;)V" }
+pub const TAKE_NOTE: Java = Java { at: 2681, on: c"android/view/View", name: c"getTag", sig: c"(I)Ljava/lang/Object;" }
 priv const READ_AFTER: Java = Java { at: 2682, on: c"android/view/View", name: c"setAccessibilityTraversalAfter", sig: c"(I)V" }
 priv const DO_ABOVE: Java = Java { at: 2683, on: c"android/view/View$$AccessibilityDelegate", name: c"performAccessibilityAction", sig: c"(Landroid/view/View;ILandroid/os/Bundle;)Z" }
 priv const SPAN_TONGUE: Java = Java { at: 2684, on: c"android/text/style/LocaleSpan", name: c"<init>", sig: c"(Ljava/util/Locale;)V" }
-priv const TONGUE_OF: Java = Java { at: 2685, on: c"java/util/Locale", name: c"forLanguageTag", sig: c"(Ljava/lang/String;)Ljava/util/Locale;" }
 priv const READER_ON: Java = Java { at: 2686, on: c"android/view/accessibility/AccessibilityManager", name: c"isTouchExplorationEnabled", sig: c"()Z" }
 priv const HEAR_READER: Java = Java {
     at: 2687, on: c"android/view/accessibility/AccessibilityManager", name: c"addTouchExplorationStateChangeListener"
     sig: c"(Landroid/view/accessibility/AccessibilityManager$$TouchExplorationStateChangeListener;)Z"
 }
+priv const READER_WORD: Java = Java { at: 2691, on: c"android/content/res/Resources", name: c"getString", sig: c"(I)Ljava/lang/String;" }
 priv const CONTRAST: Java = Java { at: 2688, on: c"android/app/UiModeManager", name: c"getContrast", sig: c"()F" }
 
 /// Our helper for a view that needs more than its role: which view, in `kind`, and its role as for `role_helper`, with one bit more for a slider.
@@ -63,6 +63,8 @@ pub fn DroidHost.reader_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, 
             h.parts[slot].serial = sum
             d.run(o, ANNOUNCE, [d.words(text)])
         }
+        // When it is empty for a while, the same words after that are news again.
+        if text.len() == 0 { h.parts[slot].serial = 0 }
     }
     let wants = acts.len() > 0 || adjusts || role == S_TAB || role == S_SLIDER || role == S_SEARCH
     let sum = if wants { std.hash.fnv1a("$kind $adjusts $acts") | 1 } else { 0 }
@@ -77,6 +79,30 @@ pub fn DroidHost.reader_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, 
     d.run(o, PUT_NOTE, [ji(ACTS_KEY), if acts.len() > 0 { d.words(acts) } else { 0 }])
     d.run(o, SET_DELEGATE, [d.reader_helper(slot, (kind | (if adjusts { ROLE_SLIDES } else { 0u32 })).to_u64())])
     d.run(o, TELL_READER, [ji(2048)])
+    true
+}
+
+/// A field with a cross that empties it: the same as an action of the screen reader. True when the field has one.
+pub fn DroidHost.reader_clears<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, node: u32, slot: u64, named: u32) -> bool needs { Vm, std.Unsafe } {
+    let t = h.app.view.tree
+    if !t.attr_true(node, K_CLEAR_BUTTON_MODE) || !t.attr_true(node, K_EDITABLE) {
+        if h.parts[slot].reads != 0 {
+            // It is off now, or has no cross any more. `voice` gives it its name again.
+            h.parts[slot].reads = 0
+            h.parts[slot].role = NONE
+            h.d.run(o, SET_DELEGATE, [0])
+        }
+        return false
+    }
+    let sum = std.hash.fnv1a("clear $named") | 1
+    if sum == h.parts[slot].reads { return true }
+    h.parts[slot].reads = sum
+    let d = h.d
+    // Android's own word for it, in the person's language.
+    let all = d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0])
+    let id = d.int(all, RES_ID, [d.words("searchview_description_clear"), d.words("string"), d.words("android")])
+    d.run(o, PUT_NOTE, [ji(ACTS_KEY), if id == 0 { d.words("Clear") } else { d.obj(all, READER_WORD, [ji(id)]) }])
+    d.run(o, SET_DELEGATE, [d.reader_helper(slot, named.to_u64())])
     true
 }
 
@@ -119,7 +145,7 @@ pub fn reader_does(env: u64, this: u64, view: u64, action: i32, more: u64) -> u8
 
 priv const NOT_OURS: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
-pub fn DroidHost.reader_news<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, about: u64) {
+pub fn DroidHost.reader_news<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, about: u64) needs { Vm, std.Unsafe } {
     let slot = (about & 0xFFFF_FFFF).to_u32()
     if about & (ACT_LARGER | ACT_SMALLER) != 0 {
         act_news(mut w, slot, adjust_name(about & ACT_LARGER != 0))
@@ -127,13 +153,18 @@ pub fn DroidHost.reader_news<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, about: u
     }
     let node = h.app.view.tree.find_slot(slot)
     if node == NONE { return }
+    if HAS_CLEAR && h.app.view.tree.attr_true(node, K_CLEAR_BUTTON_MODE) {
+        // It may have been switched off since the person was offered this.
+        if h.app.view.tree.attr_true(node, K_EDITABLE) { h.clear_field(mut w, slot) }
+        return
+    }
     let names = h.app.view.tree.acts(node)
     let n = about >> 32
     if n < names.len() { act_news(mut w, slot, names[n]) }
 }
 
 /// The language that all of a text is written in.
-pub fn Droid.tongue_span(d: Droid, code: str) -> u64 needs { Vm, std.Unsafe } { d.make(SPAN_TONGUE, [d.still(TONGUE_OF, [d.words(code)])]) }
+pub fn Droid.tongue_span(d: Droid, code: str) -> u64 needs { Vm, std.Unsafe } { d.make(SPAN_TONGUE, [d.still(LOCALE_OF, [d.words(code)])]) }
 
 /// After each layout, when all views are there: the orders in which things are read. Android goes by numbers that the views have.
 pub fn DroidHost.reader_orders<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {

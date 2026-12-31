@@ -24,7 +24,8 @@ pub fn Host.sketch_draw<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame
         return
     }
     Kit.set_frame(layer, Four { a: 0.0, b: 0.0, c: w, d: tall })
-    let sharp = h.env.scale.to_f64()
+    // A very long one gets fewer dots, no more than a picture may have, or iOS ends the app.
+    let sharp = h.env.scale.to_f64() * pic_limit((f.w * h.env.scale).ceil().to_u32(), (f.h * h.env.scale).ceil().to_u32())
     Kit.set_sharp(layer, sharp)
     Kit.begin_picture(Pair { x: w, y: tall }, false, sharp)
     let on = Kit.canvas()

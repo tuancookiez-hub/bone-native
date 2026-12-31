@@ -59,7 +59,7 @@ v.strip("days", bone.Style { height: 60.0, gap: 8.0 }, bone.ScrollOptions { bars
 
 ## From the right
 
-For Arabic or Hebrew, begin `draw` with `v.rtl(v.env.rtl)`. Rows and texts then run from the right. `padding_start` and `margin_end` turn with them, `padding_left` does not.
+For Arabic or Hebrew, begin `draw` with `v.rtl(v.env.rtl)`. Rows and texts then run from the right. `padding_start` and `margin_end` turn with them, `padding_left` does not. A `strip` begins at its right end, while `v.pages` and sideways lists still begin at the left.
 
 ## Blur behind a view
 

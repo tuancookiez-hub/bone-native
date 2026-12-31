@@ -12,13 +12,8 @@ pub fn View.glide<Msg>(mut v: View<Msg>, motion: Motion) { v.set_str(v.parent(),
 /// The view that is open can be dragged, and those that say `with_finger` with its path go along. The app is not asked, but may hear of the drag through
 /// `v.on_drag` too.
 pub fn View.holds_finger<Msg>(mut v: View<Msg>, o: DragOptions) {
-    let ways = match o.way {
-        .Both => M_ACROSS | M_DOWN
-        .Sideways => M_ACROSS
-        .UpDown => M_DOWN
-    }
     let node = v.parent()
-    v.want(node, M_TIED | ways | (if o.firm { M_FIRM } else { 0 }) | (if o.hold { M_HELD } else { 0 }))
+    v.want(node, M_TIED | o.wants())
 }
 
 /// The view that is open goes with the finger that drags the view at `path`, which may be itself. The numbers of a move are how far the finger went, to the
@@ -132,6 +127,14 @@ pub fn Tree.tied_look(t: Tree, node: u32, kind: u32, slot: u32, x: f32, y: f32) 
         i += 5
     }
     .Some((s, motion_read(n, 4)))
+}
+
+/// How a node looks now that is tied to the keyboard, which is `keys` high, or to the view in the hand.
+pub fn Tree.tied_now(t: Tree, node: u32, hand: TieHand, keys: f32) -> Option<Style> {
+    if t.tied_look(node, TIE_KEYS, NONE, 0.0, keys) is .Some(look) { return .Some(look.0) }
+    if hand.slot == NONE { return .None }
+    if t.tied_look(node, TIE_FINGER, hand.slot, hand.dx, hand.dy) is .Some(look) { return .Some(look.0) }
+    .None
 }
 
 /// Runtime: tells the phone how far the finger is, without the app.

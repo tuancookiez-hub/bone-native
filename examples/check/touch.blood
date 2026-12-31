@@ -214,7 +214,7 @@ fn touch_views(s: State, name: str, mut v: bone.View<Msg>) {
     if name == "touch.checkbox" { v.row("line", LONG) { mut v => v.checkbox("box", "I agree", false, bone.Style {}) { on => .Heard(if on { "checkbox" } else { "off" }) } } }
     if name == "touch.slider" { v.slider("slider", 0.1, BLUE, LONG) { x => .Heard(if x > 0.6 && x < 0.9 { "slider" } else { "it stands at $x" }) } }
     if name == "touch.segment" { v.segments("span", ["Day", "Week", "Month"], 0, bone.SegmentLook {}, LONG, { n => .Heard(if n == 2 { "segment" } else { "number $n" }) }) }
-    if name == "touch.type" { v.field("field", s.word, bone.Field { autocorrect: false, capitalize: .None }, bone.Style { background: GREY, padding: 8.0, color: INK, ..LONG }) { move t => .Typed(move t) } }
+    if name == "touch.type" { v.field("field", s.word, bone.Field { autocorrect: false, max_length: 60, capitalize: .None }, bone.Style { background: GREY, padding: 8.0, color: INK, ..LONG }) { move t => .Typed(move t) } }
     if name == "touch.scroll" {
         v.list("rows", 200, 56.0, bone.Style { flex: 1.0, padding_top: 160.0 }) { mut v, i => say(mut v, "t", "Row $i") }
         v.on_scroll(100.0, { p => .Heard(if p.y > 60.0 { "scroll" } else { "at ${p.y}" }) })

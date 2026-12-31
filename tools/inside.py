@@ -11,6 +11,9 @@ and `Java` below writes the few kinds of methods that are in it."""
 import io, os, pathlib, plistlib, re, shutil, struct, subprocess, sys, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools/libs"))
+from pack import Pool
+
 OUT = ROOT / "build/library"
 WINDOWS = os.name == "nt"
 EAR = "java/lang/reflect/InvocationHandler"
@@ -37,23 +40,16 @@ def has(name):
 
 # ---- iPhone
 
-# The same as in tools/iphone.sh.
-# Network and, below, sqlite3 too: the linker of an app takes out what nobody calls, but that of another app, while it is being written, wants to find all of it.
-ALWAYS = ["UIKit", "Foundation", "QuartzCore", "CoreGraphics", "CoreText", "AudioToolbox", "AVFAudio", "MediaPlayer", "Network"]
+# What the framework calls beside what tools/features.py names, and below sqlite3 too: the linker of an app takes out what nobody calls, but that of another app, while it is being written, wants to find all of it.
+MORE = ["Network"]
 # For the same reason: the door to an update without a store, which a library does not have. It answers 0.
 NO_DOOR = ".globl _bone_ota_door\n.p2align 2\n_bone_ota_door:\n  mov x0, #0\n  ret\n.subsections_via_symbols\n"
-SOME = {"OTA": ["Security"], "PLAYER": ["AVFoundation", "CoreMedia"], "PHOTO": ["ImageIO"], "PICTURE": ["CoreImage"], "GIF": ["ImageIO"], "SIGN": ["AuthenticationServices"]}
 
 
 def iphone(app, info):
     if info.get("BoneAlarm") or (app / "ios/build.sh").is_file():
         sys.exit("An alarm, and an app with its own ios/build.sh, cannot be a library yet.")
-    names = set(ALWAYS)
-    for part, more in SOME.items():
-        names |= set(more) if has(part) else set()
-    if info.get("BoneNotify"):
-        names.add("UserNotifications")
-    names |= set(re.findall(r"-framework (\S+)", tool("features", "iphone", app / "Info.plist") + " " + tool("addons", "frameworks")))
+    names = {*MORE, *re.findall(r"-framework (\S+)", tool("features", "iphone", app / "Info.plist"))}
     shutil.rmtree(OUT, ignore_errors=True)
     # In a folder with the name of the module, so that it does not meet the module.modulemap of another library.
     headers = OUT / "headers"
@@ -88,37 +84,23 @@ def iphone(app, info):
 
 # ---- Android
 
-class Java:
+class Java(Pool):
     """One class as a .class file. Version 49 is that of Java 5, in which code needs no map of its stack."""
 
     def __init__(self, name, above, promise=""):
-        self.pool, self.known, self.fields, self.methods = [], {}, [], []
-        self.name, self.me, self.above = name, self.type(name), self.type(above)
-        self.promise = [self.type(promise)] if promise else []
+        super().__init__()
+        self.fields, self.methods = [], []
+        self.name, self.me, self.above = name, self.klass(name), self.klass(above)
+        self.promise = [self.klass(promise)] if promise else []
 
-    def put(self, tag, data):
-        if (tag, data) not in self.known:
-            self.pool.append(bytes([tag]) + data)
-            self.known[tag, data] = len(self.pool)
-        return self.known[tag, data]
+    def string(self, text):
+        return self.add(b"\x08" + struct.pack(">H", self.text(text)))
 
-    def word(self, text):
-        data = text.encode()
-        return self.put(1, struct.pack(">H", len(data)) + data)
-
-    def type(self, name):
-        return self.put(7, struct.pack(">H", self.word(name)))
-
-    def text(self, text):
-        return self.put(8, struct.pack(">H", self.word(text)))
-
-    def member(self, tag, on, name, kind):
-        """9 a field, 10 a method, 11 one of an interface."""
-        both = self.put(12, struct.pack(">HH", self.word(name), self.word(kind)))
-        return struct.pack(">H", self.put(tag, struct.pack(">HH", self.type(on), both)))
+    def member(self, *what):
+        return struct.pack(">H", super().member(*what))
 
     def field(self, name, kind, still):
-        self.fields.append(struct.pack(">HHHH", 0x9 if still else 0x1, self.word(name), self.word(kind), 0))
+        self.fields.append(struct.pack(">HHHH", 0x9 if still else 0x1, self.text(name), self.text(kind), 0))
 
     def method(self, name, kind, still=False, code=None, signature="", secret=False):
         """Without `code` it is written in Blood."""
@@ -126,14 +108,14 @@ class Java:
         if code is not None:
             room = sum(2 if t in "JD" else 1 for t in takes_of(kind)) + 2
             body = struct.pack(">HHI", 12, room, len(code)) + code + struct.pack(">HH", 0, 0)
-            more.append(struct.pack(">HI", self.word("Code"), len(body)) + body)
+            more.append(struct.pack(">HI", self.text("Code"), len(body)) + body)
         if signature:
-            more.append(struct.pack(">HIH", self.word("Signature"), 2, self.word(signature)))
+            more.append(struct.pack(">HIH", self.text("Signature"), 2, self.text(signature)))
         flags = (0x2 if secret else 0x1) | (0x8 if still else 0) | (0x100 if code is None else 0)
-        self.methods.append(struct.pack(">HHHH", flags, self.word(name), self.word(kind), len(more)) + b"".join(more))
+        self.methods.append(struct.pack(">HHHH", flags, self.text(name), self.text(kind), len(more)) + b"".join(more))
 
     def bytes(self):
-        head = struct.pack(">IHHH", 0xCAFEBABE, 0, 49, len(self.pool) + 1) + b"".join(self.pool)
+        head = struct.pack(">IHHH", 0xCAFEBABE, 0, 49, len(self.items) + 1) + b"".join(self.items)
         # Public, final, and `super` as every class says today.
         body = struct.pack(">HHHH", 0x31, self.me, self.above, len(self.promise)) + b"".join(struct.pack(">H", p) for p in self.promise)
         return head + body + b"".join(struct.pack(">H", len(x)) + b"".join(x) for x in (self.fields, self.methods)) + struct.pack(">H", 0)
@@ -164,8 +146,8 @@ def telling(c, name, kind, gives):
     """Puts the name and what the method was given into a list, and hands that to the listener in `ear`: `telling` in tools/classes.blood."""
     ear = b"\x2a\xb4" + c.member(9, c.name, "ear", f"L{EAR};")
     takes = takes_of(kind)
-    code = ear + b"\x01\x01" + small(len(takes) + 1) + b"\xbd" + struct.pack(">H", c.type("java/lang/Object"))
-    code += b"\x59" + small(0) + b"\x13" + struct.pack(">H", c.text(name)) + b"\x53"
+    code = ear + b"\x01\x01" + small(len(takes) + 1) + b"\xbd" + struct.pack(">H", c.klass("java/lang/Object"))
+    code += b"\x59" + small(0) + b"\x13" + struct.pack(">H", c.string(name)) + b"\x53"
     at = 1
     for i, t in enumerate(takes):
         load = {"I": 0x15, "Z": 0x15, "J": 0x16}.get(t, 0x19)
@@ -175,9 +157,9 @@ def telling(c, name, kind, gives):
     if gives == "V":
         code += b"\x57\xb1"
     elif gives == "Z":
-        code += b"\xc0" + struct.pack(">H", c.type("java/lang/Boolean")) + b"\x59" + b"\xc7" + struct.pack(">h", 6) + b"\x57\x03\xac" + b"\xb6" + c.member(10, "java/lang/Boolean", "booleanValue", "()Z") + b"\xac"
+        code += b"\xc0" + struct.pack(">H", c.klass("java/lang/Boolean")) + b"\x59" + b"\xc7" + struct.pack(">h", 6) + b"\x57\x03\xac" + b"\xb6" + c.member(10, "java/lang/Boolean", "booleanValue", "()Z") + b"\xac"
     else:
-        code += b"\xc0" + struct.pack(">H", c.type(bare(gives))) + b"\xb0"
+        code += b"\xc0" + struct.pack(">H", c.klass(bare(gives))) + b"\xb0"
     # Without a listener nobody is told: over all of it, to the last line.
     return ear + b"\xc6" + struct.pack(">h", 3 + len(code)) + code + ends(gives)
 
@@ -197,7 +179,7 @@ def body(c, above, name, kind, gives, code):
     if code.startswith("take v2 p0 : ") and "interface v2 v0 v0 v1 : " in code:
         return telling(c, name, kind, gives)
     if name == "onCreate" and "text v0 app|static v0 : System.loadLibrary" in code and code.count("|") == 3:
-        return (b"\x2a\xb7" + c.member(10, above, "onCreate", "()V") + b"\x13" + struct.pack(">H", c.text("app"))
+        return (b"\x2a\xb7" + c.member(10, above, "onCreate", "()V") + b"\x13" + struct.pack(">H", c.string("app"))
                 + b"\xb8" + c.member(10, "java/lang/System", "loadLibrary", "(Ljava/lang/String;)V") + b"\xb1")
     if c.name == "bone/Box" and name == "dispatchTouchEvent":
         # Number 1 lets go of every touch.
@@ -246,10 +228,10 @@ def screen():
     c.field("heard", f"L{ear};", True)
     mine = c.member(9, c.name, "heard", f"L{ear};")
     c.method("<init>", "()V", code=b"\x2a\xb7" + c.member(10, "java/lang/Object", "<init>", "()V") + b"\xb1", secret=True)
-    c.method("<clinit>", "()V", True, b"\x13" + struct.pack(">H", c.text("app")) + b"\xb8" + c.member(10, "java/lang/System", "loadLibrary", f"({text})V") + b"\xb1")
+    c.method("<clinit>", "()V", True, b"\x13" + struct.pack(">H", c.string("app")) + b"\xb8" + c.member(10, "java/lang/System", "loadLibrary", f"({text})V") + b"\xb1")
     c.method("open", f"(Landroid/content/Context;{text}L{ear};)V", True,
-             b"\x2c\xb3" + mine + b"\x2a\xbb" + struct.pack(">H", c.type(intent)) + b"\x59\x2a\x13" + struct.pack(">H", c.type("bone/Main"))
-             + b"\xb7" + c.member(10, intent, "<init>", "(Landroid/content/Context;Ljava/lang/Class;)V") + b"\x13" + struct.pack(">H", c.text("bone.words")) + b"\x2b"
+             b"\x2c\xb3" + mine + b"\x2a\xbb" + struct.pack(">H", c.klass(intent)) + b"\x59\x2a\x13" + struct.pack(">H", c.klass("bone/Main"))
+             + b"\xb7" + c.member(10, intent, "<init>", "(Landroid/content/Context;Ljava/lang/Class;)V") + b"\x13" + struct.pack(">H", c.string("bone.words")) + b"\x2b"
              + b"\xb6" + c.member(10, intent, "putExtra", f"({text}{text})L{intent};") + b"\xb6" + c.member(10, "android/content/Context", "startActivity", f"(L{intent};)V") + b"\xb1",
              f"(Landroid/content/Context;{text}L{ear}<{text}>;)V")
     c.method("say", f"({text})Z", True)
@@ -274,7 +256,8 @@ def manifest(info_file):
     text = re.sub(r"<uses-sdk [^>]*>", '<uses-sdk android:minSdkVersion="28"/>', text, count=1)
     text = re.sub(r"<application [^>]*>", "<application>", text, count=1)
     page = re.search(r'<activity android:name="bone\.Main".*?</activity>', text, re.S)
-    ours = re.sub(r"\s*<intent-filter.*?</intent-filter>", "", page[0], flags=re.S).replace('android:launchMode="singleTask" android:exported="true"',
+    # So is the menu on the icon, whose files are not in the library.
+    ours = re.sub(r"\s*<intent-filter.*?</intent-filter>|\s*<meta-data android:name=\"android\.app\.shortcuts\"[^>]*/>", "", page[0], flags=re.S).replace('android:launchMode="singleTask" android:exported="true"',
         'android:launchMode="singleTop" android:exported="false" android:enableOnBackInvokedCallback="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"')
     at.write_bytes(text.replace(page[0], ours).encode())
     return at
@@ -300,7 +283,6 @@ def android(app, info, abis):
         run("blood", "build", "droid", "--release", "--opt=" + os.environ.get("BONE_OPT", "z"), "--lto=full", "--emit", "cdylib", "--target", target, "-o", OUT / f"{abi}.so", env=env)
         libraries[abi] = (OUT / f"{abi}.so").read_bytes()
     wants = tool("features", "classes", app / "Info.plist").split()
-    wants += [want for part, want in (("TOUCHES", "box"), ("PLAYER", "player"), ("FINDS", "link"), ("BLUR", "glass"), ("READER", "reader"), ("SHARE", "share"), ("PAPER", "paper")) if has(part)]
     # This one runs here, so it needs a clang for this computer.
     env = dict(os.environ, BLOOD_CC=str(clang)) if not WINDOWS and clang and not shutil.which("clang") and "BLOOD_CC" not in os.environ else None
     run("blood", "run", "tools/classes.blood", "--", OUT / "classes.txt", *wants, env=env)

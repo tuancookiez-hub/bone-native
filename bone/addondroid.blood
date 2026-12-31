@@ -41,8 +41,6 @@ pub const AT_ADDON_JOB: u32 = 3591
 /// Requests to other pages and to the person: from here on, a thousand for each add-on.
 priv const ADDON_REQUESTS: u32 = 3_500_000
 
-priv const ADDON_GO: Java = Java { at: 3500, on: c"android/app/Activity", name: c"startActivityForResult", sig: c"(Landroid/content/Intent;I)V" }
-
 /// A Java method for an add-on: `bone.java(c"android/view/Window", c"getAttributes", c"()Landroid/view/WindowManager$$LayoutParams;")`. Unlike the
 /// framework's own it has no number, so it is looked up at each call. That takes some microseconds.
 pub fn java(on: std.ffi.CStr, name: std.ffi.CStr, sig: std.ffi.CStr) -> Java { Java { at: UNNUMBERED, on, name, sig } }
@@ -172,7 +170,7 @@ pub fn AddonDroid.service(a: AddonDroid, name: str) -> u64 needs { Vm, std.Unsaf
 }
 
 /// What a listener heard on a thread of Android's, on its way to the main one.
-priv struct AddonPassed { mark: u64, name: str, args: u64 }
+priv struct AddonPassed { mark: u64, name: str, args: u64, code: i32 }
 
 /// For the front door: the add-on's number, and what was heard. `told` is a `teller`, whose first argument is the name of the method.
 pub fn Droid.addon_any(d: Droid, mark: u64, name: str, args: u64) -> (u32, AddonHeard) needs { Vm, std.Unsafe } {
@@ -184,13 +182,13 @@ pub fn Droid.addon_any(d: Droid, mark: u64, name: str, args: u64) -> (u32, Addon
 }
 
 pub fn Droid.addon_pass_on(d: Droid, mark: u64, heard: AddonHeard) needs { Vm, std.Unsafe } {
-    d.later(AT_ADDON_PASSED, std.hot.box_new_shared<AddonPassed>(AddonPassed { mark, name: heard.name.clone(), args: d.hold(heard.args) }), 0)
+    d.later(AT_ADDON_PASSED, std.hot.box_new_shared<AddonPassed>(AddonPassed { mark, name: heard.name.clone(), args: d.hold(heard.args), code: heard.code }), 0)
 }
 
 /// On the main thread. The last number is to be let go after it.
 pub fn Droid.addon_passed(d: Droid, box: u64) -> (u32, AddonHeard, u64) needs { Vm, std.Unsafe } {
     let p = std.hot.box_into_inner<AddonPassed>(box)
-    ((p.mark >> 32).to_u32(), AddonHeard { what: (p.mark & 0xFFFF_FFFF).to_u32(), name: p.name.clone(), args: p.args }, p.args)
+    ((p.mark >> 32).to_u32(), AddonHeard { what: (p.mark & 0xFFFF_FFFF).to_u32(), name: p.name.clone(), args: p.args, code: p.code }, p.args)
 }
 
 /// `Addon.droid_heard` hears "run" with the number `what` after so many milliseconds. There is no way to take it back, so let the number say which one it was.
@@ -238,20 +236,24 @@ pub struct AddonJob { pub me: u32, pub what: u32, pub text: str }
 /// Whether the person allows this, such as "android.permission.CAMERA".
 pub fn AddonDroid.may(a: AddonDroid, permission: str) -> bool needs { Vm, std.Unsafe } { a.d.may(permission) }
 
-/// Asks the person. `Addon.droid_heard` then hears "allowed" with the number `what`, below 1000: look with `may`. The permission must be in addon.json.
+/// Asks the person. `Addon.droid_heard` then hears "allowed" with the number `what`, below 1000: look with `may`, and with `was_asked` whether the person has
+/// seen the question at all. The permission must be in addon.json.
 pub fn AddonDroid.ask_person(a: AddonDroid, permissions: Vec<str>, what: u32) needs { Vm, std.Unsafe } {
     let list: Vec<u64> = []
     for p in permissions { list.push(a.d.words(p)) }
     a.d.run(a.page(), ASK_PERSON, [a.d.list(c"java/lang/String", list), ji(addon_request(a.me, what))])
 }
 
+/// After "allowed": false when another question was on the screen, and nobody has seen this one. Android then gives an empty list.
+pub fn AddonDroid.was_asked(a: AddonDroid, heard: AddonHeard) -> bool needs { Vm, std.Unsafe } { a.d.count_items(heard.args) > 0 }
+
 /// Opens another page. `Addon.droid_heard` hears "result" with the number `what`, below 1000.
-pub fn AddonDroid.open(a: AddonDroid, intent: u64, what: u32) needs { Vm, std.Unsafe } { a.d.run(a.page(), ADDON_GO, [intent, ji(addon_request(a.me, what))]) }
+pub fn AddonDroid.open(a: AddonDroid, intent: u64, what: u32) needs { Vm, std.Unsafe } { a.d.run(a.page(), GO_ASK, [intent, ji(addon_request(a.me, what))]) }
 
 /// The same, and false when nobody on this phone has such a page. Then nothing is heard either.
 pub fn AddonDroid.try_open(a: AddonDroid, intent: u64, what: u32) -> bool needs { Vm, std.Unsafe } {
     let fault: u64 = 0
-    let _ = a.d.attempt(a.page(), ADDON_GO, JAVA_NOTHING, [intent, ji(addon_request(a.me, what))], mut fault)
+    let _ = a.d.attempt(a.page(), GO_ASK, JAVA_NOTHING, [intent, ji(addon_request(a.me, what))], mut fault)
     fault == 0
 }
 
@@ -315,6 +317,9 @@ pub fn Droid.addon_told(d: Droid, kind: u32, about: u64, name: str, args: u64) -
     true
 }
 
+/// The answer to a request that came while an add-on was at work, for a turn of its own. Android says at once that a second question to the person is not shown.
+pub fn Droid.addon_answered_late(d: Droid, me: u32, heard: AddonHeard) needs { Vm, std.Unsafe } { d.addon_pass_on(addon_mark(me, heard.what), heard) }
+
 /// For which add-on a request was, and its number. `about` as in `AT_RESULT`. Nothing when it belongs to somebody else.
 pub fn addon_requested(about: u64) -> Option<(u32, u32)> {
     let request = (about >> 32).to_u32()
@@ -331,9 +336,9 @@ pub fn Droid.addon_class(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } {
 
 /// A method that belongs to such a class, or 0.
 pub fn Droid.addon_method(d: Droid, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
-    let id = Vm.member(person_f(d, 113), d.env, class, name, sig)
-    if Vm.word1(person_f(d, 228), d.env, 0) & 255 == 0 { return id }
-    Vm.none0(person_f(d, 17), d.env)
+    let id = Vm.member(d.f(113), d.env, class, name, sig)
+    if Vm.word1(d.f(228), d.env, 0) & 255 == 0 { return id }
+    Vm.none0(d.f(17), d.env)
     0
 }
 
@@ -345,11 +350,11 @@ pub fn AddonDroid.native(a: AddonDroid, class: str, q: AddonAsk, first: bool) ->
     if ask == 0 { return .No("Android's part of the add-on \"${q.addon}\" is not in this app: there is no $class with a fitting `ask`.") }
     let start = if first { d.addon_method(there, c"start", c"(Landroid/app/Activity;Ljava/util/function/BiConsumer;)V") } else { 0 }
     if start != 0 {
-        Vm.call_none(person_f(d, 143), d.env, there, start, [a.page(), d.listener(c"java/util/function/BiConsumer", AT_ADDON_SAYS, 0)])
+        Vm.call_none(d.f(143), d.env, there, start, [a.page(), d.listener(c"java/util/function/BiConsumer", AT_ADDON_SAYS, 0)])
         let _ = d.calm()
     }
     let answer = d.listener(c"java/util/function/BiConsumer", AT_ADDON_DONE, q.id.to_u64())
-    let knows = Vm.call_word(person_f(d, 119), d.env, there, ask, [a.page(), d.words(q.what), d.words(q.args), answer])
+    let knows = Vm.call_word(d.f(119), d.env, there, ask, [a.page(), d.words(q.what), d.words(q.args), answer])
     // An error in Java is written into the phone's log.
     if !d.calm() { return .No("Android's part of the add-on \"${q.addon}\" stopped with an error at \"${q.what}\". The phone's log has it.") }
     if knows & 255 != 0 { .Later } else { .Unknown }
@@ -367,6 +372,6 @@ pub fn Droid.addon_own(d: Droid, module: str, method: str, args: str) -> bool ne
     let call = if there == 0 { 0 } else { d.addon_method(there, c"call", c"(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Consumer;)Z") }
     if call == 0 { return false }
     let say = d.listener(c"java/util/function/Consumer", AT_ADDON_OWN, 0)
-    let knows = Vm.call_word(person_f(d, 119), d.env, there, call, [d.get(D_ACTIVITY), d.words(module), d.words(method), d.words(args), say])
+    let knows = Vm.call_word(d.f(119), d.env, there, call, [d.get(D_ACTIVITY), d.words(module), d.words(method), d.words(args), say])
     d.calm() && knows & 255 != 0
 }

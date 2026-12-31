@@ -14,7 +14,6 @@ priv const TRANSFER_FIXED: Java = Java { at: 3280, on: c"java/net/HttpURLConnect
 priv const TRANSFER_KEY: Java = Java { at: 3281, on: c"java/net/URLConnection", name: c"getHeaderFieldKey", sig: c"(I)Ljava/lang/String;" }
 priv const TRANSFER_VALUE: Java = Java { at: 3282, on: c"java/net/URLConnection", name: c"getHeaderField", sig: c"(I)Ljava/lang/String;" }
 priv const TRANSFER_LONG: Java = Java { at: 3283, on: c"java/net/URLConnection", name: c"getContentLengthLong", sig: c"()J" }
-priv const TRANSFER_FROM: Java = Java { at: 3284, on: c"java/io/FileInputStream", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
 priv const TRANSFER_WRITE: Java = Java { at: 3285, on: c"java/io/OutputStream", name: c"write", sig: c"([BII)V" }
 
 priv const TRANSFER_PIECE: u64 = 65536
@@ -227,7 +226,7 @@ pub fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork, mut count:
                     d.transfer_step(mut count)
                 }
             } else {
-                let from = d.make(TRANSFER_FROM, [d.words(paths[i])])
+                let from = d.make(FILE_IN, [d.words(paths[i])])
                 if from == 0 {
                     d.run(link, NET_END, [0])
                     return transfer_no_file(name, .Broken)
@@ -240,7 +239,7 @@ pub fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork, mut count:
                     count.sent += n.to_i64()
                     d.transfer_step(mut count)
                 }
-                d.run(from, NET_IN_END, [0])
+                d.run(from, STREAM_END, [0])
                 d.drop_local(from)
             }
             if fault != 0 { return d.transfer_broke(name, link, j.stop, fault) }
@@ -309,7 +308,7 @@ pub fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork, mut count:
     }
     // The last bytes of a file may fail only here.
     if keeps { let _ = d.attempt(pile, OUT_CLOSE, JAVA_NOTHING, [0], mut written) }
-    if from != 0 { d.run(from, NET_IN_END, [0]) }
+    if from != 0 { d.run(from, STREAM_END, [0]) }
     // Not every Java minds when less comes than the server said. What was packed for the way has another length.
     let short = count.whole > 0 && count.got < count.whole && ask.method != "HEAD" && r.header("content-encoding") == ""
     let text = ""
@@ -335,8 +334,8 @@ pub fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork, mut count:
     }
     // A half stays for the next try when its server can tell whether the file is still the same.
     let stays = halves && !large && written == 0 && (fault != 0 || short)
-    if keeps && !stays { let _ = d.yes(d.files_at(part), FILES_DROP, [0]) }
-    if keeps && halves && !stays { let _ = d.yes(d.files_at("$part.tag"), FILES_DROP, [0]) }
+    if keeps && !stays { let _ = d.yes(d.files_at(part), FILE_GONE, [0]) }
+    if keeps && halves && !stays { let _ = d.yes(d.files_at("$part.tag"), FILE_GONE, [0]) }
     text
 }
 

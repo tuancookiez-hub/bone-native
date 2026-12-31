@@ -2,6 +2,12 @@
 
 An app can bring its own code up to date: it asks your server, checks the signature, and starts anew into the new version.
 
+Put `BoneUpdateURL` and `BoneUpdateKey` in `Info.plist`. An app asks with `v.updates`, as below.
+
+On Android only, `BoneUpdateAuto` of `true` lets the framework ask by itself: when the app starts, when the person comes back, and every fifteen minutes while the app is in front. It loads the update at any time. With `BoneUpdateWhen` left out, or `quiet`, it starts into the update at the next cold start, or when the app has been out of sight for ten minutes and nothing plays or records. So whoever takes a photo or signs in in the browser finds the page as it was. `now` starts into it as soon as it is here. After that start, `v.env.playing` says whether sound was playing. With `now` that can be in the middle of a song, so an app with sound reads it once, to show the right button; it does not follow what happens later. A development build does not do this. While the app is out of sight it does not ask. Without `BoneUpdateAuto`, Android behaves as before: only `v.updates` asks. The iPhone does not ask by itself.
+
+`v.updates` is for an app that wants to show what came of a question:
+
 ```blood
 v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.what) }
 ```

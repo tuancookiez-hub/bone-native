@@ -32,7 +32,7 @@ pub fn Droid.work_thread(d: Droid, kind: u32, job: u64) needs { Vm, std.Unsafe }
     d.frame()
     let serial = std.hot.with_box_mut<WorkJob, u64>(job) { mut j => j.serial }
     let said = Vm.work_guarded(job)
-    if said == 0 { said = work_failed(serial, work_why(Vm.crash_why())) }
+    if said == 0 { said = work_failed(serial, stop_text(Vm.crash_why(), 400)) }
     d.later(AT_WORK_SAID, said, 0)
     d.end_frame()
 }

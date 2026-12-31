@@ -3,7 +3,7 @@
     pack.py open FEATURES STORE OUT MANIFEST APP    fetches and checks them, takes them apart into OUT, merges what they need into MANIFEST
     pack.py names OUT                               writes the classes with the numbers of all resources, OUT/names.jar, from OUT/R.txt
     pack.py put OUT APK                             puts the finished code into the folder APK as classes2.dex and so on"""
-import concurrent.futures, hashlib, io, json, pathlib, plistlib, re, shutil, struct, sys, time, urllib.error, urllib.request, zipfile
+import concurrent.futures, hashlib, json, pathlib, plistlib, re, shutil, struct, sys, time, urllib.error, urllib.request, zipfile
 import xml.etree.ElementTree as xml
 
 here = pathlib.Path(__file__).resolve().parent
@@ -106,19 +106,20 @@ def addon_lines():
     return out
 
 
+def order(version):
+    """1.2.0-beta comes before 1.2.0."""
+    main, _, rest = version.partition("-")
+    return [int(n) for n in re.findall(r"\d+", main)], not rest or rest in ("jre", "android"), rest
+
+
 def newest(lines):
     """Two that need one library in two versions get the newer one, as with Gradle. Both are in a list with their checksums."""
-    def order(url):
-        version = url.split("/")[-2]
-        main, _, rest = version.partition("-")
-        return [int(n) for n in re.findall(r"\d+", main)], not rest or rest in ("jre", "android"), rest
-
     best = {}
     for line in lines:
-        key = line.split()[2].rsplit("/", 2)[0]
-        if key not in best or order(line.split()[2]) > order(best[key].split()[2]):
-            best[key] = line
-    return list(best.values())
+        key, version, _ = line.split()[2].rsplit("/", 2)
+        if key not in best or order(version) > order(best[key][0]):
+            best[key] = version, line
+    return [line for _, line in best.values()]
 
 
 def open_all(features, store, out, manifest_file, app):
@@ -173,7 +174,7 @@ def open_all(features, store, out, manifest_file, app):
 
 
 class Pool:
-    """The numbered list of texts and numbers that a class file of Java begins with."""
+    """The numbered list of texts and numbers that a class file of Java begins with. tools/inside.py writes such files too."""
 
     def __init__(self):
         self.items, self.seen = [], {}
@@ -194,9 +195,10 @@ class Pool:
     def number(self, n):
         return self.add(b"\x03" + struct.pack(">I", n))
 
-    def field(self, klass, name, kind):
+    def member(self, tag, klass, name, kind):
+        """9 a field, 10 a method, 11 one of an interface."""
         both = self.add(b"\x0c" + struct.pack(">HH", self.text(name), self.text(kind)))
-        return self.add(b"\x09" + struct.pack(">HH", self.klass(klass), both))
+        return self.add(bytes([tag]) + struct.pack(">HH", self.klass(klass), both))
 
 
 def name_class(klass, numbers, lists):
@@ -210,7 +212,7 @@ def name_class(klass, numbers, lists):
         steps += b"\x11" + struct.pack(">H", len(items)) + b"\xbc\x0a"
         for i, v in enumerate(items):
             steps += b"\x59\x11" + struct.pack(">H", i) + b"\x13" + struct.pack(">H", p.number(v & 0xFFFFFFFF)) + b"\x4f"
-        steps += b"\xb3" + struct.pack(">H", p.field(klass, n, "[I"))
+        steps += b"\xb3" + struct.pack(">H", p.member(9, klass, n, "[I"))
     methods = b""
     if lists:
         steps += b"\xb1"

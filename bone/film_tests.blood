@@ -1,0 +1,60 @@
+/// The rules of films that both phones share, see `frame.blood` and `framewords.blood`.
+namespace bone
+
+test "the app hears when a film plays or rests, and only once" {
+    assert film_turn(0, true, false, false) == .Plays
+    assert film_turn(FILM_PLAYS, true, false, false) == .Stays
+    assert film_turn(FILM_RESTS, true, false, true) == .Plays
+    assert film_turn(FILM_PLAYS, false, true, false) == .Rests
+    assert film_turn(FILM_RESTS, false, true, false) == .Stays
+    // One that never played did not pause.
+    assert film_turn(0, false, true, false) == .Stays
+}
+
+test "a film that waits for more or sleeps is not told as paused" {
+    assert film_turn(FILM_PLAYS, false, false, false) == .Stays
+    assert film_turn(FILM_PLAYS, false, true, true) == .Stays
+}
+
+test "at its end a film did not pause" {
+    assert film_paused(3.0, 10.0)
+    assert !film_paused(9.95, 10.0)
+    assert !film_paused(10.0, 10.0)
+    assert film_paused(3.0, 0.0)
+    assert film_paused(3.0, -1.0)
+}
+
+test "a place that the app asked for early goes before the one in the look" {
+    assert film_starts(0.0, 5.0) == 5.0
+    assert film_starts(8.0, 5.0) == 8.0
+    assert film_starts(0.0, 0.0) == 0.0
+}
+
+priv fn draw_film(s: u32, mut v: View<u32>) {
+    v.video("film", "asset:film.mp4", VideoLook {}, Style {}) { move news => 0 }
+    if s == 1 { v.video_words(VideoWords { language: "de" }) }
+    if s == 2 { v.video_words(VideoWords { link: "asset:film.vtt" }) }
+}
+
+priv fn on_film(mut s: u32, move msg: u32, mut c: Cmds<u32>) { s = msg }
+
+test "subtitles are read once, and the film's own are chosen once it is ready" {
+    let t = Test.open<u32, u32>(0, draw_film, on_film)
+    let node = t.app.view.tree.find(Id.of("film"))
+    assert t.app.view.tree.cue_work(node, "", true, false) is .None
+
+    let t = Test.open<u32, u32>(1, draw_film, on_film)
+    let node = t.app.view.tree.find(Id.of("film"))
+    let .Some(first) = t.app.view.tree.cue_work(node, "", false, false) else { assert false }
+    assert first.reads && !first.picks
+    assert first.words.of_film() == "de" && !first.words.in_file()
+    assert t.app.view.tree.cue_work(node, first.asked, false, false) is .None
+    let .Some(then) = t.app.view.tree.cue_work(node, first.asked, true, false) else { assert false }
+    assert then.picks && !then.reads
+    assert t.app.view.tree.cue_work(node, first.asked, true, true) is .None
+
+    let t = Test.open<u32, u32>(2, draw_film, on_film)
+    let .Some(file) = t.app.view.tree.cue_work(t.app.view.tree.find(Id.of("film")), first.asked, true, true) else { assert false }
+    assert file.reads && file.picks
+    assert file.words.in_file() && file.words.of_film() == ""
+}

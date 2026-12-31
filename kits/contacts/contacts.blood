@@ -179,8 +179,6 @@ pub struct Addon {
 /// Whether this question reads or writes contacts and so needs the permission.
 priv fn needs_may(what: str) -> bool { what == "search" || what == "read" || what == "add" || what == "change" }
 
-priv fn may_text(m: bone.AddonMay) -> str { "[${bone.quoted(m.word())}]" }
-
 /// Why a question that needs the permission is not answered, for the maker of the app.
 priv fn refused(m: bone.AddonMay) -> str {
     if m == .Missing { "The app's Info.plist has no NSContactsUsageDescription, which contacts needs on both phones for all but `pick`." } else { "The person does not allow the app to see the contacts." }

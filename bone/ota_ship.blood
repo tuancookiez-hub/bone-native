@@ -225,7 +225,10 @@ pub fn ota_load(here: OtaMine) -> OtaStore needs { OtaDisk } {
     if ota_state(text) is .Some(s) {
         if s.fits == here.fits { return s.clone() }
         ota_empty(here.spot)
-        return OtaStore { fits: here.fits.clone(), top: here.base }
+        // Written down at once. Otherwise the next look would empty the folder again, with a download that has just come.
+        let fresh = OtaStore { fits: here.fits.clone(), top: here.base }
+        let _ = fresh.save(here.spot)
+        return fresh
     }
     let s = OtaStore { fits: here.fits.clone(), top: here.base }
     if text == "" { return s }
@@ -364,6 +367,46 @@ pub fn ota_part_ok(o: OtaSpot, size: u64, sum: str) -> str needs { OtaDisk } {
 
 // ---------------------------------------------------------------- asking
 
+/// The host asks with this token, so that the answer does not go to the app.
+pub const OTA_AUTO: u32 = 0xFFFF_FFE2
+/// The host looks again after this timer.
+pub const OTA_NEXT: u32 = 0xFFFF_FFE3
+/// The app has been out of sight for a while.
+pub const OTA_LEFT: u32 = 0xFFFF_FFE4
+/// How long that is, in milliseconds: ten minutes. Whoever takes a photo, signs in in the browser or copies a word from another app is back before, and finds
+/// the page as it was. A start into an update keeps only `keep_state`.
+pub const OTA_GONE: u64 = 600_000
+/// How long the host waits before it looks again, in milliseconds: fifteen minutes.
+pub const OTA_EVERY: f32 = 900000.0
+
+/// Whether the framework itself asks, takes an update, and asks again. Only on Android, and only with `BoneUpdateAuto`.
+/// A development build and Bone Player do not. The iPhone keeps `v.updates` as the app asks for it.
+pub fn ota_auto_on() -> bool { HAS_OTA && OTA_AUTO_ON && !HAS_PLAY && !DEVELOPS && OTA_URL != "" }
+
+/// Whether an automatic question starts into the update at once. The usual is `quiet`.
+pub fn ota_auto_now() -> bool { OTA_WHEN == "now" }
+
+/// Whether the framework may ask now. Out of sight it rests; coming back asks anyway.
+pub fn ota_may_ask(away: bool) -> bool { ota_auto_on() && !away }
+
+/// Whether the first question after a restart into an update is answered at once, and whether the mark of that restart stays. An app that waits for
+/// `v.updates` must not wait again. Nobody waits for the framework's own question, so that one always goes to the server and leaves the mark.
+pub fn ota_after_restart(token: u32, again: bool) -> (bool, bool) { if token == OTA_AUTO { (false, again) } else { (again, false) } }
+
+/// Whether a ready update may start the app anew. `now` does it at once. `quiet` waits until nobody has looked for `gone` milliseconds, and nothing plays
+/// or records.
+pub fn ota_may_swap(away: bool, gone: u64, busy: bool) -> bool { ota_auto_on() && ota_quiet_swap(ota_auto_now(), away, gone, busy) }
+
+/// Whether sound is playing. Bone's own player keeps that in `wants`, not in `sound.playing`.
+pub fn ota_hears_sound(sound: bool, leads: bool, wants: bool) -> bool { if leads { wants } else { sound } }
+
+/// The same rules, for a test that does not build an app with updates.
+pub fn ota_quiet_ask(away: bool) -> bool { !away }
+pub fn ota_quiet_swap(when_now: bool, away: bool, gone: u64, busy: bool) -> bool { when_now || away && gone >= OTA_GONE && !busy }
+
+/// One waiting timer: a second arming does nothing. True when a new timer must be posted.
+pub fn ota_timer_arm(armed: bool) -> (bool, bool) { if armed { (true, false) } else { (true, true) } }
+
 /// One question of the app, from the note to the answer. The phones do what it says and tell what came of it.
 pub struct OtaAsk {
     token: u32 = 0
@@ -375,6 +418,9 @@ pub struct OtaAsk {
     note: OtaNote = OtaNote {}
     text: str = ""
 }
+
+/// Whether a question is still on its way.
+pub fn OtaAsk.underway(a: OtaAsk) -> bool { a.busy }
 
 @derive(Eq)
 pub enum OtaDo {
@@ -471,7 +517,8 @@ priv fn OtaAsk.done(mut a: OtaAsk) -> OtaDo {
 }
 
 /// What a host keeps of this part. `hold` is the request that is on its way, `most` how many bytes it may bring, `ticks` its age.
-pub struct OtaShip { pub ask: OtaAsk = OtaAsk {}, pub hold: u64 = 0, pub most: u64 = 0, pub ticks: u32 = 0, pub play: PlayDesk = PlayDesk {} }
+/// `armed`: one later look is already waiting. `left`: when the app went out of sight, on the clock of the phone's timers.
+pub struct OtaShip { pub ask: OtaAsk = OtaAsk {}, pub hold: u64 = 0, pub most: u64 = 0, pub ticks: u32 = 0, pub play: PlayDesk = PlayDesk {}, pub armed: bool = false, pub left: u64 = 0 }
 
 /// Seconds without a sign from the server, after which a request is given up.
 pub const OTA_SILENCE: f64 = 20.0
@@ -514,8 +561,8 @@ pub enum UpdateWhat {
 
 pub struct Update { pub what: UpdateWhat = .Nothing, pub number: u32 = 0, pub note: str = "", pub why: str = "" }
 
-/// Asks for an update, once for as long as it is drawn. The address and the public key are in the app's Info.plist, as `BoneUpdateURL` and
-/// `BoneUpdateKey`: see "Updates without a store" in the README.
+/// Asks for an update, once for as long as it is drawn. On Android, `BoneUpdateAuto` lets the framework ask by itself.
+/// This call is for an app that wants to hear the answer. See "Updates without a store" in the README.
 ///
 ///     v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.what) }
 ///

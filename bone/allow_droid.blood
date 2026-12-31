@@ -4,9 +4,6 @@ namespace bone
 priv const ALLOW_FIRST: u32 = 2800
 
 priv const ALLOW_WHY: Java = Java { at: 3320, on: c"android/app/Activity", name: c"shouldShowRequestPermissionRationale", sig: c"(Ljava/lang/String;)Z" }
-priv const ALLOW_PACKAGES: Java = Java { at: 3321, on: c"android/content/Context", name: c"getPackageManager", sig: c"()Landroid/content/pm/PackageManager;" }
-priv const ALLOW_PACKAGE: Java = Java { at: 3322, on: c"android/content/pm/PackageManager", name: c"getPackageInfo", sig: c"(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;" }
-priv const ALLOW_DATA: Java = Java { at: 3323, on: c"android/content/Intent", name: c"setData", sig: c"(Landroid/net/Uri;)Landroid/content/Intent;" }
 
 /// The permissions of it. Any of them will do, the first one is the whole of it.
 priv fn allow_names(what: Allow) -> Vec<str> {
@@ -20,7 +17,7 @@ priv fn allow_names(what: Allow) -> Vec<str> {
 
 /// Whether the app's manifest has it: tools/features.py leaves it out when the Info.plist does not ask for it.
 priv fn allow_has(d: Droid, name: str) -> bool needs { Vm, std.Unsafe } {
-    let info = d.obj(d.obj(d.get(D_ACTIVITY), ALLOW_PACKAGES, [0]), ALLOW_PACKAGE, [d.words(d.package()), ji(4096)])
+    let info = d.obj(d.obj(d.get(D_ACTIVITY), PACKAGES, [0]), PACKAGE_FACTS, [d.words(d.package()), ji(4096)])
     let list = d.held(info, c"android/content/pm/PackageInfo", c"requestedPermissions", c"[Ljava/lang/String;")
     for i in 0..d.count_bytes(list) { if d.str(d.item(list, i)) == name { return true } }
     false
@@ -45,7 +42,7 @@ pub fn DroidHost.allow_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args:
     let d = h.d
     if method == "settings" {
         let go = d.make(NEW_INTENT, [d.words("android.settings.APPLICATION_DETAILS_SETTINGS")])
-        let _ = d.obj(go, ALLOW_DATA, [d.still(URI, [d.words("package:${d.package()}")])])
+        let _ = d.obj(go, INTENT_DATA, [d.still(URI, [d.words("package:${d.package()}")])])
         let fault: u64 = 0
         let _ = d.attempt(d.get(D_ACTIVITY), GO, JAVA_NOTHING, [go], mut fault)
         return if fault == 0 { .Yes } else { .No }

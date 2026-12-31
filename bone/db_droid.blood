@@ -8,7 +8,6 @@ pub const AT_DB_CURSOR: u32 = 2591
 priv const AT_DB_DAMAGED: u32 = 2592
 
 priv const DB_FILE: Java = Java { at: 3240, on: c"android/content/Context", name: c"getDatabasePath", sig: c"(Ljava/lang/String;)Ljava/io/File;" }
-priv const DB_ABOVE: Java = Java { at: 3241, on: c"java/io/File", name: c"getParentFile", sig: c"()Ljava/io/File;" }
 priv const DB_OPEN: Java = Java { at: 3242, on: c"android/database/sqlite/SQLiteDatabase", name: c"openOrCreateDatabase", sig: c"(Ljava/lang/String;Landroid/database/sqlite/SQLiteDatabase$$CursorFactory;Landroid/database/DatabaseErrorHandler;)Landroid/database/sqlite/SQLiteDatabase;" }
 priv const DB_CLOSE: Java = Java { at: 3243, on: c"android/database/sqlite/SQLiteClosable", name: c"close", sig: c"()V" }
 priv const DB_DELETE: Java = Java { at: 3244, on: c"android/database/sqlite/SQLiteDatabase", name: c"deleteDatabase", sig: c"(Ljava/io/File;)Z" }
@@ -31,11 +30,8 @@ priv const DB_NEXT: Java = Java { at: 3260, on: c"android/database/Cursor", name
 priv const DB_WIDE: Java = Java { at: 3261, on: c"android/database/Cursor", name: c"getColumnCount", sig: c"()I" }
 priv const DB_NAME: Java = Java { at: 3262, on: c"android/database/Cursor", name: c"getColumnName", sig: c"(I)Ljava/lang/String;" }
 priv const DB_KIND: Java = Java { at: 3263, on: c"android/database/Cursor", name: c"getType", sig: c"(I)I" }
-priv const DB_GET_WHOLE: Java = Java { at: 3264, on: c"android/database/Cursor", name: c"getLong", sig: c"(I)J" }
 priv const DB_GET_REAL: Java = Java { at: 3265, on: c"android/database/Cursor", name: c"getDouble", sig: c"(I)D" }
-priv const DB_GET_TEXT: Java = Java { at: 3266, on: c"android/database/Cursor", name: c"getString", sig: c"(I)Ljava/lang/String;" }
 priv const DB_GET_BYTES: Java = Java { at: 3267, on: c"android/database/Cursor", name: c"getBlob", sig: c"(I)[B" }
-priv const DB_ROWS_END: Java = Java { at: 3268, on: c"android/database/Cursor", name: c"close", sig: c"()V" }
 
 /// What a Java error says of itself: its class, a sentence, and mostly "(code 19 SQLITE_CONSTRAINT)".
 priv fn db_fault(text: str) -> DbOops {
@@ -144,11 +140,11 @@ priv fn Droid.db_read(d: Droid, db: u64, one: DbDo) -> DbRows needs { Vm, std.Un
         for i in 0..wide {
             let kind = d.int(rows, DB_KIND, [ji(i)])
             out.cells.push(if kind == 1 {
-                .Whole { n: d.long(rows, DB_GET_WHOLE, [ji(i)]) }
+                .Whole { n: d.long(rows, ROW_LONG, [ji(i)]) }
             } else if kind == 2 {
                 .Real { n: d.double(rows, DB_GET_REAL, [ji(i)]) }
             } else if kind == 3 {
-                .Text { text: d.str(d.obj(rows, DB_GET_TEXT, [ji(i)])) }
+                .Text { text: d.str(d.obj(rows, ROW_TEXT, [ji(i)])) }
             } else if kind == 4 {
                 let bytes = d.obj(rows, DB_GET_BYTES, [ji(i)])
                 .Bytes { bytes: d.read_bytes(bytes, d.count_bytes(bytes)) }
@@ -158,7 +154,7 @@ priv fn Droid.db_read(d: Droid, db: u64, one: DbDo) -> DbRows needs { Vm, std.Un
         }
         d.end_frame()
     }
-    d.run(rows, DB_ROWS_END, [0])
+    d.run(rows, ROWS_END, [0])
     let text = if fault == 0 { "" } else { d.str(fault) }
     d.end_frame()
     std.hot.box_drop<DbDo>(box)
@@ -206,7 +202,7 @@ priv fn Droid.db_steps(d: Droid, db: u64, steps: Vec<str>) -> i64 needs { Vm, st
 /// The database, held.
 priv fn Droid.db_begin(d: Droid, file: u64) -> u64 needs { Vm, std.Unsafe } fails { DbOops } {
     let fault: u64 = 0
-    let _ = d.yes(d.obj(file, DB_ABOVE, [0]), FILES_MAKE, [0])
+    let _ = d.yes(d.obj(file, FILE_ABOVE, [0]), FILE_FOLDER, [0])
     let ear = d.listener(c"android/database/DatabaseErrorHandler", AT_DB_DAMAGED, 0)
     let db = d.still_attempt(DB_OPEN, JAVA_STILL_OBJECT, [d.words(d.str(file)), 0, ear], mut fault)
     if db == 0 { fail db_fault(d.str(fault)) }

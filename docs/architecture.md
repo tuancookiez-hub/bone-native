@@ -130,7 +130,7 @@ While the app works on one event its box is empty. Another event that comes in b
 
 An update is the app's own code and the `Runtime` as WebAssembly. The installed app runs it in an interpreter (`ota/wasm3.c`), and keeps its own hosts, layout and sound. The module can calculate and nothing else.
 
-- `ota_ship.blood` decides which update is good: signature, app, number, SHA-256. It goes back to the last good one after a failure.
+- `ota_ship.blood` decides which update is good: signature, app, number, SHA-256. It goes back to the last good one after a failure. On Android, `BoneUpdateAuto` lets the host ask by itself while the app is in front. The iPhone asks only when the app calls `v.updates`.
 - `ota_wire.blood` is the format. Every number that comes back is checked.
 - `ota_run.blood` starts, stops and replaces it.
 - `tools/ota/mark.py` makes a fingerprint of the framework, the switched-on parts and the add-ons. App and update must have the same one, so the two sides never speak different versions.

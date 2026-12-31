@@ -304,7 +304,7 @@ fn heard(mut s: State, move msg: Msg, mut c: bone.Cmds<Msg>) {
         .Notice(n) => phone_notice(mut s, move n, mut c)
         .Photo(p) => phone_photo(mut s, move p, mut c)
         .Device(d) => phone_device(mut s, move d)
-        .Address(a) => phone_address(mut s, move a)
+        .Address(a) => phone_address(mut s, move a, mut c)
         .Track(t) => phone_track(mut s, t)
         .Shot(x) => if s.now() == "touch.screenshot" { s.ends(x == .Taken, "other news came") }
         .Left => if s.now() == "touch.leave" { s.on = true }
@@ -329,6 +329,11 @@ fn heard(mut s: State, move msg: Msg, mut c: bone.Cmds<Msg>) {
 fn turned(mut s: State, on: bool, mut c: bone.Cmds<Msg>) {
     s.on = on
     let name = s.now()
+    if name == "away.watch" {
+        // Watched once more, now that the phone has moved: the kit looks for the exact place only when it begins to watch.
+        plain_begin(mut s, name, mut c)
+        return
+    }
     if name == "work.stop" && on {
         c.work_stop("long")
         c.after(1500.0, .Turn(false))

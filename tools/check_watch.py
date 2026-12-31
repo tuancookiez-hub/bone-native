@@ -132,6 +132,12 @@ class Android:
             self.shell("input keyevent BACK")
         elif what == "keys":
             self.shell("input keycombination CTRL_LEFT S")
+            time.sleep(6)
+            # After a field with an open keyboard has gone, Android swallows the first press now and then, in a plain Kotlin app just as often. Nobody else is
+            # to blame for a second one that is not heard.
+            if not any("check ok touch.keys" in line for line in self.raw):
+                self.lines.append("Android did not hand over the first press of the keys, so they are pressed again")
+                self.shell("input keycombination CTRL_LEFT S")
         elif what == "shot":
             self.shell("input keyevent SYSRQ")
         elif what == "choose":

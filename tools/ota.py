@@ -87,6 +87,7 @@ def keys(app, said):
     print("\nThis goes into the Info.plist of the app:\n\n"
           f"<key>BoneUpdateKey</key><string>{public_of(private)}</string>\n"
           "<key>BoneUpdateURL</key><string>https://YOUR-SERVER/updates</string>")
+    print("On Android, <key>BoneUpdateAuto</key><true/> lets the framework ask by itself. Leave it out if the app asks with v.updates.")
     return 0
 
 

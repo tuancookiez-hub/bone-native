@@ -238,11 +238,16 @@ fn phone_device(mut s: State, move d: bone.DeviceNews) {
     }
 }
 
-fn phone_address(mut s: State, move a: bone.AddressNews) {
+fn phone_address(mut s: State, move a: bone.AddressNews, mut c: bone.Cmds<Msg>) {
     if s.now() != "place.address" { return }
     match move a {
         .Found { list, .. } => s.ends(list.len() > 0 && list[0].city.len() > 0, "${list.len()} addresses, and none has a city")
-        .Failed { .. } => s.fail("no answer. It needs the internet")
+        .Failed { .. } => {
+            // Somebody else's server answers this one, so it is asked three times. The report says how often it did not.
+            s.n += 1
+            s.line("asked for an address ${s.n} times, and the phone said that it failed")
+            if s.n < 3 { c.address_at("tower", 48.8584, 2.2945) } else { s.fail("no answer, three times. It needs the internet") }
+        }
         .Missing { .. } => if s.ios { s.fail("the key BoneAddress is not seen") } else { s.skip("this Android has no such service") }
     }
 }

@@ -263,10 +263,5 @@ pub fn pic_filtered(o: Obj, f: Filter) -> Obj needs { Kit } {
     put_setting(w, "inputContrast", Kit.real(numbers, f.contrast.to_f64()))
     put_setting(w, "inputBrightness", Kit.real(numbers, f.light.to_f64()))
     let made = Kit.pic_filter_out(w)
-    if made == 0 { return o }
-    let done = Kit.pic_develop(Kit.pic_lab(Kit.class(c"CIContext")), Obj { raw: made }, Kit.pic_extent(Obj { raw: made }))
-    if done == 0 { return o }
-    let out = Kit.pic_of_core(Kit.class(c"UIImage"), done, Kit.scale(o), Kit.pic_way(o))
-    Kit.pic_core_end(done)
-    out
+    if made == 0 { o } else { pic_developed(o, Obj { raw: made }, Kit.pic_extent(Obj { raw: made })) }
 }

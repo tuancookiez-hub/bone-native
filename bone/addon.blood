@@ -126,6 +126,9 @@ pub fn AddonOut.strs(mut o: AddonOut, list: Vec<str>) {
 
 pub fn AddonOut.done(o: AddonOut) -> str { if o.text.len() == 0 { "[]" } else { "${o.text}]" } }
 
+/// An answer or news of one text only, such as `["yes"]`: `bone.addon_one(may.word())`. `AddonIn.str` reads it.
+pub fn addon_one(text: str) -> str { "[${quoted(text)}]" }
+
 /// Reads such a list field by field. What is not there is "", 0 and false, so a text of a newer or older add-on breaks nothing.
 pub struct AddonIn { priv text: str = "", priv at: u64 = 0 }
 

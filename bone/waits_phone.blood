@@ -7,7 +7,7 @@ pub fn waits_at() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel
 /// UIKit tells of a text, a switch or a slider only when the person moved it, so a text may wait too: a field corrects its last word when it loses the keyboard.
 priv fn waits_for(what: u32) -> bool {
     what == AT_ENTER || what == AT_LEAVE || what == AT_TYPE || what == AT_SUBMIT || what == AT_LAYOUT || what == AT_KEYS || what == AT_TIMER || what == AT_PICK || what == AT_DONE
-        || what == AT_LIFT || what == AT_CANCEL || what >= AT_REFRESH && what <= AT_ESCAPE || what == AT_HOLD || what == AT_NIGHT || what == AT_REST || what == AT_WORDS || what == AT_ALLOWED
+        || what == AT_LIFT || what == AT_CANCEL || what >= AT_REFRESH && what <= AT_ESCAPE || what == AT_HOLD || what == AT_NIGHT || what == AT_REST || what == AT_SLEEP || what == AT_RESUME || what == AT_WORDS || what == AT_ALLOWED
 }
 
 /// The app is at work. False when these news cannot wait.

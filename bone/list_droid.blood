@@ -27,7 +27,8 @@ pub fn Droid.list_go(d: Droid, o: u64, view: u32, n: Vec<f64>, k: f32) needs { V
 }
 
 /// The page inside a scroll view keeps its full size, also where nothing is drawn yet. At once, because Android scrolls no further than the page goes.
-pub fn DroidHost.list_size<S, Msg>(h: DroidHost<S, Msg>, o: u64, i: u64, f: Frame) needs { Vm, std.Unsafe } {
+/// `was` is how wide it was before.
+pub fn DroidHost.list_size<S, Msg>(h: DroidHost<S, Msg>, o: u64, i: u64, f: Frame, was: f32) needs { Vm, std.Unsafe } {
     if i == 0 { return }
     let around = h.app.view.tree.nodes[i - 1].view
     let k = h.env.scale
@@ -38,6 +39,11 @@ pub fn DroidHost.list_size<S, Msg>(h: DroidHost<S, Msg>, o: u64, i: u64, f: Fram
     if around == V_HSCROLL_ANDROID {
         h.d.run(o, SET_MIN_W, [ji(px(f.w, k))])
         h.d.run(o, SET_RIGHT, [ji(px(f.x + f.w, k))])
+        if HAS_RTL && f.w != was && h.app.view.tree.strip_turns(i - 1) {
+            let strip = h.parts[h.app.view.tree.nodes[i - 1].slot.to_u64()].obj
+            let x = strip_stands(h.d.int(strip, SCROLL_X, [0]).to_f32() / k, was, f.w, h.layout.frames[i - 1].w)
+            h.d.run(strip, SCROLL_TO, [ji(px(x, k)), 0])
+        }
     }
 }
 
@@ -45,7 +51,8 @@ pub fn DroidHost.list_size<S, Msg>(h: DroidHost<S, Msg>, o: u64, i: u64, f: Fram
 pub fn DroidHost.list_again<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     for s in h.app.view.scrolls {
         let at = h.app.view.tree.find(s.id)
-        if at == NONE || s.at() <= 0.0 { continue }
+        // A strip that begins at its right end stands there again by itself, also when it was at 0.
+        if at == NONE || s.at() <= 0.0 && (s.moved_at == 0 || !h.app.view.tree.strip_turns(at.to_u64())) { continue }
         let slot = h.app.view.tree.nodes[at.to_u64()].slot.to_u64()
         h.d.list_go(h.parts[slot].obj, h.parts[slot].view, [s.x.to_f64(), s.y.to_f64(), 0.0], h.env.scale)
     }
@@ -85,12 +92,14 @@ pub fn DroidHost.list_snaps<S, Msg>(h: DroidHost<S, Msg>, slot: u32) needs { Vm,
     let wide = h.d.int(o, WIDTH, [0])
     let step = if t.attr_true(node, K_PAGING_ENABLED) { wide.to_f32() } else { t.attr_num(node, K_SNAP_TO_INTERVAL) * h.env.scale }
     if step < 1.0 { return }
-    let x = h.d.int(o, SCROLL_X, [0])
+    let end = std.num.max(h.d.int(h.d.obj(o, CHILD_AT, [0]), WIDTH, [0]) - wide, 0)
+    // One that begins at its right end counts from there.
+    let turned = t.strip_turns(node.to_u64())
+    let x = if turned { end - h.d.int(o, SCROLL_X, [0]) } else { h.d.int(o, SCROLL_X, [0]) }
     let at = x.to_f32() / step
     // Points in a millisecond. A finger that rested before it left has none.
-    let speed = if h.strip.slot == slot { h.strip.speed / h.env.scale } else { 0.0 }
+    let speed = if h.strip.slot == slot { h.strip.speed / h.env.scale * (if turned { -1.0 } else { 1.0 }) } else { 0.0 }
     let stop = if speed > 0.3 { at.floor() + 1.0 } else if speed < -0.3 { at.ceil() - 1.0 } else { at.round() }
-    let end = std.num.max(h.d.int(h.d.obj(o, CHILD_AT, [0]), WIDTH, [0]) - wide, 0)
     let to = std.num.clamp((stop * step).round().to_i32(), 0, end)
-    if to != x { h.d.run(o, GLIDE_ACROSS, [ji(to), 0]) }
+    if to != x { h.d.run(o, GLIDE_ACROSS, [ji(if turned { end - to } else { to }), 0]) }
 }

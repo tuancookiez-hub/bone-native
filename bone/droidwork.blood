@@ -5,8 +5,6 @@ namespace bone
 pub const AT_WORK: u32 = 21
 pub const AT_DONE: u32 = 22
 
-priv const TEXT_FROM: Java = Java { at: 2153, on: c"java/lang/String", name: c"<init>", sig: c"([BLjava/lang/String;)V" }
-
 /// One piece of work. `token` waits for a reply, or else `slot` waits for a picture. `words` is a Java list of texts.
 @repr(C) @derive(Copy)
 pub struct Job { pub token: u64, pub slot: u64, pub serial: u64, pub words: u64, pub count: u64, pub status: u64, pub result: u64 }
@@ -47,7 +45,7 @@ pub fn Droid.work(d: Droid, at: u64) needs { Vm, std.Unsafe } {
     } else if a.status == 0 {
         j.result = d.hold(d.words(a.why))
     } else if a.bytes != 0 {
-        j.result = d.hold(d.make(TEXT_FROM, [a.bytes, d.words("UTF-8")]))
+        j.result = d.hold(d.make(TEXT_OF, [a.bytes, d.words("UTF-8")]))
     }
     std.ffi.MutPtr.from_raw<Job>(at).write(j)
     d.later(AT_DONE, at, 0)

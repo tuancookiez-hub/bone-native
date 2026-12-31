@@ -4,10 +4,11 @@ without a simulator.
 The app's code with the framework's own `Runtime` and `Layout` becomes a WebAssembly module, from tools/live/browser.blood. The page
 (browser.html, .css and .js in tools/live) takes the place of the phone. Both are only for developing: the module is made in build/browser, no app has any
 of it, and the page is served on 127.0.0.1 alone, below a key that is new each time."""
-import argparse, http.client, http.server, json, mimetypes, os, pathlib, queue, re, secrets, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
+import argparse, http.client, json, mimetypes, os, queue, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
 
 import doctor
 import live
+import look_in
 
 ROOT = live.ROOT
 HERE = ROOT / "tools/live"
@@ -40,13 +41,7 @@ class Build(live.Build):
             self.tool.update(brew)
 
     def framework(self):
-        here = {path.relative_to(ROOT) for folder in ("bone", "tools") for path in live.files(ROOT / folder) if path.name != "package.blood" and path.parent != HERE}
-        for path in here:
-            live.put(TREE / path, (ROOT / path).read_bytes())
-        for path in list(live.files(TREE / "bone")) if (TREE / "bone").is_dir() else []:
-            name = path.relative_to(TREE)
-            if name not in here and name.as_posix() not in (*PARTS.values(), "bone/package.blood", "bone/live_types.blood"):
-                path.unlink()
+        live.copy_framework(("bone", "tools"), {*PARTS.values(), "bone/live_types.blood"})
         for name, to in PARTS.items():
             live.put(TREE / to, (HERE / name).read_bytes())
         for door in ("entry", "droid"):
@@ -135,28 +130,11 @@ RULES = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 's
 
 def serve(app, name, now, port=0):
     """Starts the page, for this computer only. Returns its address."""
-    key, assets = secrets.token_urlsafe(24), (app / "assets").resolve()
+    assets = (app / "assets").resolve()
 
-    class Door(http.server.BaseHTTPRequestHandler):
+    class Door(look_in.Page):
         protocol_version = "HTTP/1.1"
-
-        def answer(self, code, kind="text/plain", data=b""):
-            self.send_response(code)
-            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
-                                ("X-Content-Type-Options", "nosniff"), ("Content-Security-Policy", RULES), ("Cross-Origin-Resource-Policy", "same-origin")):
-                self.send_header(name, value)
-            self.end_headers()
-            self.wfile.write(data)
-
-        def path_in(self):
-            """What follows the key, or None. The name of the host counts too, so that no page of the internet gets here through a name of its own."""
-            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-            parts = self.path.split("/", 2)
-            if host not in ("127.0.0.1", "localhost") or len(parts) != 3 or not secrets.compare_digest(parts[1].encode(), key.encode()):
-                self.close_connection = True
-                self.answer(404)
-                return None
-            return parts[2]
+        rules = (("Content-Security-Policy", RULES), ("Cross-Origin-Resource-Policy", "same-origin"))
 
         def do_GET(self):
             path = self.path_in()
@@ -205,13 +183,7 @@ def serve(app, name, now, port=0):
             except ConnectionError:
                 pass                            # the page was closed
 
-        def log_message(self, *_):
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Door)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return f"http://127.0.0.1:{server.server_address[1]}/{key}/"
+    return Door.begin(port)
 
 
 def main(app, words):
@@ -233,8 +205,7 @@ def main(app, words):
             return True
 
     build.framework()
-    was = live.look(app)
-    meant = {name: live.sense(app / name) for name in was}
+    watch = live.Watch(app)
     page = serve(app, build.name, now)
     live.say(f"the app in a browser on this computer: {page}\n          Save a file to see the change. b builds again, q ends")
     if not said.no_open:
@@ -246,14 +217,7 @@ def main(app, words):
         key = None if keys.empty() else keys.get()
         if key == "q":
             return 0
-        there = live.look(app)
-        if key != "b" and there == was:
-            continue
-        # Until the editor has written everything.
-        while (later := live.look(app)) != there or time.sleep(0.05):
-            there = later
-        was, before = there, meant
-        meant = {name: live.sense(app / name) for name in there if (app / name).is_file()}
-        # A comment or a test changes nothing. After a mistake it is built all the same.
-        if key == "b" or wrong or before != meant:
+        news = watch.saved(asked=key == "b")
+        # After a mistake it is built all the same.
+        if news and (key == "b" or wrong or news[1]):
             wrong = make()

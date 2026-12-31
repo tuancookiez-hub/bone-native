@@ -94,7 +94,12 @@ pub fn Host.reader_alert<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs {
     let name = t.attr_str(i.to_u32(), K_ACCESSIBILITY_LABEL)
     let text = if name.len() > 0 { name } else { t.words_in(i) }
     let sum = std.hash.fnv1a(text)
-    if text.len() == 0 || h.pieces[slot].serial == sum { return }
+    if text.len() == 0 {
+        // The same words after that are news again.
+        h.pieces[slot].serial = 0
+        return
+    }
+    if h.pieces[slot].serial == sum { return }
     // Only pictures have a serial of their own.
     h.pieces[slot].serial = sum
     Kit.announce(1008, words(text).raw)

@@ -13,8 +13,6 @@ priv const FOLD_LAYOUT: Java = Java { at: 2504, on: c"androidx/window/extensions
 priv const FOLD_LISTEN: Java = Java { at: 2505, on: c"androidx/window/extensions/layout/WindowLayoutComponent", name: c"addWindowLayoutInfoListener", sig: c"(Landroid/app/Activity;Ljava/util/function/Consumer;)V" }
 priv const FOLD_QUIET: Java = Java { at: 2511, on: c"androidx/window/extensions/layout/WindowLayoutComponent", name: c"removeWindowLayoutInfoListener", sig: c"(Ljava/util/function/Consumer;)V" }
 priv const FOLD_LIST: Java = Java { at: 2506, on: c"androidx/window/extensions/layout/WindowLayoutInfo", name: c"getDisplayFeatures", sig: c"()Ljava/util/List;" }
-priv const FOLD_COUNT: Java = Java { at: 2507, on: c"java/util/List", name: c"size", sig: c"()I" }
-priv const FOLD_AT: Java = Java { at: 2508, on: c"java/util/List", name: c"get", sig: c"(I)Ljava/lang/Object;" }
 priv const FOLD_PLACE: Java = Java { at: 2509, on: c"androidx/window/extensions/layout/FoldingFeature", name: c"getBounds", sig: c"()Landroid/graphics/Rect;" }
 priv const FOLD_STATE: Java = Java { at: 2510, on: c"androidx/window/extensions/layout/FoldingFeature", name: c"getState", sig: c"()I" }
 
@@ -70,8 +68,8 @@ pub fn Droid.fold_work(d: Droid, args: u64) needs { Vm, std.Unsafe } {
     if list == 0 { return }
     let kind = d.class(c"androidx/window/extensions/layout/FoldingFeature")
     let text = "[0]"
-    for i in 0..d.int(list, FOLD_COUNT, [0]) {
-        let one = d.obj(list, FOLD_AT, [ji(i)])
+    for i in 0..d.int(list, LIST_SIZE, [0]) {
+        let one = d.obj(list, LIST_AT, [ji(i)])
         if one == 0 || kind == 0 || Vm.word2(d.f(32), d.env, one, kind) & 255 == 0 { continue }
         let r = d.obj(one, FOLD_PLACE, [0])
         let half = d.int(one, FOLD_STATE, [0]) == 2

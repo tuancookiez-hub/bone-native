@@ -37,6 +37,8 @@ pub struct Addon {
     asked: bool = false
     asked_always: bool = false
     asking: bool = false
+    /// Out of sight.
+    out: bool = false
 }
 
 priv const AREAS: str = "areas"
@@ -94,11 +96,11 @@ pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { 
     let m = manager()
     let may = may_now(m)
     if may == .Missing { return .No("NSLocationWhenInUseUsageDescription and NSLocationAlwaysAndWhenInUseUsageDescription must be in your Info.plist.") }
-    if ask.what == "look" { return .Yes(word_text(may.word())) }
+    if ask.what == "look" { return .Yes(bone.addon_one(may.word())) }
     if ask.what == "ask" {
         // The answer comes to `away_may`. iOS asks each of the two only once, and later says nothing.
         if may == .Ask { Places.ask_open(bone.obj(m)) } else if may == .Partly { Places.ask_always(bone.obj(m)) }
-        return .Yes(word_text(may.word()))
+        return .Yes(bone.addon_one(may.word()))
     }
     if ask.what == "moves" {
         let i = bone.addon_in(ask.args)
@@ -182,12 +184,12 @@ pub fn hear_moved(this: u64, cmd: u64, m: u64, places: u64) {
 }
 
 @c_fn("away_may")
-pub fn hear_may(this: u64, cmd: u64, m: u64) { provide { std.Unsafe } { provide { bone.Kit, Places } { bone.addon_say("away.may", word_text(may_now(m).word())) } } }
+pub fn hear_may(this: u64, cmd: u64, m: u64) { provide { std.Unsafe } { provide { bone.Kit, Places } { bone.addon_say("away.may", bone.addon_one(may_now(m).word())) } } }
 
 @c_fn("away_trouble")
 pub fn hear_trouble(this: u64, cmd: u64, m: u64, area: u64, error: u64) {
     provide { std.Unsafe } { provide { bone.Kit, Places } {
         let why = if error == 0 { "" } else { bone.addon_text(Places.why(bone.obj(error))) }
-        bone.addon_say("away.trouble", word_text("iOS does not watch an area: $why"))
+        bone.addon_say("away.trouble", bone.addon_one("iOS does not watch an area: $why"))
     } }
 }

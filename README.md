@@ -134,16 +134,16 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Purchases and subscriptions | built, but nothing was ever bought with it | add-on |
 | Notifications from a server | built, but none was ever sent | add-on |
 | Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; on a real iPhone untried | yes |
-| Pages that run from the right, for Arabic and Hebrew | rows, texts and `padding_start` turn, tried in the simulator and the emulator; swipes and page changes turn too, but only compiled so far; sideways strips do not | yes |
+| Pages that run from the right, for Arabic and Hebrew | rows, texts and `padding_start` turn, tried in the simulator and the emulator; swipes and page changes turn too, tried in both; strips begin at the right, but that is only compiled so far; swiped pages and sideways lists still begin at the left | yes |
 | An app that opens where it was, after the phone ended it | yes, tried in the simulator and the emulator | add-on |
 | Updates without a store, signed, and back again when one fails | yes, tried in the simulator and the emulator | add-on |
-| An app in several languages, with plurals and a choice that is remembered | built, but only compiled so far | add-on |
+| An app in several languages, with plurals and a choice that is remembered | yes, tried in the simulator and the emulator | add-on |
 | Released apps in the stores | App Store: one, [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073). Google Play: not yet | yes |
 
 ## New, tried only by a test app
 
-These are new. A test app (`examples/check`) went through most of them on one Android emulator and one iPhone simulator. Most worked, some did not. Since then these are fixed, and
-not tried again yet: crash reports and shared texts on Android, a tap that was lost after a long press, and a crash on the iPhone. No person has used them yet, and none ran on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
+These are new. A test app (`examples/check`) went through most of them on an Android emulator and an iPhone simulator, and most worked. Some were seen on one of the two only, and a few are only compiled, such as filling in passwords, signing in with Apple or Google,
+own server keys, new code on a real iPhone and Bone Player. No person has used them yet, and none ran on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
 
 - **Lists:** rows that keep their views when others go or move, chats, grids, headings that stay, swiped pages, zooming, headers that shrink.
 - **Pages and parts:** menus, a theme, checkboxes, choices, drop-downs, short messages, cards, forms, tables, 95 icons, a drawer, two pages side by side, sheets of any height, a search field in the header.
@@ -157,8 +157,16 @@ not tried again yet: crash reports and shared texts on Android, a tap that was l
 - **Drawing and input:** a canvas, small shaders, keyboard shortcuts, mouse and pencil, dragging from app to app, the menu on the app's icon, films in a small window with subtitles, maps with areas and joined pins.
 - **Less work for the phone:** parts of a page that are not drawn anew, heavy work beside the screen. Not measured yet.
 
-**Kits** are add-ons that we make ourselves, for what only some apps need: [contacts, calendar, motion, speech, widgets, Bluetooth, NFC, health, places while the app is closed, Siri, proof that an app is genuine, and on the iPhone what other apps share](kits/README.md). Same state: only compiled.
+**Kits** are add-ons that we make ourselves, for what only some apps need: [contacts, calendar, motion, speech, widgets, Bluetooth, NFC, health, places while the app is closed, Siri, proof that an app is genuine, and on the iPhone what other apps share](kits/README.md). In the test app they build and answer. Nobody has yet
+put a widget on a home screen, asked Siri, or used Bluetooth, tags, health data or the proof with real devices.
 The kits for widgets and Siri have a small part in Swift, because Apple offers those to Swift alone.
+
+## Known problems
+
+- **iPhone:** once in about ten runs of the test app, the text of `v.keep_state` was gone after a restart. We do not know why yet. Keep what must not be lost with `cmds.save` or in a file.
+- **Android:** the kit `away` told of no area in the emulator. Not tried on a real phone.
+- **iPhone:** swiping back from the edge worked in earlier versions. In this one nobody has seen it, because our test tool cannot make that swipe.
+- **iPhone:** once, reading aloud did not say which word it was at.
 
 ## Not yet
 
@@ -170,7 +178,9 @@ If you need any of this today, take React Native.
 
 ## Size and speed
 
-**The sizes in the pictures and tables belong to an older version, that of 26 December 2026.** The version after it made the same screen 0.44 MB on the iPhone and 0.43 MB on Android. What came in since then has not been measured. Memory and start times are
+**The sizes in the pictures and tables belong to an older version, that of 26 December 2026.** The version after it made the same screen 0.44 MB on the iPhone and 0.43 MB on Android. The present one makes it 0.42 MB on Android,
+37 KB more than before the last big merge, and 0.47 MB on the iPhone, 51 KB more. Memory stayed about the same: 32 MB on Android and 14 MB on the iPhone. Measured on
+29 December in a busy emulator and simulator. Memory and start times are
 from the build of 25 December.
 
 ### iPhone
@@ -228,14 +238,14 @@ from the build of 25 December.
 - **Our sizes are from 26 December 2026,** after rows of any height, notifications and more for screen readers came in. Our memory and start times are from the build of the day before,
   which was 0.37 MB on the iPhone and 0.35 MB on Android.
 - **The version after that, with gestures and all the other new parts,** made the same screen 0.44 MB on the iPhone (0.22 MB zipped) and 0.43 MB on Android. The tables and pictures above
-  still show the build before it. `examples/parts`, which used everything there was, was 0.68 MB on the iPhone and 1.8 MB on Android with Google's shop library. The present version has not been measured.
+  still show the build before it. `examples/parts`, which used everything there was, was 0.68 MB on the iPhone and 1.8 MB on Android with Google's shop library. For the present version see above.
 - How size grows in a large app has not been measured.
 
 </details>
 
 ## Build it
 
-Both need Blood 0.0.25 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.25), Clang, Python 3.9 or later and, on Windows, Git.
+Both need Blood 0.0.28 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang, Python 3.9 or later and, on Windows, Git.
 
 ```sh
 git clone https://github.com/tuancookiez-hub/bone-native.git
@@ -306,7 +316,7 @@ To build it without that, or to run its tests without a phone:
 ```sh
 tools/iphone.sh sim ../my-app
 tools/android.sh ../my-app
-python tools/names.py ../my-app && blood test              # its tests, without a phone
+bin/bone test ../my-app                                    # its tests, without a phone
 ```
 
 An app that sets an alarm (`cmds.alarm_set`) says so in its `Info.plist` with `<key>BoneAlarm</key><true/>`. Only then does the Android app get the permissions,
@@ -367,7 +377,7 @@ In a test, `t.sock_opens("chat")`, `t.sock_says("chat", "hi")`, `t.sock_closes("
 ### Updates without a store
 
 An app can bring its own code up to date: it asks while its first page plays, loads the update, and starts anew into it. [`examples/update`](examples/update/app.blood) does that, and shows the number of the
-update at the bottom left.
+update at the bottom left. On Android only, `BoneUpdateAuto` of `true` lets the framework ask by itself.
 
 ```blood
 v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.what) }
@@ -376,6 +386,7 @@ v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.
 - It asks while `draw` has it. The answer is `.Nothing`, `.Ready`, `.Late` or `.Failed`, with `u.number`, `u.note` and `u.why`. After `wait` seconds it is `.Late` in any case, and the download goes on for the
   next start. With `now` the app starts into an update at once; without it at the next start, or when you call `cmds.use_update()`.
 - `v.env.update` is the number that runs, and 0 the version from the store.
+- On Android, `BoneUpdateAuto` of `true` asks by itself. Without it, and on the iPhone, only `v.updates` asks. A development build does not ask by itself.
 
 To publish one you need the program `openssl`, which comes with Git for Windows, on a Mac also `brew install llvm lld`, because Apple's compiler cannot make WebAssembly, and any web server with https that shows a folder:
 
@@ -393,6 +404,8 @@ The private key stays in `~/.bone/keys`, outside your project. Whoever has it ca
 | `BoneUpdateURL` | the folder on your server, with https |
 | `BoneUpdateKey` | your public key. Both are in the compiled app, so an update cannot change them |
 | `BoneUpdateNumber` | for a new version in the stores: the last update that it has in it already. Phones then take only later ones |
+| `BoneUpdateWhen` | Android, with `BoneUpdateAuto`: `quiet` (the usual) or `now`. Quiet waits until nobody has looked for ten minutes and nothing plays or records |
+| `BoneUpdateAuto` | Android only. `true` lets the framework ask by itself. Without it, false |
 
 - **Checked twice.** An app takes only what was signed with your key, for this app, with a higher number than it ever had, and with the right size and SHA-256. It checks the signature and the sum again before
   each start.

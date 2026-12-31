@@ -270,6 +270,4 @@ pub fn Book.steps(b: Book, day: str) -> Option<f64> {
 /// Only the day, without the time.
 priv fn date_text(d: bone.Day) -> str { d.text()[0..10].clone() }
 
-priv fn may_text(m: bone.AddonMay) -> str { "[${bone.quoted(m.word())}]" }
-
 priv fn refused(m: bone.AddonMay) -> str { if m == .Missing { "The app's Info.plist has no NSMotionUsageDescription, or this phone counts no steps." } else { "The person does not let the app count steps." } }

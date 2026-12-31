@@ -5,17 +5,17 @@ namespace bone
 /// A view that went is out of sight now.
 pub const AT_GONE: u32 = 4103
 
-priv const GLIDE_X: Java = Java { at: 2700, on: c"android/view/ViewPropertyAnimator", name: c"translationX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
-priv const GLIDE_WIDE: Java = Java { at: 2701, on: c"android/view/ViewPropertyAnimator", name: c"scaleX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
-priv const GLIDE_HIGH: Java = Java { at: 2702, on: c"android/view/ViewPropertyAnimator", name: c"scaleY", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
-priv const GLIDE_HOW: Java = Java { at: 2703, on: c"android/view/ViewPropertyAnimator", name: c"setInterpolator", sig: c"(Landroid/animation/TimeInterpolator;)Landroid/view/ViewPropertyAnimator;" }
+pub const GLIDE_X: Java = Java { at: 2700, on: c"android/view/ViewPropertyAnimator", name: c"translationX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+pub const GLIDE_WIDE: Java = Java { at: 2701, on: c"android/view/ViewPropertyAnimator", name: c"scaleX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+pub const GLIDE_HIGH: Java = Java { at: 2702, on: c"android/view/ViewPropertyAnimator", name: c"scaleY", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+pub const GLIDE_HOW: Java = Java { at: 2703, on: c"android/view/ViewPropertyAnimator", name: c"setInterpolator", sig: c"(Landroid/animation/TimeInterpolator;)Landroid/view/ViewPropertyAnimator;" }
 priv const GLIDE_SOFT: Java = Java { at: 2704, on: c"android/view/animation/AccelerateDecelerateInterpolator", name: c"<init>", sig: c"()V" }
 priv const GLIDE_PAST: Java = Java { at: 2705, on: c"android/view/animation/OvershootInterpolator", name: c"<init>", sig: c"()V" }
 priv const OVERLAY: Java = Java { at: 2706, on: c"android/view/ViewGroup", name: c"getOverlay", sig: c"()Landroid/view/ViewGroupOverlay;" }
 priv const OVER_ADD: Java = Java { at: 2707, on: c"android/view/ViewGroupOverlay", name: c"add", sig: c"(Landroid/view/View;)V" }
 priv const OVER_REMOVE: Java = Java { at: 2708, on: c"android/view/ViewGroupOverlay", name: c"remove", sig: c"(Landroid/view/View;)V" }
-priv const MOVED_X: Java = Java { at: 2709, on: c"android/view/View", name: c"getTranslationX", sig: c"()F" }
-priv const MOVED_Y: Java = Java { at: 2710, on: c"android/view/View", name: c"getTranslationY", sig: c"()F" }
+pub const MOVED_X: Java = Java { at: 2709, on: c"android/view/View", name: c"getTranslationX", sig: c"()F" }
+pub const MOVED_Y: Java = Java { at: 2710, on: c"android/view/View", name: c"getTranslationY", sig: c"()F" }
 priv const IN_WINDOW: Java = Java { at: 2712, on: c"android/view/View", name: c"isAttachedToWindow", sig: c"()Z" }
 priv const WIDER: Java = Java { at: 2711, on: c"android/view/View", name: c"getScaleX", sig: c"()F" }
 

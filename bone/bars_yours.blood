@@ -1,7 +1,6 @@
 /// The colors that Android makes from the person's wallpaper, from version 12 on: "Material You". See `bars.blood`.
 namespace bone
 
-priv const COLOR_ID: Java = Java { at: 2500, on: c"android/content/res/Resources", name: c"getIdentifier", sig: c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I" }
 priv const COLOR_OF: Java = Java { at: 2501, on: c"android/content/Context", name: c"getColor", sig: c"(I)I" }
 
 pub fn Droid.phone_colors(d: Droid, config: u64) -> PhoneColors needs { Vm, std.Unsafe } {
@@ -20,6 +19,6 @@ pub fn Droid.phone_colors(d: Droid, config: u64) -> PhoneColors needs { Vm, std.
 
 /// By name, so that nothing depends on numbers that a version of Android may give out anew.
 pub fn Droid.color_named(d: Droid, res: u64, name: str) -> Color needs { Vm, std.Unsafe } {
-    let id = d.int(res, COLOR_ID, [d.words(name), d.words("color"), d.words("android")])
+    let id = d.int(res, RES_ID, [d.words(name), d.words("color"), d.words("android")])
     Color { argb: if id == 0 { 0 } else { d.int(d.get(D_ACTIVITY), COLOR_OF, [ji(id)]).to_u32() } }
 }

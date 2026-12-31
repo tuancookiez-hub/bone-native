@@ -16,7 +16,7 @@ pub fn list_go(o: Obj, n: Vec<f64>) needs { Kit } {
 pub fn list_stops(t: Tree, o: Obj, node: u32) needs { Kit } {
     put_switch(o, "pagingEnabled", t.attr_true(node, K_PAGING_ENABLED))
     let snap = t.attr_num(node, K_SNAP_TO_INTERVAL)
-    Kit.tie(o, Kit.sel(c"boneSnap"), if snap > 0.0 { snap.to_bits().to_u64() } else { 0 }, 0)
+    Kit.tie(o, Kit.sel(c"boneSnap"), if snap > 0.0 { (if t.strip_turns(node.to_u64()) { 0.0 - snap } else { snap }).to_bits().to_u64() } else { 0 }, 0)
     put_setting(o, "decelerationRate", Kit.real(Kit.class(c"NSNumber"), if snap > 0.0 || t.attr_num(node, K_DECELERATION_RATE) < 0.995 { 0.99 } else { 0.998 }))
 }
 
@@ -25,12 +25,22 @@ pub fn list_snaps(view: u64, speed: f64, place: u64) needs { Kit, std.Unsafe } {
     if !HAS_PAGES || view == 0 || place == 0 { return }
     let o = Obj { raw: view }
     let step = std.f32.from_bits((Kit.tied(o, Kit.sel(c"boneSnap")) & 0xFFFF_FFFF).to_u32()).to_f64()
-    if step <= 0.0 { return }
-    let x = Kit.offset(o).x
+    if step == 0.0 { return }
     let p = std.ffi.MutPtr.from_raw<f64>(place)
-    let to = (p.read() / step).round() * step
+    // Below 0 it counts from the right end, see `list_stops`.
+    if HAS_RTL && step < 0.0 {
+        let end = std.num.max(Kit.content(o).x - Kit.bounds(o).c, 0.0)
+        p.write(end - snap_place(end - Kit.offset(o).x, end - p.read(), 0.0 - speed, 0.0 - step, end))
+        return
+    }
+    p.write(snap_place(Kit.offset(o).x, p.read(), speed, step, std.num.max(Kit.content(o).x - Kit.bounds(o).c, 0.0)))
+}
+
+/// From `x`, a finger leaves with `speed` and the strip would end at `goal`: the stop that it takes instead.
+pub fn snap_place(x: f64, goal: f64, speed: f64, step: f64, end: f64) -> f64 {
+    let to = (goal / step).round() * step
     // A quick stroke goes on at least to the next.
     if speed > 0.2 && to <= x { to = (x / step).floor() * step + step }
     if speed < -0.2 && to >= x { to = (x / step).ceil() * step - step }
-    p.write(std.num.max(std.num.min(to, Kit.content(o).x - Kit.bounds(o).c), 0.0))
+    std.num.clamp(to, 0.0, end)
 }

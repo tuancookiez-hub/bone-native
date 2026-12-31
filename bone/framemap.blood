@@ -107,33 +107,13 @@ priv const MAP_DAY: u64 = 86_400_000
 priv const MAY_FINE: str = "android.permission.ACCESS_FINE_LOCATION"
 priv const MAY_COARSE: str = "android.permission.ACCESS_COARSE_LOCATION"
 
-priv const TOUCH_X: Java = Java { at: 1900, on: c"android/view/MotionEvent", name: c"getX", sig: c"(I)F" }
-priv const TOUCH_Y: Java = Java { at: 1901, on: c"android/view/MotionEvent", name: c"getY", sig: c"(I)F" }
-priv const KEEP_TOUCH: Java = Java { at: 1902, on: c"android/view/ViewParent", name: c"requestDisallowInterceptTouchEvent", sig: c"(Z)V" }
 priv const MAP_PAPER: Java = Java { at: 1903, on: c"android/graphics/Canvas", name: c"drawColor", sig: c"(I)V" }
 priv const MAP_BITMAP: Java = Java { at: 1904, on: c"android/graphics/Canvas", name: c"drawBitmap", sig: c"(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/Rect;Landroid/graphics/Paint;)V" }
 priv const MAP_CIRCLE: Java = Java { at: 1905, on: c"android/graphics/Canvas", name: c"drawCircle", sig: c"(FFFLandroid/graphics/Paint;)V" }
 priv const MAP_BUBBLE: Java = Java { at: 1906, on: c"android/graphics/Canvas", name: c"drawRoundRect", sig: c"(FFFFFFLandroid/graphics/Paint;)V" }
-priv const MAP_WORDS: Java = Java { at: 1907, on: c"android/graphics/Canvas", name: c"drawText", sig: c"(Ljava/lang/String;FFLandroid/graphics/Paint;)V" }
-priv const MAP_LETTERS: Java = Java { at: 1908, on: c"android/graphics/Paint", name: c"setTextSize", sig: c"(F)V" }
 priv const MAP_LONG: Java = Java { at: 1909, on: c"android/graphics/Paint", name: c"measureText", sig: c"(Ljava/lang/String;)F" }
 priv const NEW_RECT: Java = Java { at: 1910, on: c"android/graphics/Rect", name: c"<init>", sig: c"(IIII)V" }
-priv const BITMAP_WIDE: Java = Java { at: 1911, on: c"android/graphics/Bitmap", name: c"getWidth", sig: c"()I" }
-priv const DECODE_FILE: Java = Java { at: 1912, on: c"android/graphics/BitmapFactory", name: c"decodeFile", sig: c"(Ljava/lang/String;)Landroid/graphics/Bitmap;" }
-priv const CACHE_DIR: Java = Java { at: 1913, on: c"android/content/Context", name: c"getCacheDir", sig: c"()Ljava/io/File;" }
-priv const NEW_FILE: Java = Java { at: 1914, on: c"java/io/File", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
-priv const FILE_AGE: Java = Java { at: 1915, on: c"java/io/File", name: c"lastModified", sig: c"()J" }
-priv const FILE_LONG: Java = Java { at: 1916, on: c"java/io/File", name: c"length", sig: c"()J" }
-priv const FILE_FOLDER: Java = Java { at: 1917, on: c"java/io/File", name: c"mkdirs", sig: c"()Z" }
-priv const FILE_LIST: Java = Java { at: 1918, on: c"java/io/File", name: c"listFiles", sig: c"()[Ljava/io/File;" }
-priv const FILE_GONE: Java = Java { at: 1919, on: c"java/io/File", name: c"delete", sig: c"()Z" }
-priv const FILE_NAME: Java = Java { at: 1920, on: c"java/io/File", name: c"renameTo", sig: c"(Ljava/io/File;)Z" }
-priv const FILE_PATH: Java = Java { at: 1921, on: c"java/io/File", name: c"toPath", sig: c"()Ljava/nio/file/Path;" }
-priv const FILE_COPY: Java = Java { at: 1922, on: c"java/nio/file/Files", name: c"copy", sig: c"(Ljava/io/InputStream;Ljava/nio/file/Path;[Ljava/nio/file/CopyOption;)J" }
-priv const STREAM_END: Java = Java { at: 1923, on: c"java/io/InputStream", name: c"close", sig: c"()V" }
 priv const PLACE_ASK: Java = Java { at: 1924, on: c"android/location/LocationManager", name: c"requestLocationUpdates", sig: c"(Ljava/lang/String;JFLandroid/location/LocationListener;)V" }
-priv const PLACE_END: Java = Java { at: 1925, on: c"android/location/LocationManager", name: c"removeUpdates", sig: c"(Landroid/location/LocationListener;)V" }
-priv const PLACE_LAST: Java = Java { at: 1926, on: c"android/location/LocationManager", name: c"getLastKnownLocation", sig: c"(Ljava/lang/String;)Landroid/location/Location;" }
 priv const PLACE: std.ffi.CStr = c"android/location/Location"
 priv const PLACE_TIME: Java = Java { at: 1927, on: c"android/location/Location", name: c"getTime", sig: c"()J" }
 
@@ -422,7 +402,7 @@ pub fn DroidHost.map_tiles<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, canvas: u64
                     let step = 1i64 << up
                     let above = h.frame.shelf.take(std.hash.fnv1a(map_address(tiles, z - up, round_x / step, y / step, sharp)), turn)
                     if above == 0 { continue }
-                    let part = d.int(above, BITMAP_WIDE, [0]).to_i64() / step
+                    let part = d.int(above, PIC_W, [0]).to_i64() / step
                     if part < 1 { break }
                     let from_x = (round_x % step * part).to_i32()
                     let from_y = (y % step * part).to_i32()
@@ -563,7 +543,7 @@ priv fn map_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
         let (x, y) = map_way(m.eye, p.lat, p.lon, b.scale)
         let text = d.words(p.title)
         d.run(b.brush, PAINT_STYLE, [b.fill])
-        d.run(b.brush, MAP_LETTERS, [map_dot(14.0 * k)])
+        d.run(b.brush, PAINT_SIZE, [map_dot(14.0 * k)])
         let long = d.float(b.brush, MAP_LONG, [text]).to_f64()
         let wide = long + 20.0 * k
         // Beside the edge rather than beyond it.
@@ -574,7 +554,7 @@ priv fn map_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
             d.run(b.canvas, MAP_BUBBLE, [map_dot(left - one.0 * k), map_dot(top), map_dot(left + wide + one.0 * k), map_dot(top + (30.0 + one.0 * 2.0) * k), map_dot(8.0 * k), map_dot(8.0 * k), b.brush])
         }
         d.run(b.brush, PAINT_COLOR, [0xFF20_2124])
-        d.run(b.canvas, MAP_WORDS, [text, map_dot(left + 10.0 * k), map_dot(top + 20.0 * k), b.brush])
+        d.run(b.canvas, DRAW_TEXT, [text, map_dot(left + 10.0 * k), map_dot(top + 20.0 * k), b.brush])
         d.end_frame()
         break
     }
@@ -650,8 +630,8 @@ pub fn DroidHost.map_touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64
     let (x, y): (f64, f64) = (0.0, 0.0)
     for i in 0..all {
         if i == gone { continue }
-        x += d.float(e, TOUCH_X, [ji(i)]).to_f64()
-        y += d.float(e, TOUCH_Y, [ji(i)]).to_f64()
+        x += d.float(e, X_IN, [ji(i)]).to_f64()
+        y += d.float(e, Y_IN, [ji(i)]).to_f64()
         count += 1
     }
     if count == 0 { return }
@@ -660,7 +640,7 @@ pub fn DroidHost.map_touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64
     let wide: f64 = 0.0
     for i in 0..all {
         if i == gone { continue }
-        wide += std.f64.hypot(d.float(e, TOUCH_X, [ji(i)]).to_f64() - x, d.float(e, TOUCH_Y, [ji(i)]).to_f64() - y)
+        wide += std.f64.hypot(d.float(e, X_IN, [ji(i)]).to_f64() - x, d.float(e, Y_IN, [ji(i)]).to_f64() - y)
     }
     wide /= count.to_f64()
     let now = d.still_long(UPTIME, [0])
@@ -670,7 +650,7 @@ pub fn DroidHost.map_touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64
         h.frame.maps[k].glide = 0
         h.frame.maps[k].touch = MapTouch { count, x, y, wide, down_x: x, down_y: y, down_at: now, last_at: now, tap: t.tap, waits: t.waits }
         // A page that scrolls must not take the finger away.
-        if h.frame.maps[k].free { d.run(d.obj(h.frame.maps[k].glass, PARENT, [0]), KEEP_TOUCH, [1]) }
+        if h.frame.maps[k].free { d.run(d.obj(h.frame.maps[k].glass, PARENT, [0]), NO_TAKING, [1]) }
         return
     }
     if act == 1 || act == 3 {
@@ -919,7 +899,7 @@ priv fn map_fetch(d: Droid, job: u64) needs { Vm, std.Unsafe } {
 /// Pictures of a month ago go, and when there are very many, those of a week ago too.
 priv fn map_sweep(d: Droid, home: u64) needs { Vm, std.Unsafe } {
     let list = d.obj(d.make(NEW_FILE, [home]), FILE_LIST, [0])
-    let count = frame_count(d, list)
+    let count = d.count_bytes(list)
     let keep = if count > 4000 { 7 * MAP_DAY } else { 30 * MAP_DAY }
     let now = d.still_long(CLOCK, [0])
     for i in 0..count {
@@ -953,7 +933,7 @@ pub fn DroidHost.map_seek<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64,
 
 priv fn map_lose(d: Droid, mut m: DroidMap) needs { Vm, std.Unsafe } {
     if m.ear == 0 { return }
-    d.run(d.system("location"), PLACE_END, [m.ear])
+    d.run(d.system("location"), PLACES_END, [m.ear])
     d.let_go(m.ear)
     m.ear = 0
 }
@@ -975,7 +955,7 @@ pub fn DroidHost.map_found<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64
     let best: u64 = 0
     let time: u64 = 0
     for way in ["gps", "network"] {
-        let at = d.obj(d.system("location"), PLACE_LAST, [d.words(way)])
+        let at = d.obj(d.system("location"), PLACES_LAST, [d.words(way)])
         let when = frame_long(d, at, PLACE_TIME)
         if at != 0 && when > time {
             best = at

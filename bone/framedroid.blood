@@ -16,6 +16,8 @@ pub struct FrameDroid {
     /// What hears that another app wants the speaker, and whether a film has it.
     ear: u64 = 0
     speaks: bool = false
+    /// The app is out of sight.
+    away: bool = false
     shelf: MapShelf = MapShelf {}
 }
 
@@ -66,6 +68,8 @@ pub struct DroidFilm {
     cues: Vec<Cue> = []
     cue_label: u64 = 0
     cue_told: str = ""
+    /// A clock runs for the next one.
+    cue_waits: bool = false
     /// The number of the film's own subtitles that were chosen, and what they say now.
     cue_track: i32 = -1
     cue_timed: str = ""
@@ -82,6 +86,8 @@ pub struct DroidWeb {
     slot: u32 = NONE
     box: u64 = 0
     web: u64 = 0
+    /// What the page itself has to say with each word for the app. No frame inside it can read this.
+    key: str = ""
     asked: str = ""
     address: str = ""
     state: str = ""
@@ -137,27 +143,23 @@ priv const ON_BROKE: Java = Java { at: 1818, on: c"android/media/MediaPlayer", n
 priv const ON_SIZE: Java = Java { at: 1819, on: c"android/media/MediaPlayer", name: c"setOnVideoSizeChangedListener", sig: c"(Landroid/media/MediaPlayer$$OnVideoSizeChangedListener;)V" }
 priv const OPEN_ASSET: Java = Java { at: 1820, on: c"android/content/res/AssetManager", name: c"openFd", sig: c"(Ljava/lang/String;)Landroid/content/res/AssetFileDescriptor;" }
 priv const CLOSE_ASSET: Java = Java { at: 1821, on: c"android/content/res/AssetFileDescriptor", name: c"close", sig: c"()V" }
-priv const NEW_FACE: Java = Java { at: 1822, on: c"android/view/TextureView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+pub const NEW_FACE: Java = Java { at: 1822, on: c"android/view/TextureView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
 priv const ON_FACE: Java = Java { at: 1823, on: c"android/view/TextureView", name: c"setSurfaceTextureListener", sig: c"(Landroid/view/TextureView$$SurfaceTextureListener;)V" }
-priv const NEW_SURFACE: Java = Java { at: 1824, on: c"android/view/Surface", name: c"<init>", sig: c"(Landroid/graphics/SurfaceTexture;)V" }
-priv const END_SURFACE: Java = Java { at: 1825, on: c"android/view/Surface", name: c"release", sig: c"()V" }
+pub const NEW_SURFACE: Java = Java { at: 1824, on: c"android/view/Surface", name: c"<init>", sig: c"(Landroid/graphics/SurfaceTexture;)V" }
+pub const END_SURFACE: Java = Java { at: 1825, on: c"android/view/Surface", name: c"release", sig: c"()V" }
 priv const NEW_CONTROL: Java = Java { at: 1826, on: c"android/widget/MediaController", name: c"<init>", sig: c"(Landroid/content/Context;Z)V" }
 priv const CONTROL_OF: Java = Java { at: 1827, on: c"android/widget/MediaController", name: c"setMediaPlayer", sig: c"(Landroid/widget/MediaController$$MediaPlayerControl;)V" }
 priv const CONTROL_AT: Java = Java { at: 1828, on: c"android/widget/MediaController", name: c"setAnchorView", sig: c"(Landroid/view/View;)V" }
 priv const CONTROL_SHOW: Java = Java { at: 1829, on: c"android/widget/MediaController", name: c"show", sig: c"(I)V" }
 priv const CONTROL_HIDE: Java = Java { at: 1830, on: c"android/widget/MediaController", name: c"hide", sig: c"()V" }
 priv const CONTROL_SHOWS: Java = Java { at: 1831, on: c"android/widget/MediaController", name: c"isShowing", sig: c"()Z" }
-priv const BACK_COLOR: Java = Java { at: 1832, on: c"android/view/View", name: c"setBackgroundColor", sig: c"(I)V" }
+pub const BACK_COLOR: Java = Java { at: 1832, on: c"android/view/View", name: c"setBackgroundColor", sig: c"(I)V" }
 priv const HEAR_LIFE: Java = Java { at: 1833, on: c"android/app/Application", name: c"registerActivityLifecycleCallbacks", sig: c"(Landroid/app/Application$$ActivityLifecycleCallbacks;)V" }
 priv const TAKE_SPEAKER: Java = Java { at: 1834, on: c"android/media/AudioManager", name: c"requestAudioFocus", sig: c"(Landroid/media/AudioManager$$OnAudioFocusChangeListener;II)I" }
 priv const GIVE_SPEAKER: Java = Java { at: 1835, on: c"android/media/AudioManager", name: c"abandonAudioFocus", sig: c"(Landroid/media/AudioManager$$OnAudioFocusChangeListener;)I" }
-pub const FILES_DIR: Java = Java { at: 1836, on: c"android/content/Context", name: c"getFilesDir", sig: c"()Ljava/io/File;" }
 
-priv const FIND_METHOD: Java = Java { at: 1837, on: c"java/lang/Class", name: c"getMethod", sig: c"(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;" }
-priv const RUN_METHOD: Java = Java { at: 1838, on: c"java/lang/reflect/Method", name: c"invoke", sig: c"(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;" }
-
-priv const NEW_WEB: Java = Java { at: 1850, on: c"android/webkit/WebView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
-priv const WEB_SETUP: Java = Java { at: 1851, on: c"android/webkit/WebView", name: c"getSettings", sig: c"()Landroid/webkit/WebSettings;" }
+pub const NEW_WEB: Java = Java { at: 1850, on: c"android/webkit/WebView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+pub const WEB_SETUP: Java = Java { at: 1851, on: c"android/webkit/WebView", name: c"getSettings", sig: c"()Landroid/webkit/WebSettings;" }
 priv const WEB_GUIDE: Java = Java { at: 1852, on: c"android/webkit/WebView", name: c"setWebViewClient", sig: c"(Landroid/webkit/WebViewClient;)V" }
 priv const WEB_CHROME: Java = Java { at: 1853, on: c"android/webkit/WebView", name: c"setWebChromeClient", sig: c"(Landroid/webkit/WebChromeClient;)V" }
 priv const WEB_LOAD: Java = Java { at: 1854, on: c"android/webkit/WebView", name: c"loadUrl", sig: c"(Ljava/lang/String;)V" }
@@ -170,7 +172,7 @@ priv const WEB_RELOAD: Java = Java { at: 1860, on: c"android/webkit/WebView", na
 priv const WEB_STOP: Java = Java { at: 1861, on: c"android/webkit/WebView", name: c"stopLoading", sig: c"()V" }
 priv const WEB_RUN: Java = Java { at: 1862, on: c"android/webkit/WebView", name: c"evaluateJavascript", sig: c"(Ljava/lang/String;Landroid/webkit/ValueCallback;)V" }
 priv const WEB_ADDRESS: Java = Java { at: 1863, on: c"android/webkit/WebView", name: c"getUrl", sig: c"()Ljava/lang/String;" }
-priv const WEB_END: Java = Java { at: 1864, on: c"android/webkit/WebView", name: c"destroy", sig: c"()V" }
+pub const WEB_END: Java = Java { at: 1864, on: c"android/webkit/WebView", name: c"destroy", sig: c"()V" }
 priv const WEB_SLEEP: Java = Java { at: 1865, on: c"android/webkit/WebView", name: c"onPause", sig: c"()V" }
 priv const WEB_WAKE: Java = Java { at: 1866, on: c"android/webkit/WebView", name: c"onResume", sig: c"()V" }
 priv const SETUP_SCRIPTS: Java = Java { at: 1867, on: c"android/webkit/WebSettings", name: c"setJavaScriptEnabled", sig: c"(Z)V" }
@@ -179,7 +181,7 @@ priv const SETUP_WIDE: Java = Java { at: 1869, on: c"android/webkit/WebSettings"
 priv const SETUP_WHOLE: Java = Java { at: 1870, on: c"android/webkit/WebSettings", name: c"setLoadWithOverviewMode", sig: c"(Z)V" }
 priv const SETUP_ZOOM: Java = Java { at: 1871, on: c"android/webkit/WebSettings", name: c"setBuiltInZoomControls", sig: c"(Z)V" }
 priv const SETUP_NO_BUTTONS: Java = Java { at: 1872, on: c"android/webkit/WebSettings", name: c"setDisplayZoomControls", sig: c"(Z)V" }
-priv const SETUP_FILES: Java = Java { at: 1873, on: c"android/webkit/WebSettings", name: c"setAllowFileAccess", sig: c"(Z)V" }
+pub const SETUP_FILES: Java = Java { at: 1873, on: c"android/webkit/WebSettings", name: c"setAllowFileAccess", sig: c"(Z)V" }
 priv const ASKED_URL: Java = Java { at: 1874, on: c"android/webkit/WebResourceRequest", name: c"getUrl", sig: c"()Landroid/net/Uri;" }
 priv const ASKED_MAIN: Java = Java { at: 1875, on: c"android/webkit/WebResourceRequest", name: c"isForMainFrame", sig: c"()Z" }
 priv const FAULT_WORDS: Java = Java { at: 1876, on: c"android/webkit/WebResourceError", name: c"getDescription", sig: c"()Ljava/lang/CharSequence;" }
@@ -191,34 +193,20 @@ priv const NEW_CHROME_EAR: Java = Java { at: 1880, on: c"bone/Chrome", name: c"<
 
 // What java.blood does not have: calls whose failure matters, and those that answer with long numbers.
 
-/// The function in place `n` of Java's table.
-priv fn frame_f(d: Droid, n: u64) -> u64 needs { std.Unsafe } { frame_peek(frame_peek(d.env, 0), n) }
-
 pub fn frame_peek(at: u64, i: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).read() }
 
 pub fn frame_poke(at: u64, i: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).write(v) }
 
-priv fn frame_member(d: Droid, m: Java) -> u64 needs { Vm, std.Unsafe } {
-    let class = d.class(m.on)
-    if class == 0 { return 0 }
-    let id = Vm.member(frame_f(d, 33), d.env, class, m.name, m.sig)
-    if d.calm() { id } else { 0 }
-}
-
 /// False when Java threw something.
 pub fn frame_try(d: Droid, o: u64, m: Java, args: [u64]) -> bool needs { Vm, std.Unsafe } {
-    let id = frame_member(d, m)
+    let id = d.id(m, false)
     if o == 0 || id == 0 { return false }
-    Vm.call_none(frame_f(d, 63), d.env, o, id, args)
+    Vm.call_none(d.f(63), d.env, o, id, args)
     d.calm()
 }
 
-pub fn frame_long(d: Droid, o: u64, m: Java) -> u64 needs { Vm, std.Unsafe } {
-    let id = frame_member(d, m)
-    if o == 0 || id == 0 { return 0 }
-    let r = Vm.call_word(frame_f(d, 54), d.env, o, id, [0])
-    if d.calm() { r } else { 0 }
-}
+/// A long number that is never below 0.
+pub fn frame_long(d: Droid, o: u64, m: Java) -> u64 needs { Vm, std.Unsafe } { std.num.max(d.long(o, m, [0]), 0).to_u64() }
 
 /// A number of double width, such as a place on earth. The table's own call gives it back where only such numbers live, so Java puts it into an
 /// object first, and that says it as a text.
@@ -226,9 +214,6 @@ pub fn frame_real(d: Droid, o: u64, on: std.ffi.CStr, name: std.ffi.CStr) -> f64
     let n = list_numbers(d.str(d.obj(d.obj(d.class(on), FIND_METHOD, [d.plain(name), 0]), RUN_METHOD, [o, 0])))
     if n.is_empty() { 0.0 } else { n[0] }
 }
-
-/// How many entries a list of Java has.
-pub fn frame_count(d: Droid, list: u64) -> u64 needs { Vm, std.Unsafe } { if list == 0 { 0 } else { Vm.word1(frame_f(d, 171), d.env, list) & 0x7FFF_FFFF } }
 
 /// Fills whatever it is put into.
 priv fn frame_whole(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.make(NEW_PLACE, [ji(-1), ji(-1), ji(119)]) }

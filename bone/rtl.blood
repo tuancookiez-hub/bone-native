@@ -14,7 +14,7 @@ pub const F_RTL_STILL: u32 = 1 << 31
 /// buttons for music.
 ///
 /// What turns: rows and lines that wrap, `Align.Start` and `.End` across a column, `padding_start` and its three siblings, and texts whose
-/// `text_align` is left open. What names a side stays there: `left`, `right`, `padding_left`, `margin_right`, `TextAlign.Left`, `move_x`.
+/// `text_align` is left open. A `strip` begins at its right end; its place is still told from the left. What names a side stays there: `left`, `right`, `padding_left`, `margin_right`, `TextAlign.Left`, `move_x`.
 pub fn View.rtl<Msg>(mut v: View<Msg>, on: bool) {
     let i = v.parent()
     let at = v.tree.attr(i, K_RTL)
@@ -66,10 +66,10 @@ pub fn View.rtl_settle<Msg>(mut v: View<Msg>) {
         let view = v.tree.nodes[i].view
         if on {
             v.tree.nodes[i].flags |= F_RTL
-            // A strip opens at its left end, so what is in it still begins there.
+            // The strip itself only moves what is in it. That turns when it says so, as in `View.strip`: then the phones open it at its right end.
             if view == V_HSCROLL_ANDROID || view == V_SCROLL && v.tree.attr_true(i.to_u32(), K_HORIZONTAL) {
                 v.tree.nodes[i].flags |= F_RTL_STILL
-                if i + 1 < v.tree.nodes.len() { v.tree.nodes[i + 1].flags |= F_RTL_STILL }
+                if i + 1 < v.tree.nodes.len() && v.tree.attr((i + 1).to_u32(), K_RTL) == NONE { v.tree.nodes[i + 1].flags |= F_RTL_STILL }
             }
         }
         let s = v.tree.nodes[i].style.rtl_sides(on && v.tree.nodes[i].flags & F_RTL_STILL == 0, around && !still_around)
@@ -80,6 +80,18 @@ pub fn View.rtl_settle<Msg>(mut v: View<Msg>) {
 
 /// Whether the places of what stands directly in view `i` are turned around.
 priv fn Tree.rtl_turns(t: Tree, i: u64) -> bool { t.nodes[i].flags & (F_RTL | F_RTL_STILL) == F_RTL }
+
+/// Whether view `i` scrolls sideways and begins at its right end.
+pub fn Tree.strip_turns(t: Tree, i: u64) -> bool {
+    if !HAS_RTL || i + 1 >= t.nodes.len() || t.nodes[i].flags & F_RTL == 0 { return false }
+    (t.nodes[i].view == V_HSCROLL_ANDROID || t.nodes[i].view == V_SCROLL && t.attr_true(i.to_u32(), K_HORIZONTAL)) && t.rtl_turns(i + 1)
+}
+
+/// Where such a strip should stand: at its right end when it is new, and else as far from that as before. `x` is where it stands, `was` how wide its content was.
+pub fn strip_stands(x: f32, was: f32, now: f32, strip: f32) -> f32 {
+    let end = std.num.max(now - strip, 0.0)
+    if was <= 0.0 { end } else { std.num.clamp(x + now - was, 0.0, end) }
+}
 
 /// Exchanges left and right in all styles that will be turned around. Twice is as before.
 priv fn Tree.rtl_swap(mut t: Tree) {
@@ -112,6 +124,11 @@ pub fn Layout.rtl_run(mut l: Layout, mut t: Tree, w: f32, h: f32) needs { Ruler 
     for i in 1..t.nodes.len() {
         let parent = t.nodes[i].parent.to_u64()
         let f = l.frames[i]
+        // Too little to scroll stands at the right.
+        if i == parent + 1 && t.strip_turns(parent) {
+            if f.w < l.frames[parent].w { l.frames[i] = Frame { x: l.frames[parent].w - f.x - f.w, ..f } }
+            continue
+        }
         // What is hidden has no place.
         if t.nodes[i].style.hidden || !t.rtl_turns(parent) { continue }
         l.frames[i] = Frame { x: l.frames[parent].w - f.x - f.w, ..f }

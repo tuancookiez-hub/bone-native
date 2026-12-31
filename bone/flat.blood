@@ -73,5 +73,40 @@ priv fn Style.only_arranges(s: Style) -> bool {
     }
 }
 
+/// The slots of what is in node `i` and in the flat boxes in it. `flat` says of a slot whether its box is one.
+pub fn Tree.flat_kids(t: Tree, i: u64, flat: |u64| -> bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let c = i + 1
+    while c < t.nodes[i].end.to_u64() {
+        let slot = t.nodes[c].slot.to_u64()
+        if flat(slot) {
+            c += 1
+        } else {
+            out.push(slot)
+            c = t.nodes[c].end.to_u64()
+        }
+    }
+    out
+}
+
+/// The nearest node around `i` that has a view, or NONE.
+pub fn Tree.flat_around(t: Tree, i: u64, flat: |u64| -> bool) -> u32 {
+    let up = t.nodes[i].parent
+    while up != NONE && flat(t.nodes[up.to_u64()].slot.to_u64()) { up = t.nodes[up.to_u64()].parent }
+    up
+}
+
+/// Where node `i` is in the nearest view around it. `inside`: the box around it is flat. For all nodes in their order, so those around it were there before.
+pub fn FlatDesk.moved(mut f: FlatDesk, frames: Vec<Frame>, i: u64, up: u32, inside: bool) -> Frame {
+    if i == 0 { f.shift.clear() }
+    let by: (f32, f32) = (0.0, 0.0)
+    if inside {
+        let (x, y) = f.shift[up.to_u64()]
+        by = (x + frames[up.to_u64()].x, y + frames[up.to_u64()].y)
+    }
+    f.shift.push(by)
+    Frame { x: frames[i].x + by.0, y: frames[i].y + by.1, ..frames[i] }
+}
+
 /// Whether a box is moved, turned or shines through now.
 pub fn Style.is_lively(s: Style) -> bool { s.opacity != UNSET || s.move_x != 0.0 || s.move_y != 0.0 || s.scale != 1.0 || s.rotate != 0.0 }

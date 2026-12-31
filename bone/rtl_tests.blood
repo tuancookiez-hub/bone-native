@@ -110,7 +110,8 @@ test "a part of the page runs the other way, and what is still keeps its places"
     assert f[2].x == 300.0 && f[3].x == 0.0
     assert f[4].x == 200.0 && f[5].x == 0.0 && f[6].x == 50.0
     // The strip, its content, and the first thing in it.
-    assert f[7].x == 0.0 && f[8].x == 0.0 && f[9].x == 0.0
+    // An app without this part leaves its strips as they are.
+    assert f[7].x == 0.0 && f[8].x + f[9].x == (if HAS_RTL { 310.0 } else { 0.0 })
 }
 
 test "a page that never asks is laid out as before" {
@@ -169,4 +170,35 @@ test "bone's own parts on a page from the right" {
     assert row.x == 5.0 && row.w == 365.0
     assert rtl_place(f, t, "page/a") == 360.0
     assert rtl_place(f, t, "strip/s") == 0.0
+}
+
+test "a strip on a page from the right begins at its right end" {
+    let (f, t) = rtl_laid() { mut v =>
+        v.rtl(true)
+        v.strip("strip", Style { height: 40.0 }, ScrollOptions {}) { mut v =>
+            v.space("a", Style { width: 300.0, height: 10.0 })
+            v.space("b", Style { width: 200.0, height: 10.0 })
+        }
+        v.strip("plain", Style { height: 40.0 }, ScrollOptions {}) { mut v =>
+            v.rtl(false)
+            v.space("a", Style { width: 300.0, height: 10.0 })
+            v.space("b", Style { width: 200.0, height: 10.0 })
+        }
+    }
+    if !HAS_RTL { return }
+    assert rtl_place(f, t, "strip/a") == 200.0 && rtl_place(f, t, "strip/b") == 0.0
+    assert rtl_place(f, t, "plain/a") == 0.0 && rtl_place(f, t, "plain/b") == 300.0
+}
+
+test "a strip from the right keeps its distance from the right end" {
+    assert strip_stands(0.0, 0.0, 500.0, 400.0) == 100.0
+    assert strip_stands(60.0, 500.0, 700.0, 400.0) == 260.0
+    assert strip_stands(60.0, 500.0, 300.0, 400.0) == 0.0
+}
+
+test "where a strip comes to rest" {
+    assert snap_place(10.0, 95.0, 0.0, 90.0, 400.0) == 90.0
+    assert snap_place(10.0, 12.0, 0.5, 90.0, 400.0) == 90.0
+    assert snap_place(100.0, 98.0, -0.5, 90.0, 400.0) == 90.0
+    assert snap_place(390.0, 460.0, 0.5, 90.0, 400.0) == 400.0
 }

@@ -121,6 +121,8 @@ v.key_moves(bone.KeyMark { color: BLUE })
 ```
 
 `v.shortcut` sends its message as long as `draw` calls it. `cmd` is Ctrl on Android. While the person types in a field, only keys with `cmd`, `ctrl` or `alt` count. The iPad shows the titles
+
+On Android the first shortcut after a field with an open keyboard has gone is lost now and then, about one in twenty on an emulator with Android 15. A plain Kotlin app loses it as well.
 while Command is held down.
 
 `v.key_moves` lets Tab and the arrows go from one thing to the next on the iPhone and the iPad, with a mark around it, and Return presses it. Android does this in every app by itself and has a mark
