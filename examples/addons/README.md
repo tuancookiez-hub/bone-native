@@ -61,6 +61,7 @@ v.ask_addon("power", "battery.get", "[]") { move r => .Battery(r) }   // asks on
 - `class` is only for Swift, Objective-C, Java or Kotlin. That class answers instead of the Blood. What it looks like is in `battery`.
 - `rights` are entitlements. The App ID at Apple must have them too.
 - Android in Blood may also have `Addon.droid_heard` for listeners, other pages and permissions, and `Addon.droid_work` for another thread: `bone/addondroid.blood`.
+  After a question to the person, `a.was_asked(heard)` says whether it was on the screen at all.
 - A key or a permission may be a table instead of a sentence: `{ "why": "..", "optional": true }` for the iPhone when only a part of the add-on needs it, and
   `{ "why": "..", "with": "NSContactsUsageDescription" }` for Android, which asks for it only when the app's Info.plist has that key. `until` and `flags` go into the manifest.
 - An app also sees the namespace of an add-on in Blood, so give it functions with types: `bone.addon_out()` writes the fields of a question or an answer, `bone.addon_in(text)`

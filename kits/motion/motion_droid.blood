@@ -160,8 +160,7 @@ priv fn today(d: bone.Droid) -> str needs { bone.Vm, std.Unsafe } {
 
 pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
     if heard.name == "allowed" && heard.what == ASKED_PERSON {
-        // An empty list: another question was on the screen, and nobody has seen this one.
-        if a.d.count_items(heard.args) > 0 { it.asked = true }
+        if a.was_asked(heard) { it.asked = true }
         let m = droid_may(a, it.asked)
         for w in std.mem.take(mut it.waits) {
             if w.what == "count" { it.waits.push(w.clone()) } else if w.what == "ask" { a.answer(w.id, true, bone.addon_one(m.word())) } else if w.what == "watch" {

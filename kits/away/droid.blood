@@ -63,8 +63,7 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
 pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
     if heard.name != "allowed" { return 0 }
     it.asking = false
-    // An empty list: another question was on the screen, and nobody has seen this one.
-    if heard.what == 1 && a.d.count_items(heard.args) > 0 { it.asked = true }
+    if heard.what == 1 && a.was_asked(heard) { it.asked = true }
     a.say("away.may", bone.addon_one(it.may(a).word()))
     0
 }
