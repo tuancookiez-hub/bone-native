@@ -208,15 +208,6 @@ pub fn ota_put_tree(mut w: Wire, old: Tree, new: Tree, matched: Vec<u32>) {
 @overflow(wrap)
 pub fn ota_mix(sum: u32, slot: u32) -> u32 { (sum ^ slot) * 16_777_619 + 1 }
 
-priv fn Tree.ota_link(mut t: Tree, move a: Attr) {
-    let at = t.attrs.len().to_u32()
-    let n = t.nodes.len() - 1
-    t.attrs.push(move a)
-    let last = t.nodes[n].last_attr
-    if last == NONE { t.nodes[n].attrs = at } else { t.attrs[last.to_u64()].next = at }
-    t.nodes[n].last_attr = at
-}
-
 /// The attributes of a view that has them as before.
 priv fn Tree.ota_copy_attrs(mut t: Tree, old: Tree, from: u64) {
     let at = old.nodes[from].attrs
@@ -226,7 +217,7 @@ priv fn Tree.ota_copy_attrs(mut t: Tree, old: Tree, from: u64) {
         let len = old.attrs[i].len
         let to = t.text.len().to_u32()
         if len > 0 { t.text.push_bytes(old.text.view_range(start, start + len.to_u64())) }
-        t.ota_link(Attr { key: old.attrs[i].key, kind: old.attrs[i].kind, bits: old.attrs[i].bits, from: if len > 0 { to } else { 0 }, len })
+        t.link_last(Attr { key: old.attrs[i].key, kind: old.attrs[i].kind, bits: old.attrs[i].bits, from: if len > 0 { to } else { 0 }, len })
         at = old.attrs[i].next
     }
 }
@@ -249,15 +240,15 @@ pub fn OtaReader.attrs(mut r: OtaReader, w: Vec<u32>, mut t: Tree) {
                 r.bad = true
                 ""
             } }
-            t.ota_link(Attr { key, kind, from: from.to_u32(), len: (t.text.len() - from).to_u32() })
+            t.link_last(Attr { key, kind, from: from.to_u32(), len: (t.text.len() - from).to_u32() })
         } else if kind == T_NUM || kind == T_PCT {
-            t.ota_link(Attr { key, kind, bits: r.num(w).to_bits() })
+            t.link_last(Attr { key, kind, bits: r.num(w).to_bits() })
         } else if kind == T_NAME || kind == T_COLOR || kind == T_COLORS || kind == T_BRUSH {
             let bits = r.word(w)
             if kind == T_NAME && bits >= NAME_COUNT { r.bad = true }
-            t.ota_link(Attr { key, kind, bits })
+            t.link_last(Attr { key, kind, bits })
         } else if kind == T_TRUE || kind == T_FALSE || kind == T_BRUSH_NONE || kind == T_BRUSH_CURRENT {
-            t.ota_link(Attr { key, kind })
+            t.link_last(Attr { key, kind })
         } else {
             r.bad = true
         }

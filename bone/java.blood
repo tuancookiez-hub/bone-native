@@ -72,14 +72,8 @@ pub const D_APP: u64 = 4
 pub const D_ROOT: u64 = 5
 pub const D_HANDLER: u64 = 6
 pub const D_SCALE: u64 = 7
-pub const D_WORKERS: u64 = 8
-pub const D_FIELD: u64 = 9
-pub const D_INVOKE: u64 = 10
-pub const D_FRAMES: u64 = 11
 pub const D_BACK: u64 = 12
-pub const D_SOUND: u64 = 13
 pub const D_FONTS: u64 = 14
-pub const D_KEYBOARD: u64 = 15
 pub const D_SDK: u64 = 24
 /// Whether the finger that moves now is pulling the page.
 pub const D_PULL: u64 = 25
@@ -162,7 +156,7 @@ priv fn Droid.home(d: Droid, m: Java) -> u64 needs { Vm, std.Unsafe } {
     kept
 }
 
-priv fn Droid.id(d: Droid, m: Java, still: bool) -> u64 needs { Vm, std.Unsafe } {
+pub fn Droid.id(d: Droid, m: Java, still: bool) -> u64 needs { Vm, std.Unsafe } {
     if m.at == UNNUMBERED {
         let class = d.class(m.on)
         if class == 0 { return 0 }
@@ -287,7 +281,19 @@ pub fn Droid.read_bytes(d: Droid, bytes: u64, n: u64) -> Vec<u8> needs { Vm, std
     out
 }
 
+/// How long a `byte[]` or any other list is.
 pub fn Droid.count_bytes(d: Droid, bytes: u64) -> u64 needs { Vm, std.Unsafe } { if bytes == 0 { 0 } else { Vm.word1(d.f(171), d.env, bytes) & 0x7FFF_FFFF } }
+
+/// All texts of a list.
+pub fn Droid.texts(d: Droid, list: u64) -> Vec<str> needs { Vm, std.Unsafe } {
+    let out: Vec<str> = []
+    for i in 0..d.count_bytes(list) {
+        let one = d.item(list, i)
+        out.push(d.str(one))
+        d.drop_local(one)
+    }
+    out
+}
 
 /// For methods that answer with a long number, such as a time.
 pub fn Droid.long(d: Droid, o: u64, m: Java, args: [u64]) -> i64 needs { Vm, std.Unsafe } {

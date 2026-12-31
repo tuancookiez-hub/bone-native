@@ -6,22 +6,18 @@ pub fn Host.film_more<S, Msg>(mut h: Host<S, Msg>, k: u64) needs { Kit, FrameKit
     let node = h.app.view.tree.find_slot(h.frame.films[k].slot)
     if node == NONE || h.frame.films[k].player == 0 { return }
     if HAS_SMALL && h.app.view.tree.attr_true(node, K_FILM_SMALL) { film_small_ready(mut h.frame.films[k]) }
-    if !HAS_CUES || h.app.view.tree.attr(node, K_FILM_WORDS) == NONE { return }
-    let asked = h.app.view.tree.attr_str(node, K_FILM_WORDS).clone()
-    let own = asked == h.frame.films[k].cue_asked
-    // The film knows its own subtitles only once it is ready.
-    if own && !(h.frame.films[k].ready && !h.frame.films[k].cue_picked) { return }
-    let w = video_words_read(asked)
-    h.frame.films[k].cue_asked = move asked
+    if !HAS_CUES { return }
+    let .Some(work) = h.app.view.tree.cue_work(node, h.frame.films[k].cue_asked, h.frame.films[k].ready, h.frame.films[k].cue_picked) else { return }
+    let w = work.words
+    h.frame.films[k].cue_asked = work.asked.clone()
     h.frame.films[k].cue_size = w.size
-    let from_film = w.link.len() == 0 && w.text.len() == 0
-    if h.frame.films[k].ready {
+    if work.picks {
         h.frame.films[k].cue_picked = true
-        film_pick(Obj { raw: h.frame.films[k].item }, if w.on && from_film { w.language } else { "" })
+        film_pick(Obj { raw: h.frame.films[k].item }, w.of_film())
     }
-    if own { return }
-    let file = if !w.on || from_film { "" } else if w.text.len() > 0 { w.text.clone() } else { film_file(w.link) }
-    if w.on && w.link.len() > 0 && file.len() == 0 { Kit.shade_show(words("Bone Native: there are no subtitles at ${w.link}").raw) }
+    if !work.reads { return }
+    let file = if w.in_file() { film_file(w.link) } else if w.on { w.text.clone() } else { "" }
+    if w.in_file() && file.len() == 0 { Kit.shade_show(words("Bone Native: there are no subtitles at ${w.link}").raw) }
     h.frame.films[k].cues = cues_read(file)
     h.film_cue(k)
 }

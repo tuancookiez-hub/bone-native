@@ -159,18 +159,22 @@ pub struct Grip {
     stale: bool = false
 }
 
-/// Lets the app hear each move of a finger on the view that is open. On a page that scrolls, a sideways drag is the view's and an upright
-/// one the page's; see `on_drag_with` for the other cases.
-pub fn View.on_drag<Msg>(mut v: View<Msg>, send: |Drag| -> Msg) { v.on_drag_with(DragOptions {}, send) }
-
-pub fn View.on_drag_with<Msg>(mut v: View<Msg>, o: DragOptions, send: |Drag| -> Msg) {
+pub fn DragOptions.wants(o: DragOptions) -> u32 {
     let ways = match o.way {
         .Both => M_ACROSS | M_DOWN
         .Sideways => M_ACROSS
         .UpDown => M_DOWN
     }
+    ways | (if o.firm { M_FIRM } else { 0 }) | (if o.hold { M_HELD } else { 0 })
+}
+
+/// Lets the app hear each move of a finger on the view that is open. On a page that scrolls, a sideways drag is the view's and an upright
+/// one the page's; see `on_drag_with` for the other cases.
+pub fn View.on_drag<Msg>(mut v: View<Msg>, send: |Drag| -> Msg) { v.on_drag_with(DragOptions {}, send) }
+
+pub fn View.on_drag_with<Msg>(mut v: View<Msg>, o: DragOptions, send: |Drag| -> Msg) {
     let node = v.parent()
-    v.want(node, M_DRAG | ways | (if o.firm { M_FIRM } else { 0 }) | (if o.hold { M_HELD } else { 0 }))
+    v.want(node, M_DRAG | o.wants())
     if v.probing(v.parent_id(), P_DRAG) { v.reply = .Some(send(v.probe.drag)) }
 }
 

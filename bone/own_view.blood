@@ -44,6 +44,26 @@ priv const OWN_SAYS: u8 = 's'
 /// What an add-on tells instead of news when its view would like another size now.
 pub const OWN_SIZE: str = "~size"
 
+/// A view of an add-on that is there: the box that the app laid out, on Android also as an object of ours, and what the add-on made for it.
+priv struct OwnOne { slot: u64, id: u32, box: u64 = 0, view: u64 = 0, name: str = "", args: str = "" }
+
+pub struct OwnViews { list: Vec<OwnOne> = [], last: u32 = 0 }
+
+/// Where the view in this slot is in the list, or the length of the list.
+pub fn OwnViews.at(o: OwnViews, slot: u64) -> u64 {
+    let at: u64 = 0
+    while at < o.list.len() && o.list[at].slot != slot { at += 1 }
+    at
+}
+
+/// `text` is the number of a view and what it tells. One that is gone reaches nobody.
+pub fn OwnViews.heard(o: OwnViews, text: str) -> Option<(u64, str)> {
+    let (number, rest) = addon_cut(text)
+    let id = (std.num.parse_i64(number) ?? 0).to_u32()
+    for one in o.list { if one.id == id { return .Some((one.slot, rest)) } }
+    .None
+}
+
 /// What an add-on is asked about its views.
 @derive(Copy, Eq)
 pub enum OwnStep {

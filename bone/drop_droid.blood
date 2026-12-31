@@ -15,7 +15,6 @@ priv const DROP_TEXT: Java = Java { at: 2924, on: c"android/content/ClipData$$It
 priv const DROP_GO: Java = Java { at: 2925, on: c"android/view/View", name: c"startDragAndDrop", sig: c"(Landroid/content/ClipData;Landroid/view/View$$DragShadowBuilder;Ljava/lang/Object;I)Z" }
 priv const DROP_LOOK: Java = Java { at: 2926, on: c"android/view/View$$DragShadowBuilder", name: c"<init>", sig: c"(Landroid/view/View;)V" }
 priv const DROP_FILE: Java = Java { at: 2927, on: c"android/content/ClipData", name: c"newUri", sig: c"(Landroid/content/ContentResolver;Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;" }
-priv const DROP_SAY: Java = Java { at: 2928, on: c"java/lang/Object", name: c"toString", sig: c"()Ljava/lang/String;" }
 
 /// What `drop_call` gave along. Android shows it only to the page of the app in which the drag began.
 priv const DROP_LOCAL: Java = Java { at: 2932, on: c"android/view/DragEvent", name: c"getLocalState", sig: c"()Ljava/lang/Object;" }
@@ -42,7 +41,7 @@ priv fn DroidHost.drop_take<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, head:
     let good: Vec<u64> = []
     for uri in uris {
         // An address of a file, or of our own store, would make us read our own secrets for somebody. Our store counts only when the drag began here (`own`).
-        let text = d.str(d.obj(uri, DROP_SAY, [0]))
+        let text = d.str(d.obj(uri, TO_STRING, [0]))
         if text.starts_with("content://") && (own || !drop_is_ours(d.str(d.obj(uri, DROP_OWNER, [0])), d.package())) && good.len() < DROP_MOST { good.push(uri) }
     }
     if good.is_empty() {
@@ -74,13 +73,13 @@ pub fn Droid.drop_work(d: Droid, kind: u32, at: u64) needs { Vm, std.Unsafe } {
 pub fn DroidHost.shared_intent<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, intent: u64) needs { Vm, std.Unsafe } {
     let d = h.d
     if intent == 0 { return }
-    let act = d.str(d.obj(intent, LINK_WHAT, [0]))
+    let act = d.str(d.obj(intent, INTENT_WHAT, [0]))
     if act != "android.intent.action.SEND" && act != "android.intent.action.SEND_MULTIPLE" { return }
     let mark = d.words("bone.told")
     if d.yes(intent, LINK_TOLD, [mark]) { return }
     let _ = d.obj(intent, INTENT_EXTRA, [mark, mark])
     let said = d.obj(intent, DROP_WORDS, [d.words("android.intent.extra.TEXT")])
-    let text = if said == 0 { "" } else { d.str(d.obj(said, DROP_SAY, [0])) }
+    let text = if said == 0 { "" } else { d.str(d.obj(said, TO_STRING, [0])) }
     let uris: Vec<u64> = []
     // Android itself puts the files into the clip as well.
     let clip = d.obj(intent, PICK_CLIP, [0])
@@ -132,7 +131,7 @@ pub fn DroidHost.drop_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
             let said = d.obj(item, DROP_TEXT, [0])
             if said != 0 {
                 if text.len() > 0 { text.push("\n") }
-                text.push(d.str(d.obj(said, DROP_SAY, [0])))
+                text.push(d.str(d.obj(said, TO_STRING, [0])))
             }
             let uri = d.obj(item, PICK_CLIP_URI, [0])
             if uri != 0 { uris.push(uri) }
@@ -141,7 +140,7 @@ pub fn DroidHost.drop_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
     let link = ""
     // A browser drags a link as an address.
     if uris.len() == 1 {
-        let one = d.str(d.obj(uris[0], DROP_SAY, [0]))
+        let one = d.str(d.obj(uris[0], TO_STRING, [0]))
         if one.starts_with("http") { link = move one }
     }
     h.drop_take(mut w, "drop $id [${shared_words(text, link)}", uris, d.obj(e, DROP_LOCAL, [0]) != 0)
@@ -163,7 +162,7 @@ pub fn DroidHost.drop_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> Did n
         let name = d.drop_lay(t[2], if t[3].len() > 0 { t[3].clone() } else { t[2].clone() })
         if name.len() > 0 {
             let uri = d.still(URI, [d.words("content://${d.package()}.share/${d.str(d.still(FILES_ENCODE, [d.words(name)]))}")])
-            clip = d.still(DROP_FILE, [d.obj(d.get(D_ACTIVITY), PICK_STORE, [0]), d.words(name), uri])
+            clip = d.still(DROP_FILE, [d.obj(d.get(D_ACTIVITY), RESOLVER, [0]), d.words(name), uri])
         }
     }
     if clip == 0 {

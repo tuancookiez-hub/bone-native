@@ -59,13 +59,11 @@ priv const LATER_WHY: Java = Java { at: 3619, on: c"android/app/job/JobParameter
 priv const LATER_IS_PERSONS: Java = Java { at: 3620, on: c"android/app/job/JobParameters", name: c"isUserInitiatedJob", sig: c"()Z" }
 priv const LATER_DONE: Java = Java { at: 3621, on: c"android/app/job/JobService", name: c"jobFinished", sig: c"(Landroid/app/job/JobParameters;Z)V" }
 priv const LATER_SHOWS: Java = Java { at: 3622, on: c"android/app/job/JobService", name: c"setNotification", sig: c"(Landroid/app/job/JobParameters;ILandroid/app/Notification;I)V" }
-priv const LATER_NOW: Java = Java { at: 3623, on: c"android/net/ConnectivityManager", name: c"getActiveNetwork", sig: c"()Landroid/net/Network;" }
 priv const LATER_PAID: Java = Java { at: 3624, on: c"android/net/ConnectivityManager", name: c"isActiveNetworkMetered", sig: c"()Z" }
 priv const LATER_BAR: Java = Java { at: 3625, on: c"android/app/Notification$$Builder", name: c"setProgress", sig: c"(IIZ)Landroid/app/Notification$$Builder;" }
 priv const LATER_ONCE: Java = Java { at: 3626, on: c"android/app/Notification$$Builder", name: c"setOnlyAlertOnce", sig: c"(Z)Landroid/app/Notification$$Builder;" }
 priv const LATER_REST: Java = Java { at: 3627, on: c"java/lang/Thread", name: c"sleep", sig: c"(J)V" }
 priv const LATER_START_PAGE: Java = Java { at: 3629, on: c"android/content/pm/PackageManager", name: c"getLaunchIntentForPackage", sig: c"(Ljava/lang/String;)Landroid/content/Intent;" }
-priv const LATER_ALL: Java = Java { at: 3630, on: c"java/nio/file/Files", name: c"readAllBytes", sig: c"(Ljava/nio/file/Path;)[B" }
 
 /// `what`: run, ended, ask or half.
 pub fn Droid.later_at(d: Droid, what: str, name: str) -> str needs { Vm, std.Unsafe } { "${d.str(d.obj(d.get(D_ACTIVITY), LATER_HOME, [0]))}/bone_later/$what/$name" }
@@ -74,7 +72,7 @@ pub fn Droid.later_at(d: Droid, what: str, name: str) -> str needs { Vm, std.Uns
 pub fn Droid.later_read(d: Droid, path: str) -> str needs { Vm, std.Unsafe } {
     if d.files_look(path) is .None { return "" }
     let fault: u64 = 0
-    let data = d.still_attempt(LATER_ALL, JAVA_STILL_OBJECT, [d.files_path(path)], mut fault)
+    let data = d.still_attempt(FILE_READ, JAVA_STILL_OBJECT, [d.files_path(path)], mut fault)
     if data == 0 { "" } else { std.bytes.Bytes.from_vec(d.read_bytes(data, d.count_bytes(data))).into_str_lossy() }
 }
 
@@ -102,7 +100,7 @@ priv fn Droid.later_ids(d: Droid, what: str) -> Vec<u64> needs { Vm, std.Unsafe 
 }
 
 /// True when it was there.
-priv fn Droid.later_drop(d: Droid, what: str, id: u64) -> bool needs { Vm, std.Unsafe } { d.yes(d.files_at(d.later_at(what, "$id")), FILES_DROP, [0]) }
+priv fn Droid.later_drop(d: Droid, what: str, id: u64) -> bool needs { Vm, std.Unsafe } { d.yes(d.files_at(d.later_at(what, "$id")), FILE_GONE, [0]) }
 
 /// Writes down that it has ended, and lets the page look, if there is one. Nothing when the app has stopped it.
 priv fn Droid.later_ends(d: Droid, id: u64, text: str) needs { Vm, std.Unsafe } {
@@ -120,7 +118,7 @@ priv fn Droid.later_ends(d: Droid, id: u64, text: str) needs { Vm, std.Unsafe } 
 /// Whether there is internet, and whether it costs something.
 priv fn Droid.later_net(d: Droid) -> (bool, bool) needs { Vm, std.Unsafe } {
     let net = d.system("connectivity")
-    (d.obj(net, LATER_NOW, [0]) != 0, d.yes(net, LATER_PAID, [0]))
+    (d.obj(net, NET_NOW, [0]) != 0, d.yes(net, LATER_PAID, [0]))
 }
 
 /// The memory of the work in this process, or 0. It stands in a note of Java's, which all of the process can read.

@@ -54,7 +54,7 @@ pub fn DroidHost.shade_draw<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64,
     let box = d.make(GLOW_BOX, [d.make(GLOW_ROUND, [d.floats(corners), 0, 0])])
     d.run(shader, GLOW_FACTS, [d.words("n"), d.floats(what.numbers)])
     h.shade_time(n)
-    let _ = d.obj(d.obj(box, GLOW_BRUSH, [0]), SKETCH_SHADER, [shader])
+    let _ = d.obj(d.obj(box, GLOW_BRUSH, [0]), PAINT_SHADER, [shader])
     d.run(h.parts[slot].obj, SET_BACK, [box])
     if h.shade.list[n].box != 0 { d.let_go(h.shade.list[n].box) }
     h.shade.list[n].box = d.hold(box)

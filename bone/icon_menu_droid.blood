@@ -14,7 +14,6 @@ priv const ICON_MENU_DONE: Java = Java { at: 2914, on: c"android/content/pm/Shor
 priv const ICON_MENU_SET: Java = Java { at: 2915, on: c"android/content/pm/ShortcutManager", name: c"setDynamicShortcuts", sig: c"(Ljava/util/List;)Z" }
 priv const ICON_MENU_OF: Java = Java { at: 2916, on: c"android/graphics/drawable/Icon", name: c"createWithBitmap", sig: c"(Landroid/graphics/Bitmap;)Landroid/graphics/drawable/Icon;" }
 priv const ICON_MENU_PAGE: Java = Java { at: 2917, on: c"android/content/Intent", name: c"setClassName", sig: c"(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;" }
-priv const ICON_MENU_ID: Java = Java { at: 2918, on: c"android/content/Intent", name: c"getStringExtra", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
 
 pub fn DroidHost.icon_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> Did needs { Vm, std.Unsafe } {
     let d = h.d
@@ -44,9 +43,9 @@ pub fn DroidHost.icon_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> Did n
 /// An intent opened the page, or came to it. The one that opened it stays with the page, so it is marked once it is told.
 pub fn DroidHost.icon_intent<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, intent: u64) needs { Vm, std.Unsafe } {
     let d = h.d
-    if intent == 0 || d.str(d.obj(intent, LINK_WHAT, [0])) != ICON_MENU_NAME { return }
+    if intent == 0 || d.str(d.obj(intent, INTENT_WHAT, [0])) != ICON_MENU_NAME { return }
     let mark = d.words("bone.told")
     if d.yes(intent, LINK_TOLD, [mark]) { return }
     let _ = d.obj(intent, INTENT_EXTRA, [mark, mark])
-    say_came(mut w, "icon ${d.str(d.obj(intent, ICON_MENU_ID, [d.words(ICON_MENU_NAME)]))}")
+    say_came(mut w, "icon ${d.str(d.obj(intent, INTENT_TEXT, [d.words(ICON_MENU_NAME)]))}")
 }

@@ -139,7 +139,7 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     if HAS_KEYS { h.keys_look() }
     if HAS_ICON || HAS_SHARED {
         // One from the list of recent apps is an old one.
-        let intent = h.d.obj(h.d.get(D_ACTIVITY), LINK_FIRST, [0])
+        let intent = h.d.obj(h.d.get(D_ACTIVITY), PAGE_INTENT, [0])
         if intent != 0 && h.d.int(intent, LINK_FLAGS, [0]) & 0x10_0000 == 0 {
             if HAS_ICON { h.icon_intent(mut w, intent) }
             if HAS_SHARED { h.shared_intent(mut w, intent) }

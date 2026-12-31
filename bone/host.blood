@@ -143,7 +143,7 @@ pub struct Host<S, Msg> {
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
     bars: BarsPhone = BarsPhone {}
-    own: OwnPhone = OwnPhone {}
+    own: OwnViews = OwnViews {}
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -1020,15 +1020,7 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
 }
 
 /// The controller that is on top, so that a question can show above everything.
-pub fn Host.top<S, Msg>(h: Host<S, Msg>) -> Obj needs { Kit } {
-    let c = Obj { raw: Kit.root_of(Obj { raw: Kit.window(Obj { raw: h.root }) }) }
-    let next = Obj { raw: Kit.presented(c) }
-    while next.raw != 0 {
-        c = next
-        next = Obj { raw: Kit.presented(c) }
-    }
-    c
-}
+pub fn Host.top<S, Msg>(h: Host<S, Msg>) -> Obj needs { Kit } { Obj { raw: page_top(h.root) } }
 
 /// Gives a text to another part of the phone.
 priv fn Host.pass_on<S, Msg>(h: Host<S, Msg>, module: str, text: str) needs { Kit } {

@@ -1038,7 +1038,6 @@ Package {
             "setPermittedArrowDirections:"
             "setPitchEnabled:"
             "setPixelFormat:"
-            "setPlaceholder:"
             "setPlayer:"
             "setPreferredAssetRepresentationMode:"
             "setPreferredDatePickerStyle:"

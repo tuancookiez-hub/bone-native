@@ -7,10 +7,7 @@ namespace bone
 /// The formatters by their names, and for which settings they were made.
 pub struct MoneyDroid { forms: Vec<(str, u64)> = [], locale: u64 = 0, stamp: u32 = 0 }
 
-priv const MONEY_DEFAULT: Java = Java { at: 1605, on: c"java/util/Locale", name: c"getDefault", sig: c"()Ljava/util/Locale;" }
 priv const MONEY_TAG: Java = Java { at: 1606, on: c"java/util/Locale", name: c"toLanguageTag", sig: c"()Ljava/lang/String;" }
-priv const MONEY_OF_TAG: Java = Java { at: 1607, on: c"java/util/Locale", name: c"forLanguageTag", sig: c"(Ljava/lang/String;)Ljava/util/Locale;" }
-priv const MONEY_ZONE: Java = Java { at: 1608, on: c"java/util/TimeZone", name: c"getDefault", sig: c"()Ljava/util/TimeZone;" }
 priv const MONEY_ZONE_ID: Java = Java { at: 1609, on: c"java/util/TimeZone", name: c"getID", sig: c"()Ljava/lang/String;" }
 priv const MONEY_SIGNS: Java = Java { at: 1610, on: c"android/icu/text/DecimalFormatSymbols", name: c"getInstance", sig: c"(Ljava/util/Locale;)Landroid/icu/text/DecimalFormatSymbols;" }
 priv const MONEY_POINT: Java = Java { at: 1611, on: c"android/icu/text/DecimalFormatSymbols", name: c"getDecimalSeparator", sig: c"()C" }
@@ -50,7 +47,7 @@ priv const MONEY_IS_RULED: Java = Java { at: 1638, on: c"java/lang/Class", name:
 
 /// The locale of the person, but in the language that the app speaks.
 priv fn Droid.money_locale(d: Droid) -> u64 needs { Vm, std.Unsafe } {
-    let mine = d.still(MONEY_DEFAULT, [0])
+    let mine = d.still(LOCALE_NOW, [0])
     if !HAS_WORDS { return mine }
     let (l, script, land) = words_parts(d.str(d.obj(mine, MONEY_TAG, [0])))
     let config = d.obj(d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0]), RES_CONFIG, [0])
@@ -60,7 +57,7 @@ priv fn Droid.money_locale(d: Droid) -> u64 needs { Vm, std.Unsafe } {
     if want_script != "" { tag.push("-$want_script") }
     let where_ = if land != "" { land } else { want_land }
     if where_ != "" { tag.push("-$where_") }
-    d.still(MONEY_OF_TAG, [d.words(tag)])
+    d.still(LOCALE_OF, [d.words(tag)])
 }
 
 /// The signs of the region, for `Env`. The formatters of other settings go in `money_call`.
@@ -69,7 +66,7 @@ pub fn Droid.money_marks(d: Droid) -> Marks needs { Vm, std.Unsafe } {
     let signs = d.still(MONEY_SIGNS, [locale])
     let point = if signs == 0 { 46 } else { d.sign(signs, MONEY_POINT, [0]).to_u32() }
     let group = if signs == 0 { 44 } else { d.sign(signs, MONEY_GROUP, [0]).to_u32() }
-    let zone = d.str(d.obj(d.still(MONEY_ZONE, [0]), MONEY_ZONE_ID, [0]))
+    let zone = d.str(d.obj(d.still(ZONE, [0]), MONEY_ZONE_ID, [0]))
     Marks { point, group, stamp: said_stamp("${d.str(d.obj(locale, MONEY_TAG, [0]))}|$zone|$point|$group|${d.still_yes(FULL_DAY, [d.get(D_ACTIVITY)])}") }
 }
 

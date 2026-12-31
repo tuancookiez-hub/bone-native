@@ -79,7 +79,7 @@ priv fn menu_picture(icon: str, scale: f32) -> u64 needs { Kit } {
     let canvas = Kit.canvas()
     if canvas != 0 {
         for s in shapes {
-            let p = ink_path(s)
+            let p = phone_path(s.path)
             Kit.menu_add_path(canvas, p)
             Kit.path_end(p)
             Kit.menu_stroke_color(canvas, Kit.core(paint(s.stroke)))
@@ -92,30 +92,6 @@ priv fn menu_picture(icon: str, scale: f32) -> u64 needs { Kit } {
     let made = Kit.picture()
     Kit.end_picture()
     if made == 0 { 0 } else { Kit.menu_template(Obj { raw: made }, 2).raw }
-}
-
-/// The path of a shape, for whoever gives it back with `path_end`.
-pub fn ink_path(s: InkShape) -> u64 needs { Kit } {
-    let p = Kit.path()
-    let at: u64 = 0
-    for step in s.path.steps {
-        match step {
-            .Move => {
-                Kit.path_move(p, 0, s.path.at[at], s.path.at[at + 1])
-                at += 2
-            }
-            .Line => {
-                Kit.path_line(p, 0, s.path.at[at], s.path.at[at + 1])
-                at += 2
-            }
-            .Curve => {
-                Kit.path_curve(p, 0, s.path.at[at], s.path.at[at + 1], s.path.at[at + 2], s.path.at[at + 3], s.path.at[at + 4], s.path.at[at + 5])
-                at += 6
-            }
-            .Close => Kit.path_close(p)
-        }
-    }
-    p
 }
 
 /// The choices from below. `t` is as for `Host.ask`.

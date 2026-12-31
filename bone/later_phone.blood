@@ -156,7 +156,7 @@ pub fn Host.later_stop<S, Msg>(mut h: Host<S, Msg>, name: str) -> bool needs { K
         let _ = later_drop(later_at("ended", "$id"))
     }
     // Whatever has no `run` any more is stopped there.
-    if !ids.is_empty() { Kit.later_all(later_session(), plain_block(0, Kit.later_on_tasks().raw())) }
+    if !ids.is_empty() { later_look_through(0) }
     !ids.is_empty()
 }
 
@@ -246,9 +246,9 @@ pub fn Host.later_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         if h.later.has(said.serial) { say_news(mut w, said.text) }
     } else if word == "late" {
         // Whose time is over is stopped there.
-        Kit.later_all(later_session(), plain_block(0, Kit.later_on_tasks().raw()))
+        later_look_through(0)
     } else if word == "lost" {
-        Kit.later_all(later_session(), plain_block(pick_number(rest), Kit.later_on_tasks().raw()))
+        later_look_through(pick_number(rest))
     } else {
         h.later_look(mut w)
     }
@@ -287,6 +287,14 @@ pub fn Host.later_open<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, st
     Kit.net_later(Obj { raw: h.root }, Kit.sel(c"boneNews:"), words("\u{1}later lost ${h.later.last}"), 20.0)
 }
 
+/// Asks iOS for its tasks. `last` is for `later_tasks`.
+priv fn later_look_through(last: u64) needs { Kit, std.Unsafe } {
+    let block = answer_block(last, Kit.later_on_tasks().raw(), 0, 0)
+    Kit.later_all(later_session(), block)
+    // iOS holds it until the answer is there.
+    Kit.drop_block(block)
+}
+
 /// iOS lists its tasks. Those that the app has stopped or whose time is over end here. With a number in the block, those up to this ID that iOS does not
 /// know any more have ended too.
 @c_fn("bone_later_tasks")
@@ -301,7 +309,6 @@ pub fn later_tasks(block: u64, list: u64) {
             if note.id != 0 && (!later_there(later_at("run", "${note.id}")) || note.until > 0.0 && later_now() > note.until) { Kit.net_stop(task) }
         }
         let last = std.ffi.MutPtr.from_raw<u64>(block + 32).read()
-        // The block is not given back: iOS still looks at it after this call.
         if last == 0 { return }
         for name in later_names("run") {
             let id = pick_number(name)
@@ -443,7 +450,7 @@ priv fn later_done(note: LaterNote, task: u64) -> str needs { Kit, std.Unsafe } 
     let .Some(place) = files_place(note.into, false) else { return transfer_no_file(note.name, .Name) }
     let to = "${files_folder(place.0)}/${place.1}"
     // An empty answer makes an empty file. A download that came without its file has failed.
-    if !later_there(came) && !later_put(came, Kit.make(Kit.class(c"NSMutableData"))) { return transfer_no_file(note.name, .Full) }
+    if !later_there(came) && !later_put_text(came, "") { return transfer_no_file(note.name, .Full) }
     files_make_folder(files_above(to))
     if !ota_same_name(words(came), words(to)) { return transfer_no_file(note.name, .Broken) }
     r.file = note.into.clone()

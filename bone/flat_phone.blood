@@ -63,20 +63,13 @@ priv fn Host.flat_look<S, Msg>(mut h: Host<S, Msg>, i: u64, mut left: Vec<(u64, 
     h.flat.adopt(h.app.view.tree.nodes[up.to_u64()].slot.to_u64())
 }
 
-/// The slots of what is in a node and in the flat boxes in it.
-pub fn Host.flat_kids<S, Msg>(h: Host<S, Msg>, i: u64) -> Vec<u64> {
-    let out: Vec<u64> = []
-    let c = i + 1
-    while c < h.app.view.tree.nodes[i].end.to_u64() {
-        let slot = h.app.view.tree.nodes[c].slot.to_u64()
-        if h.pieces[slot].flat {
-            c += 1
-        } else {
-            out.push(slot)
-            c = h.app.view.tree.nodes[c].end.to_u64()
-        }
-    }
-    out
+priv fn Host.flat_kids<S, Msg>(h: Host<S, Msg>, i: u64) -> Vec<u64> { h.app.view.tree.flat_kids(i) { at => h.pieces[at].flat } }
+
+/// How far the flat boxes around node `i` move it. Nodes come after what is around them.
+pub fn Host.flat_shift<S, Msg>(mut h: Host<S, Msg>, i: u64) -> Frame {
+    let up = h.app.view.tree.nodes[i].parent
+    let inside = up != NONE && h.pieces[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat
+    h.flat.moved(h.layout.frames, i, up, inside)
 }
 
 /// Like `adopt`, but those that already stand in the right order stay untouched: more views are beside each other now, and some may be under a finger.
@@ -107,26 +100,11 @@ priv fn Host.flat_adopt<S, Msg>(mut h: Host<S, Msg>, slot: u64, kids: Vec<u64>) 
     h.adopt(slot, rest)
 }
 
-/// How far the flat boxes around node `i` move it. Nodes come after what is around them.
-pub fn Host.flat_shift<S, Msg>(mut h: Host<S, Msg>, i: u64) -> Frame {
-    let f = h.layout.frames[i]
-    if i == 0 { h.flat.shift.clear() }
-    let up = h.app.view.tree.nodes[i].parent
-    let by: (f32, f32) = (0.0, 0.0)
-    if up != NONE && h.pieces[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat {
-        let (x, y) = h.flat.shift[up.to_u64()]
-        by = (x + h.layout.frames[up.to_u64()].x, y + h.layout.frames[up.to_u64()].y)
-    }
-    h.flat.shift.push(by)
-    Frame { x: f.x + by.0, y: f.y + by.1, ..f }
-}
-
 /// Where a flat box is: the view around it, and its place in there.
 pub fn Host.flat_place<S, Msg>(h: Host<S, Msg>, node: u32) -> (u64, Frame) {
     let i = node.to_u64()
     if i >= h.flat.shift.len() || i >= h.layout.frames.len() { return (0, Frame {}) }
-    let up = h.app.view.tree.nodes[i].parent
-    while up != NONE && h.pieces[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat { up = h.app.view.tree.nodes[up.to_u64()].parent }
+    let up = h.app.view.tree.flat_around(i) { at => h.pieces[at].flat }
     if up == NONE { return (0, Frame {}) }
     let f = h.layout.frames[i]
     (h.pieces[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].obj, Frame { x: f.x + h.flat.shift[i].0, y: f.y + h.flat.shift[i].1, ..f })
