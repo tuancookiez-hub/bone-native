@@ -568,7 +568,7 @@ function command(v, name, n) {
   if (name === N.C_SCROLL_TO && n.length >= 3) v.el[n[3] === true || n[3] === 1 ? "scrollBy" : "scrollTo"]({ left: n[0], top: n[1], behavior: n[2] === true || n[2] === 1 ? "smooth" : "instant" });
   else if (name === N.C_FOCUS) v.el.focus();
   else if (name === N.C_BLUR) v.el.blur();
-  else if (name === N.C_SET_TEXT_AND_SELECTION && n.length === 1) { if (v.el.value !== n[0]) v.el.value = n[0]; }
+  else if (name === N.C_SET_TEXT_AND_SELECTION) { const texts = n.filter(x => typeof x === "string"); if (texts.length === 1 && v.el.value !== texts[0]) v.el.value = texts[0]; }
   else if (name === N.C_SET_VALUE) v.el.setAttribute("aria-checked", n[0] === true || n[0] === 1);
   else if (name === N.C_MARK && n.length === 2) v.el.setSelectionRange?.(n[0], Math.min(n[1], v.el.value.length));
 }

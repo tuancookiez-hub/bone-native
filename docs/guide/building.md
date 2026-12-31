@@ -33,6 +33,10 @@ At its end `bone build` says how long its large steps took, how large the app is
 
 An SDK that was copied from WSL or a Mac does not do, because its programs are for that system.
 
+### A new version of Bone Native
+
+`bone move` shows what a newer one changes for your app, tries it, and can go back: see [New versions](new-versions.md).
+
 ### A new version of Blood
 
 Blood still changes from version to version, and each Bone Native is made with one of them. After you took a new Bone Native:
@@ -57,6 +61,8 @@ It is the app's card for both phones:
 | `BoneNoBackup` | keeps the data out of the person's backup, see [Saving](saving.md#no-backup) |
 | `BoneParts` | parts that the build does not see in your code, see [Seeing changes](developing.md#a-part-that-was-left-out) |
 | `Bone...` | switches parts on, see [The phone's features](phone.md) |
+
+`bone publish` checks the app before you send it, and `bone publish ios` and `bone publish android` send it to a test in the stores: see [Into the stores](publishing.md). Below is what lies behind them.
 
 ## The App Store
 
@@ -104,7 +110,7 @@ read -s BONE_KEY_PASS; export BONE_KEY_PASS
 BONE_KEY=my.keystore bone build android --bundle
 ```
 
-The file is `build/android/NAME.aab` in Bone Native's folder, with the same content as the `.apk`. You upload it yourself in the Play Console: the build sends nothing and makes no key. When the file has several keys, `BONE_KEY_ALIAS` says which.
+The file is `build/android/NAME.aab` in Bone Native's folder, with the same content as the `.apk`. You upload it yourself in the Play Console, or with `bone publish android`: the build sends nothing and makes no key. When the file has several keys, `BONE_KEY_ALIAS` says which.
 
 - It needs a whole JDK, not only a Java that runs programs, for its `jarsigner`.
 - Google's `bundletool` puts the bundle together. The first time it is fetched, 32 MB, and checked against a fixed checksum.

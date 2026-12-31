@@ -8,6 +8,7 @@ app and pressing everything, is the button Check in `bone dev --browser`. None o
 import json, os, pathlib, plistlib, re, subprocess, sys, tempfile
 
 import doctor
+import explain
 
 ROOT = doctor.ROOT
 LEAST = {"iphone": 17.4, "android": 9}
@@ -133,6 +134,7 @@ def main(words, take_app, kept):
         return compiles(doctor.blood()), needs(app, (ROOT / "bone/parts.blood").read_text("utf-8"))
     built, lacks = kept(work)
     if raw:
+        built = [(what, good, text if good else text + explain.below(text)) for what, good, text in built]
         print(json.dumps({"built": built, "phones": lacks}))
         return 0
     bad = False
@@ -141,6 +143,7 @@ def main(words, take_app, kept):
         if not good:
             bad = True
             print("\n".join("       " + line for line in text.splitlines()[:40]))
+            print(explain.below(text))
     if not bad:
         same = {}
         for id_, said in lacks.items():
