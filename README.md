@@ -404,7 +404,7 @@ The private key stays in `~/.bone/keys`, outside your project. Whoever has it ca
 | `BoneUpdateURL` | the folder on your server, with https |
 | `BoneUpdateKey` | your public key. Both are in the compiled app, so an update cannot change them |
 | `BoneUpdateNumber` | for a new version in the stores: the last update that it has in it already. Phones then take only later ones |
-| `BoneUpdateWhen` | Android, with `BoneUpdateAuto`: `quiet` (the usual) or `now`. Quiet waits until nobody looks and no sound plays |
+| `BoneUpdateWhen` | Android, with `BoneUpdateAuto`: `quiet` (the usual) or `now`. Quiet waits until nobody has looked for ten minutes and nothing plays or records |
 | `BoneUpdateAuto` | Android only. `true` lets the framework ask by itself. Without it, false |
 
 - **Checked twice.** An app takes only what was signed with your key, for this app, with a higher number than it ever had, and with the right size and SHA-256. It checks the signature and the sum again before

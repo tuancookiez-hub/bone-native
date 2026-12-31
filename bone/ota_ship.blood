@@ -371,6 +371,11 @@ pub fn ota_part_ok(o: OtaSpot, size: u64, sum: str) -> str needs { OtaDisk } {
 pub const OTA_AUTO: u32 = 0xFFFF_FFE2
 /// The host looks again after this timer.
 pub const OTA_NEXT: u32 = 0xFFFF_FFE3
+/// The app has been out of sight for a while.
+pub const OTA_LEFT: u32 = 0xFFFF_FFE4
+/// How long that is, in milliseconds: ten minutes. Whoever takes a photo, signs in in the browser or copies a word from another app is back before, and finds
+/// the page as it was. A start into an update keeps only `keep_state`.
+pub const OTA_GONE: u64 = 600_000
 /// How long the host waits before it looks again, in milliseconds: fifteen minutes.
 pub const OTA_EVERY: f32 = 900000.0
 
@@ -388,19 +393,16 @@ pub fn ota_may_ask(away: bool) -> bool { ota_auto_on() && !away }
 /// `v.updates` must not wait again. Nobody waits for the framework's own question, so that one always goes to the server and leaves the mark.
 pub fn ota_after_restart(token: u32, again: bool) -> (bool, bool) { if token == OTA_AUTO { (false, again) } else { (again, false) } }
 
-/// Whether a ready update may start the app anew. `now` does it at once. `quiet` waits until nobody looks and no sound plays.
-pub fn ota_may_swap(away: bool, playing: bool) -> bool {
-    if !ota_auto_on() { return false }
-    if ota_auto_now() { return true }
-    away && !playing
-}
+/// Whether a ready update may start the app anew. `now` does it at once. `quiet` waits until nobody has looked for `gone` milliseconds, and nothing plays
+/// or records.
+pub fn ota_may_swap(away: bool, gone: u64, busy: bool) -> bool { ota_auto_on() && ota_quiet_swap(ota_auto_now(), away, gone, busy) }
 
 /// Whether sound is playing. Bone's own player keeps that in `wants`, not in `sound.playing`.
 pub fn ota_hears_sound(sound: bool, leads: bool, wants: bool) -> bool { if leads { wants } else { sound } }
 
 /// The same rules, for a test that does not build an app with updates.
 pub fn ota_quiet_ask(away: bool) -> bool { !away }
-pub fn ota_quiet_swap(when_now: bool, away: bool, playing: bool) -> bool { if when_now { true } else { away && !playing } }
+pub fn ota_quiet_swap(when_now: bool, away: bool, gone: u64, busy: bool) -> bool { when_now || away && gone >= OTA_GONE && !busy }
 
 /// One waiting timer: a second arming does nothing. True when a new timer must be posted.
 pub fn ota_timer_arm(armed: bool) -> (bool, bool) { if armed { (true, false) } else { (true, true) } }
@@ -515,8 +517,8 @@ priv fn OtaAsk.done(mut a: OtaAsk) -> OtaDo {
 }
 
 /// What a host keeps of this part. `hold` is the request that is on its way, `most` how many bytes it may bring, `ticks` its age.
-/// `armed`: one later look is already waiting.
-pub struct OtaShip { pub ask: OtaAsk = OtaAsk {}, pub hold: u64 = 0, pub most: u64 = 0, pub ticks: u32 = 0, pub play: PlayDesk = PlayDesk {}, pub armed: bool = false }
+/// `armed`: one later look is already waiting. `left`: when the app went out of sight, on the clock of the phone's timers.
+pub struct OtaShip { pub ask: OtaAsk = OtaAsk {}, pub hold: u64 = 0, pub most: u64 = 0, pub ticks: u32 = 0, pub play: PlayDesk = PlayDesk {}, pub armed: bool = false, pub left: u64 = 0 }
 
 /// Seconds without a sign from the server, after which a request is given up.
 pub const OTA_SILENCE: f64 = 20.0

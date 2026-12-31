@@ -392,6 +392,9 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.ota.armed = false
         h.ota_auto()
         return
+    } else if HAS_OTA && what == AT_TIMER && slot == OTA_LEFT {
+        h.ota_auto_swap()
+        return
     } else if HAS_OTA && what == AT_TIMER && (slot == OTA_WELL || slot == OTA_SWAP) {
         if !h.ota_run_timer(mut w, slot, draw, on) { return }
     } else if what == AT_TIMER {
@@ -450,7 +453,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     }
     h.send(move w, draw, on)
     if HAS_OTA && (opening || what == AT_RESUME) { h.ota_auto() }
-    if HAS_OTA && what == AT_SLEEP { h.ota_auto_swap() }
+    if HAS_OTA && what == AT_SLEEP { h.ota_auto_left() }
     if what == AT_PULL && h.grip != TELL_FREE && d.int(d.item(args, 1), ACTION, [0]) == 2 { d.set(D_PULL, 1) }
     if what == AT_FRAME && !h.waiting { h.last = 0.0 }
     d.keep_focus()

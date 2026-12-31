@@ -96,6 +96,8 @@ pub const OTA_KEY: str = ""
 pub const OTA_APP: str = ""
 pub const OTA_BASE: u32 = 0
 pub const OTA_LOCAL: bool = false
+pub const OTA_WHEN: str = "quiet"
+pub const OTA_AUTO_ON: bool = false
 /// The colors behind the first page, see start.blood.
 pub const START_SCREEN: bool = false
 pub const START_LIGHT: u32 = 0

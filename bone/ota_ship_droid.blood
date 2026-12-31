@@ -334,6 +334,14 @@ priv fn DroidHost.ota_auto_next<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, st
     if post { h.d.later(AT_TIMER, OTA_NEXT.to_u64(), OTA_EVERY.to_i64()) }
 }
 
+/// The app goes out of sight: a waiting update has its turn when nobody comes back for a while.
+pub fn DroidHost.ota_auto_left<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if !ota_auto_on() { return }
+    h.ota.left = h.d.still_long(UPTIME, [0])
+    h.d.later(AT_TIMER, OTA_LEFT.to_u64(), OTA_GONE.to_i64())
+    h.ota_auto_swap()
+}
+
 /// A quiet update that is ready starts the app anew only when nobody looks and no sound plays.
 priv fn DroidHost.ota_auto_ready<S, Msg>(mut h: DroidHost<S, Msg>, text: str) needs { Vm, std.Unsafe } {
     if ota_said(text).what != .Ready { return }
@@ -343,7 +351,8 @@ priv fn DroidHost.ota_auto_ready<S, Msg>(mut h: DroidHost<S, Msg>, text: str) ne
 /// Starts into a waiting update when the quiet rules allow it.
 pub fn DroidHost.ota_auto_swap<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     let playing = ota_hears_sound(h.sound.playing, HAS_PLAYER && h.player.leads, h.player.wants)
-    if !ota_may_swap(h.away, playing) { return }
+    let busy = playing || HAS_RECORD && h.record.runs
+    if !ota_may_swap(h.away, h.d.still_long(UPTIME, [0]) - h.ota.left, busy) { return }
     let ready = h.d.ota_send(OtaErrand { kind: .Waits, here: h.d.ota_mine(), number: h.d.ota_running() }).yes
     if ready { let _ = h.ota_do(.Restart) }
 }
