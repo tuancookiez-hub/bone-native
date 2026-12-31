@@ -452,6 +452,8 @@ priv fn SignDesk.serve(mut s: SignDesk, name: str, now: i64) {
     let k = s.known[i].clone()
     if s.leaving.any({ x => x == name }) {
         s.leaving.retain { x => x != name }
+        // Nor may a sign-in whose tokens are still on their way undo this.
+        s.runs.retain { r => r.renew || r.name != name }
         let last = if k.refresh.len() > 0 { k.refresh.clone() } else { k.access.clone() }
         if k.end.len() > 0 && last.len() > 0 {
             s.last += 1
