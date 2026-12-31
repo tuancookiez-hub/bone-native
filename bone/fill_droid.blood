@@ -128,9 +128,9 @@ pub fn DroidHost.field_waits<S, Msg>(h: DroidHost<S, Msg>, slot: u64, want: str)
 }
 
 /// The person leaves a field, perhaps in the middle of a word: now it shows what the app has.
-pub fn DroidHost.field_ends<S, Msg>(h: DroidHost<S, Msg>, slot: u32) needs { Vm, std.Unsafe } {
+pub fn DroidHost.field_ends<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32) needs { Vm, std.Unsafe } {
     let node = h.nodes[slot.to_u64()]
     if node == NONE { return }
-    let want = h.app.view.tree.attr_str(node, K_TEXT)
-    if h.field_waits(slot.to_u64(), want) { h.d.run(h.parts[slot.to_u64()].obj, SET_TEXT, [h.d.words(want)]) }
+    let want = h.app.view.tree.attr_str(node, K_TEXT).clone()
+    if h.field_waits(slot.to_u64(), want) { h.field_put(slot.to_u64(), want) }
 }

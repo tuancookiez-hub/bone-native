@@ -592,14 +592,16 @@ test "the framework asks by itself only with a folder of updates, and not while 
 }
 
 test "an update that comes while sound plays or the app is in front waits" {
-    assert !ota_quiet_swap(false, false, OTA_GONE, false)
-    assert !ota_quiet_swap(false, false, OTA_GONE, true)
-    assert !ota_quiet_swap(false, true, OTA_GONE, true)
-    assert ota_quiet_swap(false, true, OTA_GONE, false)
-    assert ota_quiet_swap(true, false, 0, true)
+    assert !ota_quiet_swap(false, OTA_GONE, false)
+    assert !ota_quiet_swap(false, OTA_GONE, true)
+    assert !ota_quiet_swap(true, OTA_GONE, true)
+    assert ota_quiet_swap(true, OTA_GONE, false)
     // Only at the camera or in the browser to sign in: the page must be there when the person is back.
-    assert !ota_quiet_swap(false, true, 0, false)
-    assert !ota_quiet_swap(false, true, OTA_GONE - 1, false)
+    assert !ota_quiet_swap(true, 0, false)
+    assert !ota_quiet_swap(true, OTA_GONE - 1, false)
+    // `now`: at the start and while the app is used, but not for somebody who is back from the camera.
+    assert ota_asks_now(true, false, 0) && ota_asks_now(true, true, OTA_GONE)
+    assert !ota_asks_now(true, true, 5000) && !ota_asks_now(false, false, OTA_GONE)
 }
 
 test "ten returns leave one timer" {

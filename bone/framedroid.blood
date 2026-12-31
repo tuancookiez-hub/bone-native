@@ -88,6 +88,8 @@ pub struct DroidWeb {
     web: u64 = 0
     /// What the page itself has to say with each word for the app. No frame inside it can read this.
     key: str = ""
+    /// The page that comes next is the app's own text, and has the key in it already.
+    own: bool = false
     asked: str = ""
     address: str = ""
     state: str = ""

@@ -8,8 +8,8 @@
 </h1>
 
 **Bone Native makes iPhone and Android apps in the [Blood](https://blood-lang.org) language.** You describe the screen once, and it keeps the phone's own
-views in step with it. There is no Java, Kotlin or JavaScript file, neither in your app nor in the framework. The only Swift is the iPhone's alarm, which Apple offers
-to nothing else.
+views in step with it. There is no Java, Kotlin or JavaScript file, neither in your app nor in the framework. The only Swift is the iPhone's alarm, and small parts of the kits for
+widgets and Siri, which Apple offers to nothing else.
 
 Early work. [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073), an app made with it, is in the App Store. On Android it has only [run in the emulator](#limits) so far, and no app made with it is in Google Play.
 An independent project, not affiliated with the Blood team.
@@ -171,14 +171,14 @@ The kits for widgets and Siri have a small part in Swift, because Apple offers t
 ## Not yet
 
 - Everything marked "not yet" above.
-- A real Android phone, VoiceOver used by a person, real purchases and push messages.
+- This version on a real phone by us, VoiceOver used by a person, real purchases and push messages. @riixly runs a music player made with a copy of Bone Native on a Pixel 10.
 - Web, desktop, watches and TVs: Bone Native is for phones and tablets.
 
 If you need any of this today, take React Native.
 
 ## Size and speed
 
-**The sizes in the pictures and tables belong to an older version, that of 26 December 2026.** The version after it made the same screen 0.44 MB on the iPhone and 0.43 MB on Android. The present one makes it 0.42 MB on Android,
+**The sizes in the pictures and tables belong to an older version, that of 26 December 2026.** The version after it made the same screen 0.44 MB on the iPhone and 0.43 MB on Android. That of 29 December makes it 0.42 MB on Android,
 37 KB more than before the last big merge, and 0.47 MB on the iPhone, 51 KB more. Memory stayed about the same: 32 MB on Android and 14 MB on the iPhone. Measured on
 29 December in a busy emulator and simulator. Memory and start times are
 from the build of 25 December.
@@ -252,7 +252,7 @@ git clone https://github.com/tuancookiez-hub/bone-native.git
 cd bone-native
 ```
 
-Or take the zip of the [latest release](https://github.com/tuancookiez-hub/bone-native/releases/latest), which has the framework, the examples and the tools. What each version brings is in [CHANGELOG.md](CHANGELOG.md).
+Or take the zip of the [latest release](https://github.com/tuancookiez-hub/bone-native/releases/latest), which has the framework, the kits, the examples and the tools. What each version brings is in [CHANGELOG.md](CHANGELOG.md).
 
 ### One command
 
@@ -432,7 +432,7 @@ Apps you build for others have none of this in them.
 For the iPad, add 2 to `UIDeviceFamily` in the `Info.plist`; the script adds the icons and that the app turns in all directions there, which Apple wants.
 
 For an icon, add `icon.png` (1024 by 1024) beside `app.blood`. Both phones get theirs from it, and Android cuts it into its own shape. Layers of your own, dark and tinted icons and a start screen with a logo are in
-[Icon and start screen](docs/guide/icon-and-start.md), several languages in [Languages](docs/guide/languages.md). These are new and only compiled so far.
+[Icon and start screen](docs/guide/icon-and-start.md), several languages in [Languages](docs/guide/languages.md). Languages were tried in the simulator and the emulator, icons and start screens are only compiled so far.
 
 `blood check` and `blood test` need no phone tools and also work on Windows. GitHub runs them for every example after each push, and builds for both phones.
 
@@ -473,7 +473,7 @@ In short here, and in full in [docs/architecture.md](docs/architecture.md).
   byte with a Blood program, [`classes.blood`](tools/classes.blood). So there is no Java file and no Java compiler. An app with an alarm gets two more, which ring without
   the app, and one with notifications gets two others. For the alarm, Android's alarm clock starts our own sound, softly, and a minute later a second alarm checks that it plays. If not, a notification rings instead.
 - **What you see are the phone's own views,** such as its sliders, switches and text fields. Page headers and sheets are drawn by Bone Native.
-- **Some things Apple offers to Swift only,** such as Live Activities. Bone Native has only the alarm, in [`tools/ios`](tools/ios), but an app may bring its own `ios/build.sh`:
+- **Some things Apple offers to Swift only,** such as Live Activities. The core has only the alarm, in [`tools/ios`](tools/ios), and the kits for widgets and Siri have their own parts. An app may bring its own `ios/build.sh`:
   [`tools/iphone.sh`](tools/iphone.sh) runs it and links what it makes. Calls of a module that Bone Native does not know go to the app's class `BoneAddon`.
   It answers by posting the notification `BoneNews` with a text, which `v.on_news` hears, once the framework has called its module `app` with `ready`
   and posted `BoneReady`. After its alarm rang, sound that the alarm cut off stays off; after a call it comes back.
@@ -508,8 +508,8 @@ For each step the update gets what the phone has to say, and answers with the fi
 ## Limits
 
 - **We have tried it on one real iPhone, with one app, and on no real Android phone.** Not checked there yet: sound with the screen locked, and the sleep timer.
-- **One app made with it has been through App Store review:** [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073). None has been through that of Google Play, for which the build still lacks the file format `.aab` and the version of the app: on Android that is always 0.1. Use Blood 0.0.23 or newer: programs from 0.0.22 contain two
-  private Apple calls (`___ulock_wait`, `___ulock_wake`).
+- **One app made with it has been through App Store review:** [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073). None has been through that of Google Play.
+- **It needs Blood 0.0.28.** `bone doctor` says when yours is another.
 - **An alarm on Android is lost when the person ends the app with "Force stop"** in the settings, until the app is opened again. Android does that to every app.
   On a phone with a PIN it rings before the first unlock after a restart, but the app itself can only show after it.
 - **Notifications on Android may come some minutes late** while the phone sleeps, and "Force stop" ends them too. They show the system's bell, not the app's icon.

@@ -320,9 +320,9 @@ pub fn DroidHost.ota_ship_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, w
 }
 
 /// Asks for an update, and looks again later. The app need not call `v.updates` for this.
-pub fn DroidHost.ota_auto<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+pub fn DroidHost.ota_auto<S, Msg>(mut h: DroidHost<S, Msg>, back: bool) needs { Vm, std.Unsafe } {
     if !ota_may_ask(h.away) || h.ota.ask.underway() { return }
-    let now: u32 = if ota_auto_now() { 1 } else { 0 }
+    let now: u32 = if ota_asks_now(ota_auto_now(), back, h.d.still_long(UPTIME, [0]) - h.ota.left) { 1 } else { 0 }
     let _ = h.ota_ship_call(OTA_AUTO, "look", "[$now,3.0]")
 }
 

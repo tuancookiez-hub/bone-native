@@ -393,16 +393,20 @@ pub fn ota_may_ask(away: bool) -> bool { ota_auto_on() && !away }
 /// `v.updates` must not wait again. Nobody waits for the framework's own question, so that one always goes to the server and leaves the mark.
 pub fn ota_after_restart(token: u32, again: bool) -> (bool, bool) { if token == OTA_AUTO { (false, again) } else { (again, false) } }
 
-/// Whether a ready update may start the app anew. `now` does it at once. `quiet` waits until nobody has looked for `gone` milliseconds, and nothing plays
-/// or records.
-pub fn ota_may_swap(away: bool, gone: u64, busy: bool) -> bool { ota_auto_on() && ota_quiet_swap(ota_auto_now(), away, gone, busy) }
+/// Whether an update that lies ready may start the app anew: when nobody has looked for `gone` milliseconds, and nothing plays or records. With `now` too:
+/// what did not come in the first seconds of a question waits like this, or for the next question.
+pub fn ota_may_swap(away: bool, gone: u64, busy: bool) -> bool { ota_auto_on() && ota_quiet_swap(away, gone, busy) }
+
+/// Whether a question may start into its update at once. `back` when the person has just come back: after a short while away they are in the middle of
+/// something, such as a photo that they have taken for the page.
+pub fn ota_asks_now(when_now: bool, back: bool, gone: u64) -> bool { when_now && (!back || gone >= OTA_GONE) }
 
 /// Whether sound is playing. Bone's own player keeps that in `wants`, not in `sound.playing`.
 pub fn ota_hears_sound(sound: bool, leads: bool, wants: bool) -> bool { if leads { wants } else { sound } }
 
 /// The same rules, for a test that does not build an app with updates.
 pub fn ota_quiet_ask(away: bool) -> bool { !away }
-pub fn ota_quiet_swap(when_now: bool, away: bool, gone: u64, busy: bool) -> bool { when_now || away && gone >= OTA_GONE && !busy }
+pub fn ota_quiet_swap(away: bool, gone: u64, busy: bool) -> bool { away && gone >= OTA_GONE && !busy }
 
 /// One waiting timer: a second arming does nothing. True when a new timer must be posted.
 pub fn ota_timer_arm(armed: bool) -> (bool, bool) { if armed { (true, false) } else { (true, true) } }

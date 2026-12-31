@@ -314,7 +314,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             h.dress_all()
             if !far { h.list_again() }
             h.fresh = false
-            if HAS_OTA { h.ota_auto() }
+            if HAS_OTA { h.ota_auto(true) }
             return
         }
     } else if !h.started {
@@ -390,7 +390,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         view_counts(mut w, slot, if d.yes(d.item(args, 0), IS_ON, [0]) { 1.0 } else { 0.0 })
     } else if HAS_OTA && what == AT_TIMER && slot == OTA_NEXT {
         h.ota.armed = false
-        h.ota_auto()
+        h.ota_auto(false)
         return
     } else if HAS_OTA && what == AT_TIMER && slot == OTA_LEFT {
         h.ota_auto_swap()
@@ -453,7 +453,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         d.end_job(about)
     }
     h.send(move w, draw, on)
-    if HAS_OTA && (opening || what == AT_RESUME) { h.ota_auto() }
+    if HAS_OTA && (opening || what == AT_RESUME) { h.ota_auto(!opening) }
     if HAS_OTA && what == AT_SLEEP { h.ota_auto_left() }
     if what == AT_PULL && h.grip != TELL_FREE && d.int(d.item(args, 1), ACTION, [0]) == 2 { d.set(D_PULL, 1) }
     if what == AT_FRAME && !h.waiting { h.last = 0.0 }
@@ -1183,14 +1183,20 @@ priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32
     if name == C_SET_TEXT_AND_SELECTION {
         let texts = list_words(args)
         if texts.len() == 1 && !(HAS_LIMIT && h.d.field_unfinished(o) && h.field_waits(slot, texts[0])) {
-            h.d.run(o, SET_TEXT, [h.d.words(texts[0])])
-            let long: i32 = 0
-            for c: u32 in texts[0].chars() { long += if c >= 0x10000 { 2 } else { 1 } }
-            h.d.run(o, SELECT, [ji(long)])
-            if HAS_TYPING { h.typing_dress(o, slot) }
-            if HAS_CLEAR { h.dress_cross(slot, long > 0) }
+            h.field_put(slot, texts[0])
         }
     }
+}
+
+/// Another text for a field, with the cursor at its end.
+pub fn DroidHost.field_put<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, text: str) needs { Vm, std.Unsafe } {
+    let o = h.parts[slot].obj
+    h.d.run(o, SET_TEXT, [h.d.words(text)])
+    let long: i32 = 0
+    for c: u32 in text.chars() { long += if c >= 0x10000 { 2 } else { 1 } }
+    h.d.run(o, SELECT, [ji(long)])
+    if HAS_TYPING { h.typing_dress(o, slot) }
+    if HAS_CLEAR { h.dress_cross(slot, long > 0) }
 }
 
 priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) needs { Audio, Vm, std.Unsafe } {

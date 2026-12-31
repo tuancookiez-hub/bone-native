@@ -35,6 +35,7 @@ pub fn DroidHost.web_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u3
     let goes_on = std.mem.take(mut h.frame.webs[k].goes_on)
     if html.len() > 0 {
         let from = if base == "asset:" { WEB_HOME.clone() } else { base.clone() }
+        h.frame.webs[k].own = true
         d.run(web, WEB_WORDS, [if from.len() == 0 { 0 } else { d.words(from) }, d.words(web_bridged(html, h.frame.webs[k].key)), d.words("text/html"), d.words("utf-8"), 0])
     } else if goes_on.len() > 0 {
         d.run(web, WEB_LOAD, [d.words(goes_on)])
@@ -143,6 +144,8 @@ pub fn DroidHost.web_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, id: u6
         "onPageStarted" => {
             h.frame.webs[k].failed = false
             h.frame.webs[k].title = ""
+            // A page of somebody else may give its key away, so the next page gets another.
+            if !std.mem.take(mut h.frame.webs[k].own) { h.frame.webs[k].key = d.str(d.still(WEB_KEY, [0])) }
             d.run(web, WEB_RUN, [d.words(web_bridge(h.frame.webs[k].key)), 0])
             view_says(mut w, slot, "loading ${d.str(d.item(args, 2))}")
         }
