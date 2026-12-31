@@ -19,6 +19,12 @@ priv const AT_LATER_SAID: u32 = 3701
 priv const AT_LATER_WORK: u32 = 3790
 priv const AT_LATER_OVER: u32 = 3791
 priv const AT_LATER_FREE: u32 = 3792
+/// On the line of the files: what the app wrote before is there now. Then on the main thread: somebody must do it.
+priv const AT_LATER_SOON: u32 = 3796
+priv const AT_LATER_KICK: u32 = 3702
+
+/// One on its way through that line.
+priv struct LaterSoon { id: u64, args: str, name: str }
 
 /// In the memory of the work. The places are those of methods that nobody has.
 priv const D_LATER_RUNS: u64 = FOUND + 3980
@@ -404,6 +410,8 @@ priv fn Droid.later_one(d: Droid, id: u64, a: LaterAsk) -> bool needs { Vm, std.
         // Without internet Android waits for it, and costs nothing meanwhile.
         if !d.later_net().0 { return false }
         d.still_run(LATER_REST, [(net_pause(tries, d.later_dice()) * 1000.0).to_u64()])
+        // The Wi-Fi may have gone, and then the phone is on mobile data.
+        if a.wifi && d.later_net().1 { return false }
     }
 }
 
@@ -467,14 +475,27 @@ pub fn DroidHost.later_begin<S, Msg>(mut h: DroidHost<S, Msg>, args: str, name: 
     let d = h.d
     let id = h.later.fresh(d.still_long(CLOCK, [0]))
     // `run` first: what is only in `ask` was stopped.
-    if !d.later_write(d.later_at("run", "$id"), name) || !d.later_write(d.later_at("ask", "$id"), args) {
+    let waits = HAS_FILES && h.files.queue != 0
+    if !d.later_write(d.later_at("run", "$id"), name) || !waits && !d.later_write(d.later_at("ask", "$id"), args) {
         let _ = d.later_drop("run", id)
         say_news(mut h.replies, transfer_no_file(name, .Full))
         return .Yes
     }
     h.later.runs.push(LaterRun { id, name: name.clone() })
+    if waits {
+        d.net_do_on(h.files.queue, AT_LATER_SOON, std.hot.box_new_shared<LaterSoon>(LaterSoon { id, args: args.clone(), name: name.clone() }))
+        return .Yes
+    }
     d.later_kick()
     .Yes
+}
+
+/// On the line of the files.
+priv fn Droid.later_soon(d: Droid, box: u64) needs { Vm, std.Unsafe } {
+    d.frame()
+    let s = std.hot.box_into_inner<LaterSoon>(box)
+    if d.later_write(d.later_at("ask", "${s.id}"), s.args) { d.later(AT_LATER_KICK, 0, 0) } else { d.later_ends(s.id, transfer_no_file(s.name, .Full)) }
+    d.end_frame()
 }
 
 /// True when there was one with this name.
@@ -532,6 +553,7 @@ pub fn DroidHost.later_open<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs
 /// What `more_event` hears for the parts with news from 3700 to 3799. True when the app must hear of it.
 pub fn DroidHost.background_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
     if HAS_LATER && what == AT_LATER_LOOK { h.later_look(mut w) }
+    if HAS_LATER && what == AT_LATER_KICK { h.d.later_kick() }
     if HAS_LATER && what == AT_LATER_SAID {
         let said = std.hot.box_into_inner<TransferSaid>(about)
         if h.later.has(said.serial) { say_news(mut w, said.text) }
@@ -543,6 +565,7 @@ pub fn DroidHost.background_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire,
 
 /// What `more_work` hears for them.
 pub fn Droid.background_work(d: Droid, kind: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    if HAS_LATER && kind == AT_LATER_SOON { d.later_soon(about) }
     if (HAS_LATER || HAS_REFRESH) && kind >= AT_LATER_WORK && kind <= AT_LATER_FREE { d.later_work(kind, about) }
     if HAS_REFRESH && (kind == AT_REFRESH_WORK || kind == AT_REFRESH_OVER) { d.refresh_work(kind, about) }
 }
