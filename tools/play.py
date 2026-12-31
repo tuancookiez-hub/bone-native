@@ -11,7 +11,7 @@ Bone Player is examples/player: build it once, with `bone build`, and install it
 The code has a secret that is new each time. The phone never sends it: the address of the files is made from it, and the note about the app is signed with
 it, so nobody else in the network can put another app in its place. What is sent is not encrypted: who listens in the same network can read the app's code
 (as WebAssembly), but no key and nothing else of this computer. See bone/ota_play.blood for the other side."""
-import argparse, base64, hashlib, hmac, http.server, os, pathlib, plistlib, re, secrets, shutil, socket, subprocess, sys, tempfile, threading, time
+import argparse, base64, hashlib, hmac, http.server, os, pathlib, plistlib, re, secrets, shutil, socket, sys, tempfile, threading, time
 
 import live, qr
 

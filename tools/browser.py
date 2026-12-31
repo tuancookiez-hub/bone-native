@@ -4,7 +4,7 @@ without a simulator.
 The app's code with the framework's own `Runtime` and `Layout` becomes a WebAssembly module, from tools/live/browser.blood. The page
 (browser.html, .css and .js in tools/live) takes the place of the phone. Both are only for developing: the module is made in build/browser, no app has any
 of it, and the page is served on 127.0.0.1 alone, below a key that is new each time."""
-import argparse, http.client, json, mimetypes, os, pathlib, queue, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
+import argparse, http.client, json, mimetypes, os, queue, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
 
 import doctor
 import live

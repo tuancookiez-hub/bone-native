@@ -3,7 +3,7 @@
     pack.py open FEATURES STORE OUT MANIFEST APP    fetches and checks them, takes them apart into OUT, merges what they need into MANIFEST
     pack.py names OUT                               writes the classes with the numbers of all resources, OUT/names.jar, from OUT/R.txt
     pack.py put OUT APK                             puts the finished code into the folder APK as classes2.dex and so on"""
-import concurrent.futures, hashlib, io, json, pathlib, plistlib, re, shutil, struct, sys, time, urllib.error, urllib.request, zipfile
+import concurrent.futures, hashlib, json, pathlib, plistlib, re, shutil, struct, sys, time, urllib.error, urllib.request, zipfile
 import xml.etree.ElementTree as xml
 
 here = pathlib.Path(__file__).resolve().parent

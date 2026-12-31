@@ -462,10 +462,6 @@ class Build:
         # The interpreter, for an app that takes updates.
         for path in [*files(ROOT / "ota"), *files(ROOT / "tools/ota/none")]:
             put(TREE / path.relative_to(ROOT), path.read_bytes())
-        script = TREE / "tools/android.sh"
-        text = script.read_text("utf-8")
-        if "BONE_BUILD" not in text:
-            put(script, re.sub(r"--release --opt=\$\{BONE_OPT:-z\} --lto=full", "${BONE_BUILD:---release --opt=z --lto=full}", text))
         self.key_for(self.port)
 
     def key_for(self, port):
