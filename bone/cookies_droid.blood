@@ -5,7 +5,9 @@
 /// Android files a cookie under the server that has set it. One for all of example.com could be there twice then, from two servers, and the older one might win. So
 /// before each request `cookies_gather` files them all under the server that is asked, where a new one takes the place of the old one.
 ///
-/// All but that and `cookies_line` runs on the main thread; Java's store itself may be used from any. Its Java methods have the places 3730 to 3769.
+/// Java compares only the end of a server's name: one for bank.com would go to evilbank.com too. `cookies_settle` prevents that.
+///
+/// All but these and `cookies_line` runs on the main thread; Java's store itself may be used from any. Its Java methods have the places 3730 to 3769.
 namespace bone
 
 /// What the file has, as a number, so that it is written only when something is new.
@@ -110,13 +112,30 @@ priv fn Droid.cookies_take(d: Droid, store: u64, o: u64, but: str) needs { Vm, s
     }
 }
 
+/// Sees to it that `host` gets none of a server whose name is only the end of its own. On any thread. The next request to the right server undoes it.
+priv fn Droid.cookies_settle(d: Droid, store: u64, host: str) needs { Vm, std.Unsafe } {
+    if store == 0 || host.len() == 0 { return }
+    d.frame()
+    let all = d.obj(store, COOKIE_ALL, [0])
+    for i in 0..(if all == 0 { 0 } else { d.int(all, COOKIE_HOW_MANY, [0]) }) {
+        d.frame()
+        let o = d.obj(all, COOKIE_AT, [ji(i)])
+        let domain = d.str(d.obj(o, COOKIE_DOMAIN, [0]))
+        let now = cookie_parked(host, domain)
+        if now != domain { d.run(o, COOKIE_SET_DOMAIN, [d.words(now)]) }
+        d.end_frame()
+    }
+    d.end_frame()
+}
+
 /// Before a request to this address, on any thread.
 pub fn Droid.cookies_gather(d: Droid, url: str) needs { Vm, std.Unsafe } {
     d.frame()
     let at = d.cookies_uri(url)
     let store = d.cookies_store()
-    let mine = if at == 0 || store == 0 { 0 } else { d.obj(store, COOKIE_FOR, [at]) }
     let host = d.str(d.obj(at, COOKIE_URI_HOST, [0]))
+    d.cookies_settle(store, host)
+    let mine = if at == 0 || store == 0 { 0 } else { d.obj(store, COOKIE_FOR, [at]) }
     for i in 0..(if mine == 0 || host.len() == 0 { 0 } else { d.int(mine, COOKIE_HOW_MANY, [0]) }) {
         d.frame()
         let o = d.obj(mine, COOKIE_AT, [ji(i)])
@@ -145,7 +164,7 @@ priv fn Droid.cookies_read(d: Droid, o: u64, now: i64) -> Cookie needs { Vm, std
         }
     }
     Cookie {
-        name: d.str(d.obj(o, COOKIE_NAME, [0])), value: d.str(d.obj(o, COOKIE_VALUE, [0])), domain: d.str(d.obj(o, COOKIE_DOMAIN, [0])), path: d.str(d.obj(o, COOKIE_PATH, [0]))
+        name: d.str(d.obj(o, COOKIE_NAME, [0])), value: d.str(d.obj(o, COOKIE_VALUE, [0])), domain: cookie_parked("", d.str(d.obj(o, COOKIE_DOMAIN, [0]))), path: d.str(d.obj(o, COOKIE_PATH, [0]))
         until, secure: d.yes(o, COOKIE_SAFE, [0]), hidden: d.yes(o, COOKIE_HIDDEN, [0])
     }
 }
@@ -174,6 +193,7 @@ pub fn Droid.cookies_line(d: Droid, url: str) -> str needs { Vm, std.Unsafe } {
     let at = d.cookies_uri(url)
     let keeper = d.still(COOKIE_NOW, [0])
     if at == 0 || keeper == 0 { return "" }
+    d.cookies_settle(d.obj(keeper, COOKIE_STORE, [0]), d.str(d.obj(at, COOKIE_URI_HOST, [0])))
     let fault: u64 = 0
     let map = d.attempt(keeper, COOKIE_GET, JAVA_OBJECT, [at, d.still(COOKIE_NO_MAP, [0])], mut fault)
     if fault != 0 || map == 0 { return "" }
@@ -195,8 +215,12 @@ pub fn DroidHost.cookies_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, arg
         let _ = d.yes(d.cookies_store(), COOKIE_DROP_ALL, [0])
     } else if method == "set" && t.len() == 8 {
         let at = if net_host(t[0]) == "" { 0 } else { d.cookies_uri(t[0]) }
-        let .Some(line) = cookie_line(cookie_from(t[1..8]), now) else { return .No }
         if at == 0 { return .No }
+        let k = cookie_from(t[1..8])
+        // For a server above this one Android wants a dot in front, and otherwise takes nothing.
+        let host = d.str(d.obj(at, COOKIE_URI_HOST, [0]))
+        if k.domain.len() > 0 && !k.domain.starts_with(".") && host.len() > k.domain.len() && cookie_home(host, k.domain) { k.domain = ".${k.domain}" }
+        let .Some(line) = cookie_line(k, now) else { return .No }
         d.cookies_gather(t[0])
         let fault: u64 = 0
         let _ = d.attempt(d.still(COOKIE_NOW, [0]), COOKIE_PUT, JAVA_NOTHING, [at, d.still(COOKIE_ONE_MAP, [d.words("Set-Cookie"), d.still(COOKIE_ONE_LIST, [d.words(line)])])], mut fault)
@@ -204,6 +228,7 @@ pub fn DroidHost.cookies_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, arg
     } else if method == "look" && t.len() == 1 || method == "clear" && t.len() == 2 {
         let at = d.cookies_uri(t[0])
         let store = d.cookies_store()
+        d.cookies_settle(store, d.str(d.obj(at, COOKIE_URI_HOST, [0])))
         let all = if t[0].len() == 0 { d.obj(store, COOKIE_ALL, [0]) } else if at == 0 { 0 } else { d.obj(store, COOKIE_FOR, [at]) }
         let path = if at == 0 { "/" } else { d.str(d.obj(at, COOKIE_URI_PATH, [0])) }
         if path.len() == 0 { path = "/" }
