@@ -10,6 +10,8 @@ says and refuses a file with another checksum. Nothing of what is downloaded is 
 import concurrent.futures, hashlib, json, pathlib, re, sys, urllib.error, urllib.request
 import xml.etree.ElementTree as xml
 
+from pack import order
+
 WANTED = {"shop": "com.android.billingclient:billing:9.2.1", "push": "com.google.firebase:firebase-messaging:26.0.3"}
 GOOGLE, CENTRAL = "https://dl.google.com/dl/android/maven2", "https://repo1.maven.org/maven2"
 here, store = pathlib.Path(__file__).resolve().parent, pathlib.Path(sys.argv[1]).resolve()
@@ -59,12 +61,6 @@ def pom(group, name, version):
                 needs.append((field("groupId"), field("artifactId"), found))
     known[key] = (shop, path, tree.findtext("m:packaging", "jar", NS), needs)
     return known[key]
-
-
-def order(version):
-    """1.2.0-beta comes before 1.2.0."""
-    main, _, rest = version.partition("-")
-    return [int(n) for n in re.findall(r"\d+", main)], not rest or rest in ("jre", "android"), rest
 
 
 def newest(roots):

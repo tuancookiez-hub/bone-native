@@ -106,19 +106,20 @@ def addon_lines():
     return out
 
 
+def order(version):
+    """1.2.0-beta comes before 1.2.0."""
+    main, _, rest = version.partition("-")
+    return [int(n) for n in re.findall(r"\d+", main)], not rest or rest in ("jre", "android"), rest
+
+
 def newest(lines):
     """Two that need one library in two versions get the newer one, as with Gradle. Both are in a list with their checksums."""
-    def order(url):
-        version = url.split("/")[-2]
-        main, _, rest = version.partition("-")
-        return [int(n) for n in re.findall(r"\d+", main)], not rest or rest in ("jre", "android"), rest
-
     best = {}
     for line in lines:
-        key = line.split()[2].rsplit("/", 2)[0]
-        if key not in best or order(line.split()[2]) > order(best[key].split()[2]):
-            best[key] = line
-    return list(best.values())
+        key, version, _ = line.split()[2].rsplit("/", 2)
+        if key not in best or order(version) > order(best[key][0]):
+            best[key] = version, line
+    return [line for _, line in best.values()]
 
 
 def open_all(features, store, out, manifest_file, app):
