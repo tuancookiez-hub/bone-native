@@ -50,27 +50,45 @@ def shown(name, value):
     return value
 
 
+class Page(http.server.BaseHTTPRequestHandler):
+    """A page for this computer only, below a key. tools/browser.py has one too."""
+    key = ""
+    rules = ()
+
+    def answer(self, code, kind="text/plain", data=b""):
+        self.send_response(code)
+        for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"), *self.rules):
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def path_in(self):
+        """What follows the key, or None. The name of the host counts too, so that no page of the internet gets here through a name of its own."""
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        parts = self.path.split("/", 2)
+        if host not in ("127.0.0.1", "localhost") or len(parts) != 3 or not secrets.compare_digest(parts[1].encode(), self.key.encode()):
+            self.close_connection = True
+            self.answer(404)
+            return None
+        return parts[2]
+
+    def log_message(self, *_):
+        pass
+
+    @classmethod
+    def begin(cls, port=0):
+        """Starts it, below a new key. Returns its address."""
+        cls.key = secrets.token_urlsafe(24)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), cls)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{server.server_address[1]}/{cls.key}/"
+
+
 def serve(build, places, recorder):
     """Starts the page. Returns its address."""
-    key = secrets.token_urlsafe(24)
-
-    class Door(http.server.BaseHTTPRequestHandler):
-        def answer(self, code, kind, data):
-            self.send_response(code)
-            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"),
-                                ("X-Frame-Options", "DENY"), ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'")):
-                self.send_header(name, value)
-            self.end_headers()
-            self.wfile.write(data)
-
-        def path_in(self):
-            """What follows the key, or None. The name of the host counts too, so that no page of the internet gets here through a name of its own."""
-            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-            parts = self.path.split("/", 2)
-            if host not in ("127.0.0.1", "localhost") or len(parts) != 3 or not secrets.compare_digest(parts[1].encode(), key.encode()):
-                self.answer(404, "text/plain", b"")
-                return None
-            return parts[2]
+    class Door(Page):
+        rules = (("X-Frame-Options", "DENY"), ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"))
 
         def do_GET(self):
             path = self.path_in()
@@ -80,7 +98,7 @@ def serve(build, places, recorder):
                 return self.answer(200, "text/html; charset=utf-8", PAGE.read_bytes())
             words = path.split("/")
             if words[0] != "look" or len(words) != 3 or not all(w.isdigit() for w in words[1:]) or int(words[1]) >= len(places):
-                return self.answer(404, "text/plain", b"")
+                return self.answer(404)
             place = places[int(words[1])]
             out = {"app": build.name, "places": [p.name for p in places], "recording": recorder.on}
             try:
@@ -96,17 +114,11 @@ def serve(build, places, recorder):
                 return
             # A form on another page cannot send this name along.
             if path not in ("record", "record-typed") or self.headers.get("X-Bone") != "1":
-                return self.answer(404, "text/plain", b"")
+                return self.answer(404)
             recorder.press(typed=path == "record-typed")
             self.answer(200, "application/json", b"{}")
 
-        def log_message(self, *_):
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Door)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return f"http://127.0.0.1:{server.server_address[1]}/{key}/"
+    return Door.begin()
 
 
 class Recorder:
