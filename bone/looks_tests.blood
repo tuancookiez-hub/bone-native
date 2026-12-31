@@ -39,6 +39,9 @@ test "with less motion all is there at once" {
 test "a title falls into what may arrive by itself" {
     assert text_pieces("Hi you") == [["H", "i "], ["y", "o", "u"]]
     assert text_pieces("e\u{301}a") == [["e\u{301}", "a"]]
+    // A digit in its box, and the flag of Scotland.
+    assert text_pieces("1\u{FE0F}\u{20E3}a") == [["1\u{FE0F}\u{20E3}", "a"]]
+    assert text_pieces("\u{1F3F4}\u{E0067}\u{E0062}\u{E007F}a")[0].len() == 2
     assert text_pieces("\u{645}\u{631}\u{62D} \u{628}\u{627}").len() == 2
     assert text_pieces("\u{645}\u{631}\u{62D} \u{628}\u{627}")[0].len() == 1
     assert text_pieces("").len() == 0

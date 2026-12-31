@@ -31,7 +31,19 @@ pub struct Field {
 
 pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Style, send: |move str| -> Msg) {
     let _ = v.field_drawn(key, value, f, s)
-    if v.probing(v.id(key), P_TEXT) { v.reply = .Some(send(v.probe.text.clone())) }
+    if v.probing(v.id(key), P_TEXT) { v.reply = .Some(send(if f.max_length > 0 { first_letters(v.probe.text, f.max_length) } else { v.probe.text.clone() })) }
+}
+
+/// The beginning of a text, counted as `Check.Most` does. What the app then has is another text than the phone's, so the phone gets it too.
+priv fn first_letters(text: str, most: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    let at: u32 = 0
+    for c: u32 in text.chars() {
+        if at == most { break }
+        push_letter(mut out, c)
+        at += 1
+    }
+    out.into_str_lossy()
 }
 
 /// A field without its message. Whoever draws it asks for what was typed.
