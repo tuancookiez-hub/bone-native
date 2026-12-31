@@ -17,12 +17,21 @@ pub fn DroidHost.film_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u
     if link != h.frame.films[k].link || bare != h.frame.films[k].bare {
         // Another film begins where the app says. The same one in a view that was made anew goes on where it was.
         let goes_on = if h.frame.films[k].player == 0 && h.frame.films[k].link.len() == 0 { h.frame.films[k].at } else { 0.0 }
+        let full = h.frame.films[k].full
         film_end(d, mut h.frame.films[k])
+        // The next film begins in its place on the page.
+        if full {
+            h.film_bars()
+            view_says(mut h.replies, slot, "full 0")
+        }
         let box = h.frame.films[k].box
         h.frame.films[k] = DroidFilm { slot, box, link: move link, wants, loops, quiet, bare, from: if goes_on > 0.0 { goes_on } else { from }, fit }
+        // The last one may have had the speaker.
+        if quiet || !wants { h.film_silence() }
         let fault = film_begin(d, mut h.frame.films[k])
         if fault.len() > 0 {
             film_end(d, mut h.frame.films[k])
+            h.film_silence()
             view_says(mut h.replies, slot, "failed $fault")
             return
         }
