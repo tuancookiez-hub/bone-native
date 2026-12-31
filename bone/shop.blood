@@ -249,15 +249,7 @@ pub fn shop_kind_in(wares: Vec<Ware>, id: str) -> WareKind {
 }
 
 /// Texts as a list that `list_words` reads.
-pub fn shop_list(texts: Vec<str>) -> str {
-    let out = "["
-    for i in 0..texts.len() {
-        if i > 0 { out.push(",") }
-        out.push(quoted(texts[i]))
-    }
-    out.push("]")
-    out
-}
+pub fn shop_list(texts: Vec<str>) -> str { off_list(texts) }
 
 /// A product takes nine texts, and each of its offers nine more, with the kind "offer".
 pub fn shop_put_product(mut out: Vec<str>, p: Product) {

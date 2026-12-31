@@ -65,8 +65,8 @@ priv fn Host.sign_go<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, Pers
     while !h.sign.todo.is_empty() {
         let one = h.sign.todo.remove(0) catch { _ => return }
         match one {
-            .Open { url, scheme, back, fresh, way } => again_later(h.root, c"boneSign:", words("open ${sign_list([url.clone(), scheme.clone(), if fresh { "1" } else { "" }])}").raw)
-            .Ask { id, ask } => again_later(h.root, c"boneSign:", words("ask ${sign_list(["$id", ask.url.clone(), ask.body.clone()])}").raw)
+            .Open { url, scheme, back, fresh, way } => again_later(h.root, c"boneSign:", words("open ${off_list([url.clone(), scheme.clone(), if fresh { "1" } else { "" }])}").raw)
+            .Ask { id, ask } => again_later(h.root, c"boneSign:", words("ask ${off_list(["$id", ask.url.clone(), ask.body.clone()])}").raw)
             .Keep { name, text } => { if !chain_keep(name, text, false) { say_news(mut w, "secret failed $name") } }
             .Forget { name } => chain_forget(name)
             .Load { name } => {
@@ -100,7 +100,7 @@ pub fn Host.sign_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs
     h.sign_go(mut w)
 }
 
-priv fn sign_tell(what: str, list: Vec<str>) needs { Kit } { tell_page("\u{1}sign $what ${sign_list(list)}") }
+priv fn sign_tell(what: str, list: Vec<str>) needs { Kit } { tell_page("\u{1}sign $what ${off_list(list)}") }
 
 /// `boneSign:` of the page: a piece of work that needs more of iOS.
 @c_fn("bone_sign")
@@ -238,7 +238,7 @@ priv fn sign_sheet(name: str, nonce: str) needs { Kit, SignKit, std.Unsafe } {
     Kit.set_delegate(o, ear)
     SignKit.set_place(o, ear)
     // For which name it is, and what its token must say.
-    Kit.tie(o, Kit.sel(c"boneAsked"), words(sign_list([name.clone(), nonce.clone()])).raw, 1)
+    Kit.tie(o, Kit.sel(c"boneAsked"), words(off_list([name.clone(), nonce.clone()])).raw, 1)
     sign_hold(sheet)
     SignKit.ask(o)
 }
