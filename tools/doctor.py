@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
 BLOOD = "0.0.28"
 # Of Bone Native itself. tools/names.py writes it into the packages, and a release has the same as its tag.
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def hear(*words, cwd=None):

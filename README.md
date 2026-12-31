@@ -255,6 +255,21 @@ from the build of 25 December.
 
 ## Build it
 
+The quickest way. It puts Blood, Clang and what a test needs into one folder that you can delete, and needs no administrator:
+
+```sh
+# Windows, in PowerShell
+irm https://raw.githubusercontent.com/tuancookiez-hub/bone-native/main/tools/setup.ps1 | iex
+# Mac and Linux
+curl -fsSL https://raw.githubusercontent.com/tuancookiez-hub/bone-native/main/tools/setup.sh | sh
+
+bone new my-shop --starter shop --browser                  # also list, signin and tabs; without --starter a small counter
+```
+
+The [first lesson](docs/guide/first-app.md) goes on from there. No Mac? A new app brings a workflow with which GitHub builds it for both phones: [without a Mac](docs/guide/without-a-mac.md).
+
+What follows is the way by hand.
+
 Both need Blood 0.0.28 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.28), Clang, Python 3.9 or later and, on Windows, Git.
 
 ```sh
@@ -533,7 +548,7 @@ For each step the update gets what the phone has to say, and answers with the fi
 - **Android builds are arm64 only.** `BONE_ABIS="arm64-v8a x86_64"` is there for emulators, but Blood cannot build for Android on x86_64 yet
   ([its issue](https://github.com/anomalyco/blood/issues/335)). When Android ends the whole app, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
-- **What an app may write can still change** between versions. It is version 0.2.0, and Blood itself is an early pre-alpha. Expect both to change.
+- **What an app may write can still change** between versions. It is version 0.3.0, and Blood itself is an early pre-alpha. Expect both to change.
 
 ## Credits
 

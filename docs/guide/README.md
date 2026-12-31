@@ -2,7 +2,7 @@
 
 How to make iPhone and Android apps with Bone Native. Begin with the first lesson, then take the pages as you need them. Each is short.
 
-1. [Your first app](first-app.md): a shopping list, step by step
+1. [Your first app](first-app.md): from nothing to an app in your browser, step by step
 
 **The screen**
 
