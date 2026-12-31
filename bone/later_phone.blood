@@ -301,7 +301,7 @@ pub fn later_tasks(block: u64, list: u64) {
             if note.id != 0 && (!later_there(later_at("run", "${note.id}")) || note.until > 0.0 && later_now() > note.until) { Kit.net_stop(task) }
         }
         let last = std.ffi.MutPtr.from_raw<u64>(block + 32).read()
-        Kit.give_back(block)
+        // The block is not given back: iOS still looks at it after this call.
         if last == 0 { return }
         for name in later_names("run") {
             let id = pick_number(name)
