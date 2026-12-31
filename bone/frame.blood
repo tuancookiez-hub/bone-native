@@ -91,6 +91,29 @@ priv fn video_news(text: str) -> Option<VideoNews> {
     }
 }
 
+// What a phone tells of a film, by the same rules on both.
+
+/// What the app was told last. 0: nothing yet.
+pub const FILM_PLAYS: u32 = 1
+pub const FILM_RESTS: u32 = 2
+
+@derive(Copy, Eq)
+pub enum FilmTurn { Stays, Plays, Rests }
+
+/// What the app must hear now. `plays` and `rests` are what the phone says; with neither of them it waits for more of the film. One that sleeps, because nobody
+/// can see it, goes on by itself, so the app need not hear of it.
+pub fn film_turn(told: u32, plays: bool, rests: bool, asleep: bool) -> FilmTurn {
+    if plays && told != FILM_PLAYS { return .Plays }
+    if rests && told == FILM_PLAYS && !asleep { return .Rests }
+    .Stays
+}
+
+/// Whether one that rests was paused, in seconds. At its end it was not: that news is `ended`. A live stream has no length.
+pub fn film_paused(at: f64, long: f64) -> bool { long <= 0.0 || at < long - 0.1 }
+
+/// Where it begins: at the place that the app asked for before the film was there, or else where its look says.
+pub fn film_starts(at: f64, from: f64) -> f64 { if at > 0.0 { at } else { from } }
+
 // Web pages.
 
 /// What a web page may do.

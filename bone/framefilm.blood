@@ -248,7 +248,7 @@ pub fn DroidHost.film_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         film_loud(d, player, h.frame.films[k].quiet)
         view_says(mut w, slot, "ready ${std.num.max(d.int(player, PLAYER_LONG, [0]), 0).to_f64() / 1000.0}")
         // An app may ask for a place before the film is there.
-        let from = if h.frame.films[k].at > 0.0 { h.frame.films[k].at } else { h.frame.films[k].from }
+        let from = film_starts(h.frame.films[k].at, h.frame.films[k].from)
         if from > 0.0 { film_go(d, player, from) }
         if h.frame.films[k].wants && h.frame.away {
             h.frame.films[k].asleep = true
@@ -308,20 +308,20 @@ pub fn DroidHost.film_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64
     let player = h.frame.films[k].player
     let slot = h.frame.films[k].slot
     let plays = d.yes(player, PLAYER_PLAYS, [0])
-    let told = h.frame.films[k].told
-    if plays && told != FILM_PLAYS {
-        h.frame.films[k].told = FILM_PLAYS
-        h.frame.films[k].asleep = false
-        h.frame.films[k].held = false
-        view_says(mut w, slot, "playing")
-        if !h.frame.films[k].quiet { h.film_speak() }
-    }
-    if !plays && told == FILM_PLAYS && !h.frame.films[k].asleep {
-        h.frame.films[k].told = FILM_RESTS
-        let long = d.int(player, PLAYER_LONG, [0])
-        // At its end it did not pause: that news is `ended`.
-        if long <= 0 || d.int(player, PLAYER_NOW, [0]) < long - 100 { view_says(mut w, slot, "paused") }
-        h.film_silence()
+    match film_turn(h.frame.films[k].told, plays, !plays, h.frame.films[k].asleep) {
+        .Plays => {
+            h.frame.films[k].told = FILM_PLAYS
+            h.frame.films[k].asleep = false
+            h.frame.films[k].held = false
+            view_says(mut w, slot, "playing")
+            if !h.frame.films[k].quiet { h.film_speak() }
+        }
+        .Rests => {
+            h.frame.films[k].told = FILM_RESTS
+            if film_paused(film_now(d, player), d.int(player, PLAYER_LONG, [0]).to_f64() / 1000.0) { view_says(mut w, slot, "paused") }
+            h.film_silence()
+        }
+        .Stays => {}
     }
 }
 

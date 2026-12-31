@@ -60,6 +60,24 @@ pub fn video_words_read(text: str) -> VideoWords {
     VideoWords { on: p[0] == "1", size: (std.num.parse_f64(p[1]) ?? 16.0).to_f32(), language: p[2].clone(), link: p[3].clone(), text: p[4].clone() }
 }
 
+/// What a phone has to do for the subtitles of a film: choose among the film's own, and read the lines of a file or a text.
+pub struct CueWork { pub asked: str, pub words: VideoWords, pub picks: bool, pub reads: bool }
+
+/// `had` is what was asked for last. The film knows its own subtitles only once it is `ready`, and then they are chosen once (`picked`).
+pub fn Tree.cue_work(t: Tree, node: u32, had: str, ready: bool, picked: bool) -> Option<CueWork> {
+    if t.attr(node, K_FILM_WORDS) == NONE { return .None }
+    let asked = t.attr_str(node, K_FILM_WORDS).clone()
+    let reads = asked != had
+    if !reads && (!ready || picked) { return .None }
+    .Some(CueWork { words: video_words_read(asked), asked: move asked, picks: ready, reads })
+}
+
+/// The language to choose among the film's own subtitles, or "" for none of them.
+pub fn VideoWords.of_film(w: VideoWords) -> str { if w.on && w.link.len() == 0 && w.text.len() == 0 { w.language.clone() } else { "" } }
+
+/// Whether they are in the file at `link`.
+pub fn VideoWords.in_file(w: VideoWords) -> bool { w.on && w.link.len() > 0 && w.text.len() == 0 }
+
 /// The subtitles of a WebVTT file, in their order. Files of the older kind, SRT, are read too. Places and colors in the file are passed over.
 pub fn cues_read(file: str) -> Vec<Cue> {
     let out: Vec<Cue> = []

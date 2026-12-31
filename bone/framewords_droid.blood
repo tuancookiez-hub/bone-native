@@ -27,21 +27,18 @@ priv const SMALL_OPEN: Java = Java { at: 2906, on: c"android/app/Activity", name
 /// With `film_dress` and when the film is ready: what the app wants of subtitles.
 pub fn DroidHost.film_more<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
     let node = h.app.view.tree.find_slot(h.frame.films[k].slot)
-    if !HAS_CUES || node == NONE || h.frame.films[k].player == 0 || h.app.view.tree.attr(node, K_FILM_WORDS) == NONE { return }
-    let asked = h.app.view.tree.attr_str(node, K_FILM_WORDS).clone()
-    let own = asked == h.frame.films[k].cue_asked
-    if own && !(h.frame.films[k].ready && !h.frame.films[k].cue_picked) { return }
-    let w = video_words_read(asked)
-    h.frame.films[k].cue_asked = move asked
+    if !HAS_CUES || node == NONE || h.frame.films[k].player == 0 { return }
+    let .Some(work) = h.app.view.tree.cue_work(node, h.frame.films[k].cue_asked, h.frame.films[k].ready, h.frame.films[k].cue_picked) else { return }
+    let w = work.words
+    h.frame.films[k].cue_asked = work.asked.clone()
     h.frame.films[k].cue_size = w.size
-    let from_film = w.link.len() == 0 && w.text.len() == 0
-    if h.frame.films[k].ready {
+    if work.picks {
         h.frame.films[k].cue_picked = true
-        h.film_pick(k, if w.on && from_film { w.language } else { "" })
+        h.film_pick(k, w.of_film())
     }
-    if own { return }
+    if !work.reads { return }
     h.frame.films[k].cue_timed = ""
-    h.frame.films[k].cues = cues_read(if !w.on || from_film { "" } else if w.text.len() > 0 { w.text.clone() } else { film_file_droid(h.d, w.link) })
+    h.frame.films[k].cues = cues_read(if w.in_file() { film_file_droid(h.d, w.link) } else if w.on { w.text.clone() } else { "" })
     h.film_cue(k)
 }
 

@@ -15,11 +15,6 @@ pub struct FrameState {
     clock: u64 = 0
 }
 
-/// What the app was told last about a film.
-priv const FILM_NEW: u32 = 0
-priv const FILM_PLAYS: u32 = 1
-priv const FILM_RESTS: u32 = 2
-
 priv struct FrameFilm {
     id: u32 = 0
     slot: u32 = NONE
@@ -864,7 +859,7 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
         if HAS_CUES { h.film_more(k) }
         view_says(mut w, slot, "ready ${std.f64.max(frame_seconds(FrameKit.long(item)), 0.0)}")
         // An app may ask for a place before the film is there.
-        let from = if h.frame.films[k].at > 0.0 { h.frame.films[k].at } else { h.frame.films[k].from }
+        let from = film_starts(h.frame.films[k].at, h.frame.films[k].from)
         if from > 0.0 { film_seek(h.frame.films[k], from) }
         if h.frame.films[k].wants {
             h.film_speaker(h.frame.films[k].quiet)
@@ -873,17 +868,18 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
         return
     }
     let moves = FrameKit.moves(player)
-    let told = h.frame.films[k].told
-    if moves == 2 && told != FILM_PLAYS {
-        h.frame.films[k].told = FILM_PLAYS
-        h.frame.films[k].asleep = false
-        view_says(mut w, slot, "playing")
-    }
-    if moves == 0 && told == FILM_PLAYS && !h.frame.films[k].asleep {
-        h.frame.films[k].told = FILM_RESTS
-        let long = frame_seconds(FrameKit.long(item))
-        // At its end it did not pause: that news is `ended`.
-        if long <= 0.0 || frame_seconds(FrameKit.now(player)) < long - 0.1 { view_says(mut w, slot, "paused") }
+    // 1: it waits for more of the film.
+    match film_turn(h.frame.films[k].told, moves == 2, moves == 0, h.frame.films[k].asleep) {
+        .Plays => {
+            h.frame.films[k].told = FILM_PLAYS
+            h.frame.films[k].asleep = false
+            view_says(mut w, slot, "playing")
+        }
+        .Rests => {
+            h.frame.films[k].told = FILM_RESTS
+            if film_paused(frame_seconds(FrameKit.now(player)), frame_seconds(FrameKit.long(item))) { view_says(mut w, slot, "paused") }
+        }
+        .Stays => {}
     }
 }
 
