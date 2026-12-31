@@ -143,7 +143,7 @@ pub struct Host<S, Msg> {
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
     bars: BarsPhone = BarsPhone {}
-    own: OwnPhone = OwnPhone {}
+    own: OwnViews = OwnViews {}
 }
 
 pub const AT_LAYOUT: u32 = 1

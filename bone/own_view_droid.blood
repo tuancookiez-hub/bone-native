@@ -19,30 +19,20 @@ pub const AT_OWN_HEARD: u32 = 4490
 
 priv const OWN_ADD: Java = Java { at: 2502, on: c"android/view/ViewGroup", name: c"addView", sig: c"(Landroid/view/View;II)V" }
 
-priv struct OwnDroidOne { slot: u64, id: u32, box: u64, view: u64 = 0, name: str = "", args: str = "" }
-
-pub struct OwnDroid { list: Vec<OwnDroidOne> = [], last: u32 = 0 }
-
 /// Tells the app something about the view with this number, on any thread. `OWN_SIZE` asks for a new layout.
 pub fn AddonDroid.own_say(a: AddonDroid, id: u32, text: str) needs { Vm, std.Unsafe } { a.d.addon_post(AT_OWN_SAYS, "$id $text") }
-
-priv fn DroidHost.own_at<S, Msg>(h: DroidHost<S, Msg>, slot: u64) -> u64 {
-    let at: u64 = 0
-    while at < h.own.list.len() && h.own.list[at].slot != slot { at += 1 }
-    at
-}
 
 pub fn DroidHost.own_make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) -> u64 needs { Vm, std.Unsafe } {
     // A new page of Android makes all views again, without a word about the old ones.
     h.own_drop(slot)
     let box = h.d.make(NEW_BOX, [h.d.get(D_ACTIVITY)])
     h.own.last += 1
-    h.own.list.push(OwnDroidOne { slot, id: h.own.last, box: h.d.hold(box) })
+    h.own.list.push(OwnOne { slot, id: h.own.last, box: h.d.hold(box) })
     box
 }
 
 pub fn DroidHost.own_dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) needs { Vm, std.Unsafe } {
-    let at = h.own_at(slot)
+    let at = h.own.at(slot)
     if at == h.own.list.len() { return }
     let d = h.d
     let name = h.app.view.tree.attr_str(i.to_u32(), K_OWN)
@@ -83,7 +73,7 @@ priv fn DroidHost.own_end<S, Msg>(mut h: DroidHost<S, Msg>, at: u64) needs { Vm,
 }
 
 pub fn DroidHost.own_drop<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) needs { Vm, std.Unsafe } {
-    let at = h.own_at(slot)
+    let at = h.own.at(slot)
     if at == h.own.list.len() { return }
     // Nobody may measure it any more.
     if slot < h.parts.len() && h.parts[slot].note != 0 && h.parts[slot].view == V_OWN { std.ffi.MutPtr.from_raw<u64>(h.parts[slot].note).write(h.parts[slot].obj) }
@@ -95,11 +85,7 @@ pub fn DroidHost.own_drop<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) needs { V
 /// On the main thread: the number of a view and what it tells.
 pub fn DroidHost.own_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64) -> bool needs { Vm, std.Unsafe } {
     if what != AT_OWN_SAYS { return false }
-    let (number, rest) = addon_cut(h.d.addon_text(about))
-    let id = (std.num.parse_i64(number) ?? 0).to_u32()
-    for k in 0..h.own.list.len() {
-        if h.own.list[k].id != id { continue }
-        let slot = h.own.list[k].slot
+    if h.own.heard(h.d.addon_text(about)) is .Some((slot, rest)) {
         if rest == OWN_SIZE {
             h.layout.forget(slot)
             h.parts[slot].measured = true

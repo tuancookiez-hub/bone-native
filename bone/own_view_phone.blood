@@ -11,10 +11,6 @@
 ///     @objc(dropView:what:) static func dropView(_ view: UIView, what: String)          // may be left out
 namespace bone
 
-priv struct OwnOne { slot: u64, id: u32, view: u64 = 0, name: str = "", args: str = "" }
-
-pub struct OwnPhone { list: Vec<OwnOne> = [], last: u32 = 0 }
-
 pub extern service OwnKit {
     @objc("makeView:args:say:") fn make(class: Obj, what: Obj, args: Obj, say: u64) -> u64;
     @objc("updateView:what:args:") fn update(class: Obj, view: Obj, what: Obj, args: Obj);
@@ -31,20 +27,14 @@ pub fn Host.own_make<S, Msg>(mut h: Host<S, Msg>, slot: u64) -> Obj needs { Kit 
     Kit.make(Kit.class(c"BoneBox"))
 }
 
-priv fn Host.own_at<S, Msg>(h: Host<S, Msg>, slot: u64) -> u64 {
-    let at: u64 = 0
-    while at < h.own.list.len() && h.own.list[at].slot != slot { at += 1 }
-    at
-}
-
 /// What the layout measures for a view: the one inside, which knows how large it would like to be.
 pub fn Host.own_piece<S, Msg>(h: Host<S, Msg>, slot: u64) -> u64 {
-    let at = h.own_at(slot)
+    let at = h.own.at(slot)
     if h.pieces[slot].view == V_OWN && at < h.own.list.len() { h.own.list[at].view } else { h.pieces[slot].obj }
 }
 
 pub fn Host.own_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs { Kit } {
-    let at = h.own_at(slot)
+    let at = h.own.at(slot)
     if at == h.own.list.len() { return }
     let name = h.app.view.tree.attr_str(i.to_u32(), K_OWN)
     let args = h.app.view.tree.attr_str(i.to_u32(), K_OWN_ARGS)
@@ -86,19 +76,15 @@ priv fn Host.own_end<S, Msg>(mut h: Host<S, Msg>, at: u64) needs { Kit } {
 }
 
 pub fn Host.own_drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit } {
-    let at = h.own_at(slot)
+    let at = h.own.at(slot)
     if at == h.own.list.len() { return }
     h.own_end(at)
     h.own.list.retain { x => x.slot != slot }
 }
 
-/// `text` is the number of a view and what it tells. One that is gone reaches nobody.
+/// See `OwnViews.heard`.
 pub fn Host.own_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) {
-    let (number, rest) = addon_cut(text)
-    let id = (std.num.parse_i64(number) ?? 0).to_u32()
-    for k in 0..h.own.list.len() {
-        if h.own.list[k].id != id { continue }
-        let slot = h.own.list[k].slot
+    if h.own.heard(text) is .Some((slot, rest)) {
         if rest == OWN_SIZE {
             h.layout.forget(slot)
             h.resized = true
