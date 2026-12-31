@@ -316,7 +316,7 @@ To build it without that, or to run its tests without a phone:
 ```sh
 tools/iphone.sh sim ../my-app
 tools/android.sh ../my-app
-python tools/names.py ../my-app && blood test              # its tests, without a phone
+bin/bone test ../my-app                                    # its tests, without a phone
 ```
 
 An app that sets an alarm (`cmds.alarm_set`) says so in its `Info.plist` with `<key>BoneAlarm</key><true/>`. Only then does the Android app get the permissions,
