@@ -51,7 +51,8 @@ pub fn DroidHost.list_size<S, Msg>(h: DroidHost<S, Msg>, o: u64, i: u64, f: Fram
 pub fn DroidHost.list_again<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     for s in h.app.view.scrolls {
         let at = h.app.view.tree.find(s.id)
-        if at == NONE || s.at() <= 0.0 { continue }
+        // A strip that begins at its right end stands there again by itself, also when it was at 0.
+        if at == NONE || s.at() <= 0.0 && (s.moved_at == 0 || !h.app.view.tree.strip_turns(at.to_u64())) { continue }
         let slot = h.app.view.tree.nodes[at.to_u64()].slot.to_u64()
         h.d.list_go(h.parts[slot].obj, h.parts[slot].view, [s.x.to_f64(), s.y.to_f64(), 0.0], h.env.scale)
     }

@@ -340,6 +340,8 @@ pub fn DroidHost.film_silence<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.
 /// Another app wants the speaker, for good (-1) or for a while (-2), or gives it back (1). -3: it only wants us to be softer, which Android does.
 pub fn DroidHost.film_speaker<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, change: i32) needs { Vm, std.Unsafe } {
     let d = h.d
+    // Android has taken it for good, so the next film must ask anew.
+    if change == -1 { h.frame.speaks = false }
     for k in 0..h.frame.films.len() {
         if h.frame.films[k].quiet || !h.frame.films[k].ready { continue }
         if change == -1 || change == -2 {
@@ -349,11 +351,15 @@ pub fn DroidHost.film_speaker<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, cha
             h.film_look(mut w, k)
         } else if change == 1 && h.frame.films[k].held {
             h.frame.films[k].held = false
+            // Nobody sees it now: it goes on when the app is back.
+            if h.frame.away {
+                h.frame.films[k].asleep = true
+                continue
+            }
             d.run(h.frame.films[k].player, PLAYER_START, [0])
             h.film_look(mut w, k)
         }
     }
-    if change == -1 { h.film_silence() }
 }
 
 // The whole screen, and the phone's controls.
@@ -447,6 +453,7 @@ pub fn DroidHost.film_bars<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
 /// The app goes out of sight, or comes back. Films, pages and the search for the person rest meanwhile.
 pub fn DroidHost.frame_sleeps<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, asleep: bool) needs { Vm, std.Unsafe } {
     let d = h.d
+    h.frame.away = asleep
     for k in 0..h.frame.films.len() {
         if !h.frame.films[k].ready { continue }
         if asleep && h.frame.films[k].told == FILM_PLAYS {
@@ -454,7 +461,11 @@ pub fn DroidHost.frame_sleeps<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, asl
             d.run(h.frame.films[k].player, PLAYER_PAUSE, [0])
         } else if !asleep && h.frame.films[k].asleep {
             h.frame.films[k].asleep = false
+            // During a call it waits for the end of that.
+            if h.frame.films[k].held { continue }
             d.run(h.frame.films[k].player, PLAYER_START, [0])
+            // Another app may have taken the speaker meanwhile.
+            if !h.frame.films[k].quiet { h.film_speak() }
         }
     }
     for f in h.frame.webs { if f.web != 0 { d.run(f.web, if asleep { WEB_SLEEP } else { WEB_WAKE }, [0]) } }

@@ -424,7 +424,9 @@ priv fn View.sort_rows<Msg>(
     v.tree.nodes[i.to_u64()].flags |= F_LIST
     defer v.close()
     if v.probing(id, P_MOVED) {
-        v.reply = .Some(moved(v.probe.x.to_u64(), v.probe.y.to_u64()))
+        // The list may have become shorter while the row was in the hand.
+        let (from, to) = (v.probe.x.to_u64(), v.probe.y.to_u64())
+        if from < count && to < count { v.reply = .Some(moved(from, to)) }
         return
     }
     let (left, top, right, bottom) = s.insides()
