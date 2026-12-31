@@ -90,7 +90,20 @@ pub fn pic_blurred(o: Obj, by: f64) -> Obj needs { Kit } {
     let sharp = Kit.pic_raw(Kit.class(c"CIImage"), core)
     // Its edges go on outwards, or they would fade into nothing.
     let soft = Kit.pic_soft(Kit.pic_endless(sharp), by)
-    let done = Kit.pic_develop(Kit.pic_lab(Kit.class(c"CIContext")), soft, Kit.pic_extent(sharp))
+    pic_developed(o, soft, Kit.pic_extent(sharp))
+}
+
+/// What Core Image made of the picture `o`, or `o` itself when it cannot. On any thread.
+pub fn pic_developed(o: Obj, made: Obj, move size: Four) -> Obj needs { Kit } {
+    // To make the workshop takes far longer than one picture, and iOS lets all threads share it. So it hangs on its own class for good.
+    let class = Kit.class(c"CIContext")
+    let lab = Kit.tied(class, Kit.sel(c"boneLab"))
+    if lab == 0 {
+        lab = Kit.pic_lab(class).raw
+        // 0x301: held, and safe when two threads come at once.
+        Kit.tie(class, Kit.sel(c"boneLab"), lab, 0x301)
+    }
+    let done = Kit.pic_develop(Obj { raw: lab }, made, size)
     if done == 0 { return o }
     let out = Kit.pic_of_core(Kit.class(c"UIImage"), done, Kit.scale(o), Kit.pic_way(o))
     Kit.pic_core_end(done)
