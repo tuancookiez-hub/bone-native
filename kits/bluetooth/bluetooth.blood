@@ -264,12 +264,6 @@ pub fn gone_text(id: str, why: str) -> str {
     o.done()
 }
 
-pub fn word_text(word: str) -> str {
-    let o = bone.addon_out()
-    o.str(word)
-    o.done()
-}
-
 pub const NOT_THERE: str = "It is not connected."
 pub const NO_VALUE: str = "The thing has no such value."
 pub const NO_WAY: str = "The value does not take this."

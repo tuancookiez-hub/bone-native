@@ -130,7 +130,7 @@ pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { 
     }
     if ask.what != "may" && ask.what != "ask" && ask.what != "steps" { return .Unknown }
     let m = phone_may()
-    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(may_text(m)) }
+    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(bone.addon_one(m.word())) }
     if ask.what == "ask" {
         it.waits.push(Waits { id: ask.id, what: "ask", args: "" })
         if it.waits.len() == 1 { it.phone_ask() }
@@ -225,7 +225,7 @@ pub fn Addon.phone_sight(mut it: Addon, seen: bool) needs { bone.Kit, Moves, std
 pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit, Moves, std.Unsafe } {
     let what = heard.what.to_u64()
     if what == CAME_ASKED {
-        for w in std.mem.take(mut it.waits) { bone.addon_answer(w.id, true, may_text(phone_may())) }
+        for w in std.mem.take(mut it.waits) { bone.addon_answer(w.id, true, bone.addon_one(phone_may().word())) }
     } else if heard.object == 0 {
         if it.away { return }
         // It failed, and does not go on.

@@ -65,8 +65,8 @@ priv fn Host.sign_go<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, Pers
     while !h.sign.todo.is_empty() {
         let one = h.sign.todo.remove(0) catch { _ => return }
         match one {
-            .Open { url, scheme, back, fresh, way } => again_later(h.root, c"boneSign:", words("open ${sign_list([url.clone(), scheme.clone(), if fresh { "1" } else { "" }])}").raw)
-            .Ask { id, ask } => again_later(h.root, c"boneSign:", words("ask ${sign_list(["$id", ask.url.clone(), ask.body.clone()])}").raw)
+            .Open { url, scheme, back, fresh, way } => again_later(h.root, c"boneSign:", words("open ${off_list([url.clone(), scheme.clone(), if fresh { "1" } else { "" }])}").raw)
+            .Ask { id, ask } => again_later(h.root, c"boneSign:", words("ask ${off_list(["$id", ask.url.clone(), ask.body.clone()])}").raw)
             .Keep { name, text } => { if !chain_keep(name, text, false) { say_news(mut w, "secret failed $name") } }
             .Forget { name } => chain_forget(name)
             .Load { name } => {
@@ -100,7 +100,7 @@ pub fn Host.sign_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs
     h.sign_go(mut w)
 }
 
-priv fn sign_tell(what: str, list: Vec<str>) needs { Kit } { tell_page("\u{1}sign $what ${sign_list(list)}") }
+priv fn sign_tell(what: str, list: Vec<str>) needs { Kit } { tell_page("\u{1}sign $what ${off_list(list)}") }
 
 /// `boneSign:` of the page: a piece of work that needs more of iOS.
 @c_fn("bone_sign")
@@ -202,18 +202,16 @@ pub fn sign_page_done(block: u64, url: u64, error: u64) {
     provide { std.Unsafe } { provide { Kit, SignKit } {
         let pool = Kit.pool()
         if url != 0 {
-            sign_tell("back", [sign_text(SignKit.whole(Obj { raw: url }))])
+            sign_tell("back", [addon_text(SignKit.whole(Obj { raw: url }))])
         } else if error == 0 || SignKit.code(Obj { raw: error }) == 1 {
             // 1: the person closed it.
             sign_tell("closed", [""])
         } else {
-            sign_tell("closed", ["iOS says: ${sign_text(SignKit.why(Obj { raw: error }))}"])
+            sign_tell("closed", ["iOS says: ${addon_text(SignKit.why(Obj { raw: error }))}"])
         }
         Kit.end_pool(pool)
     } }
 }
-
-priv fn sign_text(o: u64) -> str needs { Kit } { if o == 0 { "" } else { (Kit.utf8(Obj { raw: o }) ?? "").clone() } }
 
 /// Apple's own sheet.
 priv fn sign_sheet(name: str, nonce: str) needs { Kit, SignKit, std.Unsafe } {
@@ -238,24 +236,14 @@ priv fn sign_sheet(name: str, nonce: str) needs { Kit, SignKit, std.Unsafe } {
     Kit.set_delegate(o, ear)
     SignKit.set_place(o, ear)
     // For which name it is, and what its token must say.
-    Kit.tie(o, Kit.sel(c"boneAsked"), words(sign_list([name.clone(), nonce.clone()])).raw, 1)
+    Kit.tie(o, Kit.sel(c"boneAsked"), words(off_list([name.clone(), nonce.clone()])).raw, 1)
     sign_hold(sheet)
     SignKit.ask(o)
 }
 
 priv fn sign_asked(sheet: u64) -> (str, str) needs { Kit } {
-    let t = list_words(sign_text(Kit.tied(Obj { raw: sheet }, Kit.sel(c"boneAsked"))))
+    let t = list_words(addon_text(Kit.tied(Obj { raw: sheet }, Kit.sel(c"boneAsked"))))
     if t.len() == 2 { (t[0].clone(), t[1].clone()) } else { ("", "") }
-}
-
-/// Bytes that are a text.
-priv fn sign_bytes(data: u64) -> str needs { Kit } {
-    if data == 0 { return "" }
-    let text = Kit.text_of(Kit.alloc(Kit.class(c"NSString")), Obj { raw: data }, 4)
-    if text == 0 { return "" }
-    let out = sign_text(text)
-    Kit.release(Obj { raw: text })
-    out
 }
 
 @c_fn("bone_sign_apple_done")
@@ -272,12 +260,12 @@ pub fn sign_apple_done(this: u64, cmd: u64, sheet: u64, answer: u64) {
             let parts = SignKit.full_name(o)
             let person = ""
             if parts != 0 {
-                for part in [sign_text(SignKit.given(Obj { raw: parts })), sign_text(SignKit.family(Obj { raw: parts }))] {
+                for part in [addon_text(SignKit.given(Obj { raw: parts })), addon_text(SignKit.family(Obj { raw: parts }))] {
                     if part.len() > 0 && person.len() > 0 { person.push(" ") }
                     person.push(part)
                 }
             }
-            let done = Signed { name, nonce, person, user: sign_text(SignKit.user(o)), email: sign_text(SignKit.email(o)), id_token: sign_bytes(SignKit.id_token(o)), code: sign_bytes(SignKit.code_for_server(o)) }
+            let done = Signed { name, nonce, person, user: addon_text(SignKit.user(o)), email: addon_text(SignKit.email(o)), id_token: ota_text_in(SignKit.id_token(o)), code: ota_text_in(SignKit.code_for_server(o)) }
             sign_tell("say", [SignNews.Done(done).text()])
         }
         Kit.end_pool(pool)
@@ -290,7 +278,7 @@ pub fn sign_apple_not(this: u64, cmd: u64, sheet: u64, error: u64) {
         let pool = Kit.pool()
         let (name, _) = sign_asked(sheet)
         // 1001: the person closed it.
-        let news: SignNews = if error != 0 && SignKit.code(Obj { raw: error }) == 1001 { .Cancelled { name } } else { .Failed { name, why: "iOS says: ${if error == 0 { "nothing" } else { sign_text(SignKit.why(Obj { raw: error })) }}" } }
+        let news: SignNews = if error != 0 && SignKit.code(Obj { raw: error }) == 1001 { .Cancelled { name } } else { .Failed { name, why: "iOS says: ${if error == 0 { "nothing" } else { addon_text(SignKit.why(Obj { raw: error })) }}" } }
         sign_tell("say", [news.text()])
         Kit.end_pool(pool)
     } }
@@ -303,7 +291,7 @@ pub fn sign_came(block: u64, data: u64, answer: u64, error: u64) {
         let pool = Kit.pool()
         let id = std.ffi.MutPtr.from_raw<u64>(block + 40).read() & 0xFFFF_FFFF
         let a = net_result(data, answer, error)
-        sign_tell("came", ["$id", "${a.status}", if a.status == 0 { a.why.clone() } else { sign_bytes(a.bytes) }])
+        sign_tell("came", ["$id", "${a.status}", if a.status == 0 { a.why.clone() } else { ota_text_in(a.bytes) }])
         Kit.end_pool(pool)
     } }
 }

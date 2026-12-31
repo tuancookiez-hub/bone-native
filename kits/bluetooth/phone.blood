@@ -79,17 +79,17 @@ pub struct Addon {
 pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Core, std.Unsafe } {
     let class = bone.Kit.class_if(c"CBCentralManager")
     if class == 0 || !bone.addon_key("NSBluetoothAlwaysUsageDescription") {
-        return if ask.what == "look" { .Yes(word_text("missing")) } else { .No("NSBluetoothAlwaysUsageDescription is missing in your Info.plist.") }
+        return if ask.what == "look" { .Yes(bone.addon_one("missing")) } else { .No("NSBluetoothAlwaysUsageDescription is missing in your Info.plist.") }
     }
     let manager = bone.obj(class)
     if ask.what == "look" {
         // Making the center would ask the person.
         let may = Core.allowed(manager)
-        if it.center == 0 && may == 0 { return .Yes(word_text("ask")) }
+        if it.center == 0 && may == 0 { return .Yes(bone.addon_one("ask")) }
         if it.center == 0 && may == 3 { it.open(manager) }
         let word = if it.center == 0 { "no" } else { power_word(Core.state(bone.obj(it.center))) }
         // Not known yet: then the news come in a moment.
-        return if word == "" { .Yes(word_text("off")) } else { .Yes(word_text(word)) }
+        return if word == "" { .Yes(bone.addon_one("off")) } else { .Yes(bone.addon_one(word)) }
     }
     if ask.what == "stop_search" {
         if it.center != 0 && it.searches { Core.stop(bone.obj(it.center)) }
@@ -249,7 +249,7 @@ pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bon
         let word = power_word(state)
         // 1: iOS begins anew with Bluetooth, and no connection outlives that.
         if word == "" && state != 1 { return }
-        if word != "" { bone.addon_say("bluetooth.power", word_text(word)) }
+        if word != "" { bone.addon_say("bluetooth.power", bone.addon_one(word)) }
         if word != "on" {
             // iOS forgets all connections without another word.
             it.searches = false
@@ -362,7 +362,7 @@ priv fn data_hex(data: u64) -> str needs { bone.Kit } {
 }
 
 @c_fn("bluetooth_connected")
-pub fn hear_connected(this: u64, cmd: u64, center: u64, thing: u64) { provide { std.Unsafe } { provide { bone.Kit, Core } { tell(CONNECTED, word_text(thing_id(thing))) } } }
+pub fn hear_connected(this: u64, cmd: u64, center: u64, thing: u64) { provide { std.Unsafe } { provide { bone.Kit, Core } { tell(CONNECTED, bone.addon_one(thing_id(thing))) } } }
 
 /// It could not be connected, or it was and is no more.
 @c_fn("bluetooth_gone")
@@ -371,7 +371,7 @@ pub fn hear_gone(this: u64, cmd: u64, center: u64, thing: u64, error: u64) { pro
 @c_fn("bluetooth_services")
 pub fn hear_services(this: u64, cmd: u64, thing: u64, error: u64) {
     provide { std.Unsafe } { provide { bone.Kit, Core } {
-        if error != 0 { return tell(CLOSED, word_text(thing_id(thing))) }
+        if error != 0 { return tell(CLOSED, bone.addon_one(thing_id(thing))) }
         let list = Core.services(bone.obj(thing))
         let n = if list == 0 { 0u64 } else { bone.Kit.count(bone.obj(list)) }
         for k in 0..n { Core.look_in(bone.obj(thing), 0, bone.Kit.item(bone.obj(list), k)) }
@@ -382,7 +382,7 @@ pub fn hear_services(this: u64, cmd: u64, thing: u64, error: u64) {
 /// Told once for each service. When all are known, the thing is ready.
 @c_fn("bluetooth_values")
 pub fn hear_values(this: u64, cmd: u64, thing: u64, service: u64, error: u64) { provide { std.Unsafe } { provide { bone.Kit, Core } {
-    if error != 0 { return tell(CLOSED, word_text(thing_id(thing))) }
+    if error != 0 { return tell(CLOSED, bone.addon_one(thing_id(thing))) }
     if offers(thing) is .Some(text) { tell(READY, text) }
 } } }
 

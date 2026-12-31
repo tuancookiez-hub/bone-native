@@ -238,12 +238,16 @@ pub struct AddonJob { pub me: u32, pub what: u32, pub text: str }
 /// Whether the person allows this, such as "android.permission.CAMERA".
 pub fn AddonDroid.may(a: AddonDroid, permission: str) -> bool needs { Vm, std.Unsafe } { a.d.may(permission) }
 
-/// Asks the person. `Addon.droid_heard` then hears "allowed" with the number `what`, below 1000: look with `may`. The permission must be in addon.json.
+/// Asks the person. `Addon.droid_heard` then hears "allowed" with the number `what`, below 1000: look with `may`, and with `was_asked` whether the person has
+/// seen the question at all. The permission must be in addon.json.
 pub fn AddonDroid.ask_person(a: AddonDroid, permissions: Vec<str>, what: u32) needs { Vm, std.Unsafe } {
     let list: Vec<u64> = []
     for p in permissions { list.push(a.d.words(p)) }
     a.d.run(a.page(), ASK_PERSON, [a.d.list(c"java/lang/String", list), ji(addon_request(a.me, what))])
 }
+
+/// After "allowed": false when another question was on the screen, and nobody has seen this one. Android then gives an empty list.
+pub fn AddonDroid.was_asked(a: AddonDroid, heard: AddonHeard) -> bool needs { Vm, std.Unsafe } { a.d.count_items(heard.args) > 0 }
 
 /// Opens another page. `Addon.droid_heard` hears "result" with the number `what`, below 1000.
 pub fn AddonDroid.open(a: AddonDroid, intent: u64, what: u32) needs { Vm, std.Unsafe } { a.d.run(a.page(), ADDON_GO, [intent, ji(addon_request(a.me, what))]) }

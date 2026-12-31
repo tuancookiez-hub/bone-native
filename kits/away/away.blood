@@ -102,12 +102,6 @@ pub fn word_in(text: str) -> str {
     i.str()
 }
 
-pub fn word_text(word: str) -> str {
-    let o = bone.addon_out()
-    o.str(word)
-    o.done()
-}
-
 pub fn count_text(n: u64) -> str {
     let o = bone.addon_out()
     o.whole(n.to_i64())

@@ -51,10 +51,10 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
             it.waits.retain { w => w.what != "listen" }
             it.droid_close(a)
         }
-        "may" => return .Yes(may_text(droid_may(a, it.asked)))
+        "may" => return .Yes(bone.addon_one(droid_may(a, it.asked).word()))
         "ask" => {
             let m = droid_may(a, it.asked)
-            if m != .Ask { return .Yes(may_text(m)) }
+            if m != .Ask { return .Yes(bone.addon_one(m.word())) }
             it.droid_wait(a, Waits { id: ask.id, what: "ask", args: "" })
             return .Later
         }
@@ -70,11 +70,10 @@ pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bon
 pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
     let d = a.d
     if heard.name == "allowed" && heard.what == ASKED_PERSON {
-        // An empty list: another question was on the screen, and nobody has seen this one.
-        if a.d.count_items(heard.args) > 0 { it.asked = true }
+        if a.was_asked(heard) { it.asked = true }
         let m = droid_may(a, it.asked)
         for w in std.mem.take(mut it.waits) {
-            if w.what == "ask" { a.answer(w.id, true, may_text(m)) } else if m == .Yes { it.droid_listen(a, w.args) } else { droid_told(a, .Failed { what: .NotAllowed, why: refused(m) }) }
+            if w.what == "ask" { a.answer(w.id, true, bone.addon_one(m.word())) } else if m == .Yes { it.droid_listen(a, w.args) } else { droid_told(a, .Failed { what: .NotAllowed, why: refused(m) }) }
         }
     } else if heard.name == "onInit" && heard.what == HEARD_READY {
         it.droid_ready(a, d.int(d.item(heard.args, 0), bone.NUMBER, [0]) == 0)

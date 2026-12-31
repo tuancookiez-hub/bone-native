@@ -129,10 +129,10 @@ pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { 
             it.waits.retain { w => w.what != "listen" }
             if it.hears { it.phone_close() }
         }
-        "may" => return .Yes(may_text(phone_may()))
+        "may" => return .Yes(bone.addon_one(phone_may().word()))
         "ask" => {
             let m = phone_may()
-            if m != .Ask { return .Yes(may_text(m)) }
+            if m != .Ask { return .Yes(bone.addon_one(m.word())) }
             it.phone_wait(Waits { id: ask.id, what: "ask", args: "" })
             return .Later
         }
@@ -336,7 +336,7 @@ priv fn Addon.phone_ask(mut it: Addon) needs { bone.Kit, Mouth, std.Unsafe } {
         return
     }
     for w in std.mem.take(mut it.waits) {
-        if w.what == "ask" { bone.addon_answer(w.id, true, may_text(m)) } else if m == .Yes { it.phone_listen(w.args) } else { tell_heard(.Failed { what: .NotAllowed, why: refused(m) }) }
+        if w.what == "ask" { bone.addon_answer(w.id, true, bone.addon_one(m.word())) } else if m == .Yes { it.phone_listen(w.args) } else { tell_heard(.Failed { what: .NotAllowed, why: refused(m) }) }
     }
 }
 

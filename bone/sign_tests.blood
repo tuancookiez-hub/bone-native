@@ -3,7 +3,7 @@ namespace bone
 /// A page that has come back with its code, so that the tokens are being asked for.
 priv fn sign_half_way() -> SignDesk {
     let s = SignDesk {}
-    let args = sign_list(["a", "me", "", "https://a.test/in", "https://a.test/token", "com.me.app:/signed", "mail", "", "", ""])
+    let args = off_list(["a", "me", "", "https://a.test/in", "https://a.test/token", "com.me.app:/signed", "mail", "", "", ""])
     assert s.call(0, "in", args, false, Vec.filled<u8>(SIGN_RANDOM, 7u8), 1000)
     let state = s.way.state.clone()
     assert s.back("com.me.app:/signed?state=other&code=evil")
@@ -22,7 +22,7 @@ test "tokens that come in are kept" {
 
 test "whoever signs out while the tokens are on their way stays out" {
     let s = sign_half_way()
-    assert s.call(0, "out", sign_list(["a"]), false, [], 1000)
+    assert s.call(0, "out", off_list(["a"]), false, [], 1000)
     s.loaded("bone.sign.a", "", 1000)
     s.came(1, 200, "{\"access_token\":\"T\"}", 1000)
     assert !(s.todo.any { t => t is .Keep { .. } })

@@ -82,9 +82,9 @@ priv fn money_locale() -> Obj needs { Kit, MoneyKit } {
 pub fn money_marks_now() -> u64 needs { Kit, MoneyKit } {
     let mine = Kit.locale(Kit.class(c"NSLocale"))
     let zone = Kit.name_of(Kit.zone(Kit.class(c"NSTimeZone")))
-    let point = said_mark(money_text_of(MoneyKit.point(mine)), 46)
-    let group = said_mark(money_text_of(MoneyKit.group(mine)), 44)
-    let stamp = said_stamp("${Kit.utf8(MoneyKit.locale_name(mine)) ?? ""}|${money_text_of(zone)}|$point|$group|${if HAS_WORDS { tongue_now().tag() } else { "" }}|${full_day()}")
+    let point = said_mark(addon_text(MoneyKit.point(mine)), 46)
+    let group = said_mark(addon_text(MoneyKit.group(mine)), 44)
+    let stamp = said_stamp("${Kit.utf8(MoneyKit.locale_name(mine)) ?? ""}|${addon_text(zone)}|$point|$group|${if HAS_WORDS { tongue_now().tag() } else { "" }}|${full_day()}")
     let home = Kit.class(c"BoneApp")
     // Kept as the note itself and not as an object.
     if Kit.tied(home, Kit.sel(c"boneStamp")) != stamp.to_u64() {
@@ -93,8 +93,6 @@ pub fn money_marks_now() -> u64 needs { Kit, MoneyKit } {
     }
     stamp.to_u64() << 32 | (group & 0xFFFF).to_u64() << 16 | (point & 0xFFFF).to_u64()
 }
-
-priv fn money_text_of(o: u64) -> str needs { Kit } { if o == 0 { "" } else { Kit.utf8(Obj { raw: o }) ?? "" } }
 
 /// The formatter with this name, or a new one of this class with the person's locale. True when it is new.
 priv fn money_form(name: str, class: std.ffi.CStr) -> (Obj, bool) needs { Kit, MoneyKit } {
@@ -246,6 +244,6 @@ pub fn Host.money_call<S, Msg>(mut h: Host<S, Msg>, args: str) -> Did needs { Ki
     // An answer always comes, because the drawing waits for it.
     let said = Kit.device_door(DOOR_MONEY, words(args).raw, 0)
     h.replies.word(EV_SAID)
-    h.replies.str(if said == 0 { "" } else { Kit.utf8(Obj { raw: said }) ?? "" })
+    h.replies.str(addon_text(said))
     .Yes
 }
