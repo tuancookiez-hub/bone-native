@@ -77,12 +77,23 @@ input.field, textarea.field { border: 0; background: none; color: inherit; outli
 .ask button.danger { color: #e5342b } .ask button.cancel { font-weight: 600 } .ask button:disabled { opacity: .4 }
 
 /* Many phones side by side, see wall.js. */
-body.wall { grid-template-columns: 1fr } body.wall.sided { grid-template-columns: 1fr minmax(280px, 340px) }
-.wall main { display: grid; padding: 16px; align-content: safe center; justify-items: stretch } #phones { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: flex-end }
-figure { margin: 0 } figcaption { height: 40px; text-align: center } iframe { display: block; border: 0; background: none; color-scheme: light dark }
-.alone { border: 0; background: none; color: inherit; padding: 2px 8px; border-radius: 6px; cursor: pointer; line-height: 1.3 } .alone:hover { background: var(--soft) } .alone b, .alone span { display: block } .alone span { opacity: .7; font-size: 12px }
-.first .alone b { color: var(--mark) }
-#pick { position: relative } #pick summary { cursor: pointer; padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px }
-#models { position: absolute; top: 100%; left: 0; z-index: 9; margin-top: 4px; padding: 10px 14px; background: Canvas; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 30px #0004; display: grid; grid-template-columns: max-content max-content; gap: 5px 22px }
-#models i { margin-left: auto; padding-left: 10px; opacity: .6; font-style: normal } #large { width: 90px }
+body.wall { grid-template-columns: 1fr } body.wall.sided { grid-template-columns: 1fr minmax(260px, 320px) }
+.wall header { gap: 8px; padding: 8px 14px; flex-wrap: nowrap } .wall header > b { margin-right: 6px; white-space: nowrap } .gap { flex: 1 } #said { opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.wall button, .wall select, .wall summary { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); color: inherit; font: inherit; white-space: nowrap; cursor: pointer; flex: none }
+.wall header select { flex: 0 1 auto; min-width: 0 }
+.wall select option { background: Canvas; color: CanvasText } .wall summary { display: flex; align-items: center; list-style: none } .wall #calls.asks { background: var(--mark); color: #fff }
+.wall #calls { font: inherit; padding: 0 10px }
+.wall main { display: block; padding: 16px } #phones { position: relative; margin: 0 auto }
+figure { position: absolute; margin: 0 } figcaption { height: 40px; text-align: center; line-height: 1.3; white-space: nowrap } figcaption b, figcaption span { display: block } figcaption b { font-size: 14px } figcaption span { opacity: .65; font-size: 12px }
+.small figcaption b { font-size: 12px; font-weight: 500 } .small figcaption span { font-size: 11px }
+iframe { display: block; border: 0; background: none; color-scheme: light dark } .wall .cover { display: none }
+.wall .small .cover { display: block; position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; border-radius: 12px } .wall .small .cover:hover { background: var(--soft) }
+.pop { position: relative } .pop > div { position: absolute; top: 36px; left: 0; z-index: 9; padding: 12px 14px; background: Canvas; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 30px #0004; display: grid; gap: 9px; white-space: nowrap; max-height: 80vh; overflow: auto } .pop.right > div { left: auto; right: 0; min-width: 230px } .pop hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 2px 0 } .pop a { color: inherit }
+#models i { margin-left: auto; padding-left: 14px; opacity: .6; font-style: normal }
 .wall ol { margin: 0; padding: 0; list-style: none; font: 12px/1.45 ui-monospace, Consolas, monospace } .wall ol li { padding: 2px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.trial { position: fixed; left: -5000px; top: 0; pointer-events: none }
+#check { background: var(--mark); border-color: transparent; color: #fff; font-weight: 600 } #check:disabled { opacity: .5 }
+#checked h3 { margin: 16px 0 6px; font-size: 13px; opacity: .7; font-weight: 500 } #checked .sum { font-size: 15px; font-weight: 600; margin: 4px 0 }
+.line { display: flex; gap: 8px; padding: 5px 0; overflow-wrap: anywhere } .line i, .phone summary i { font-style: normal; flex: 0 0 18px; text-align: center; font-weight: 700 } .line b { display: block; font-weight: 500 } .line span { opacity: .75; font-size: 12px; white-space: pre-wrap }
+.phone { border-top: 1px solid var(--line); padding: 2px 0 } .wall .phone summary { border: 0; background: none; padding: 4px 0; gap: 8px; height: auto; min-height: 30px } .phone summary b { font-weight: 600 } .phone summary span { margin-left: auto; opacity: .7; font-size: 12px; white-space: normal; text-align: right }
+.good > i, i.good, .small > i, i.small { color: #2fa866 } .bad > i, i.bad, .some > i, i.some { color: #e0a020 } .stop > i, i.stop, .fix > i, i.fix, .no > i, i.no { color: #e5484d }

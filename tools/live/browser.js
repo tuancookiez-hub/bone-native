@@ -107,7 +107,7 @@ function work() {
 function begin() {
   const p = phone();
   const w = new Words().now().word(p.android ? 1 : 0).num(p.width, p.height, p.scale, set.letters, p.top, p.side, p.bottom, p.side, p.keyboard)
-    .word(p.android ? 36 : 26, (set.dark ? 1 : 0) | (matchMedia("(prefers-reduced-motion: reduce)").matches ? 2 : 0) | (/^(ar|he|fa|ur)/.test(set.tongue) ? 8 : 0)).str(set.tongue || "en");
+    .word(set.system || (p.android ? 36 : 26), (set.dark ? 1 : 0) | (matchMedia("(prefers-reduced-motion: reduce)").matches ? 2 : 0) | (/^(ar|he|fa|ur)/.test(set.tongue) ? 8 : 0)).str(set.tongue || "en");
   frame(p);
   apply(app.call(N.BROWSER_ENV, w));
   for (const v of views) if (v) dress(v);
@@ -188,6 +188,8 @@ const side = (v, one, axis, all, other = 0) => val(v, one, val(v, axis, val(v, a
 
 // ---- many phones that move together: only the one that the person uses passes on what happens there
 const leads = () => WALL && WALL.leads(window);
+/** In a phone of the check nothing leaves the page: no request, no saved value, nothing on the clipboard. */
+const TRIAL = !!WALL?.trial(window);
 const pass = (v, kind, more) => { if (!leads()) return; const name = v && app ? [...app.call(N.BROWSER_NAME, new Words().word(v.slot))] : []; if (!v || name.length) WALL.pass(window, { kind, name, ...more }); };
 
 /** What the person did on another phone. */
@@ -656,7 +658,7 @@ const goBack = () => { if (!canBack) return; pass(null, "back"); tell(w => w.wor
 // ---------------------------------------------------------------- what the app asks of the phone
 
 let waits = new Map();
-const answers = JSON.parse(sessionStorage.getItem("answers") || "{}"), store = JSON.parse(sessionStorage.getItem("store") || "{}");
+const answers = JSON.parse(sessionStorage.getItem("answers") || "{}"), store = TRIAL ? {} : JSON.parse(sessionStorage.getItem("store") || "{}");
 const QUIET = new Set(["moves", "statusbar", "hold", "haptics", "reader", "pic", "console"]);
 const HERE = { haptics: "a knock that one feels", screen: "the screen", share: "would open the sheet for sharing", sound: "sound needs a phone", blip: "sound needs a phone", notify: "would show a notification", alarm: "would set an alarm", reader: "a screen reader says this" };
 // What the parts tell their app when they cannot do it, and one thing that they say when they can.
@@ -681,15 +683,15 @@ function call(token, module, method, args) {
   if (module === "alert") return ask(token, t, method === "sheet");
   if (module === "menu") return menu(token, t);
   if (module === "storage") {
-    if (method === "set") { store[t[0]] = t[1]; sessionStorage.setItem("store", JSON.stringify(store)); }
+    if (method === "set") { store[t[0]] = t[1]; if (!TRIAL) sessionStorage.setItem("store", JSON.stringify(store)); }
     note(module, method, args, "kept until this page is closed");
     const there = method === "set" || Object.hasOwn(store, t[0]);
     return void queueMicrotask(() => reply(token, there, there ? 200 : 0, method === "set" ? "" : store[t[0]] ?? ""));
   }
   if (module === "http" && method === "fetch" && (WALL ? WALL.real() : at("real").checked)) { note(module, method, args); return fetchFor(token, t); }
-  if (module === "clipboard") navigator.clipboard?.writeText(String(t[0])).catch(() => {});
+  if (module === "clipboard" && !TRIAL) navigator.clipboard?.writeText(String(t[0])).catch(() => {});
   if (module === "linking") { note(module, method, args, "opens nothing here"); return void queueMicrotask(() => reply(token, true, 200, "")); }
-  const known = answers[name];
+  const known = TRIAL ? undefined : answers[name];
   note(module, method, args, known ? "answered as before" : HERE[module] || (module === "clipboard" ? "copied" : "needs a phone"));
   const hints = NEWS[module];
   if (hints && !known) for (const text of hints) if (![...at("newsList").options].some(o => o.value === text)) at("newsList").append(new Option(text));
@@ -769,7 +771,7 @@ function menu(token, t) {
 
 function frame(p) {
   const s = at("screen"), room = at("desk").clientHeight - 60;
-  const k = WALL ? WALL.zoom : set.zoom || Math.min(1, Math.max(0.4, room / p.height));
+  const k = WALL ? WALL.zoom(window) : set.zoom || Math.min(1, Math.max(0.4, room / p.height));
   s.style.width = p.width + "px"; s.style.height = p.height + "px"; s.style.transform = `scale(${k})`; s.style.borderRadius = p.round + "px";
   at("case").style.width = p.width * k + "px"; at("case").style.height = p.height * k + "px";
   s.classList.toggle("dark", set.dark); s.classList.toggle("android", p.android);
@@ -853,7 +855,7 @@ async function watch() {
 const packed = () => { try { return app ? app.text(N.BROWSER_PACK) : ""; } catch { return ""; } };
 if (WALL) {
   for (const kind of ["pointerdown", "wheel", "keydown"]) addEventListener(kind, () => WALL.lead(window), { capture: true, passive: true });
-  WALL.here(window, { load, hear, packed, reply, tellWrong, frame: () => frame(phone()), wear(more) { Object.assign(set, more); changed(); frame(phone()); },
+  WALL.here(window, { load, hear, packed, tryOut: (...a) => tryOut(...a), reply, tellWrong, frame: () => frame(phone()), wear(more) { Object.assign(set, more); changed(); frame(phone()); },
     news: text => tell(w => w.word(N.EV_NEWS).str(text)), away: on => tell(w => w.word(N.EV_SIGHT, on ? 1 : 0)), back: goBack, tongues: () => [...at("tongue").options].map(o => [o.text, o.value]),
     answers: all => { for (const k of Object.keys(answers)) delete answers[k]; Object.assign(answers, all); } });
 } else { showKept(); watch(); }

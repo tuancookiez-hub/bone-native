@@ -2,7 +2,8 @@
 
 ## Not released yet
 
-- **`bone dev --browser` shows many phones side by side:** 24 models with their own sizes, edges and corners. Compare phones, light and dark, text sizes, languages, or upright and turned. What you do on one phone happens on all, and a save changes all of them.
+- **`bone dev --browser` shows many phones side by side:** 24 models with their own sizes, edges and corners. One is large enough to read, and a click makes another one large. Compare phones, light and dark, text sizes, languages, or upright and turned. What you do on one phone happens on all, and a save changes all of them.
+- **Can it work on that phone?** `bone check` compiles the app for both phones, without a Mac or the Android SDK, and compares what it uses with what each of 24 models has. The button Check in the browser also presses through the whole app on each phone, and says where it stops, what is cut off and what cannot be reached.
 
 ## 0.2.0 - 31 December 2026
 

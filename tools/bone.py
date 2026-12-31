@@ -6,6 +6,7 @@
     bone dev --browser [APP]      the app in a phone frame in the browser, for its layout, taps and typing. Also: --no-open
     bone play [APP]               a code for Bone Player on your phone, which runs the app without installing it. See: bone play --help
     bone test [APP]               its tests, without a phone. What follows goes to `blood test`, for example -k "a tap"
+    bone check [APP]              can it work on the phones people have? Compiles it for both, and compares what it uses with what each phone has. Also: --phone iphone-13
     bone replay FILE              makes a test of what `bone dev` has recorded. Also: --show, and bone replay --help
     bone build ios [APP]          for the simulator, or with --phone for a real iPhone
     bone build android [APP]      an .apk. --abis arm64-v8a,x86_64 says for which processors
@@ -46,7 +47,7 @@ def take_app(words):
         return app
     # Behind the options, as in `bone dev --browser my-app`. What follows one of these is its value, whatever folders there are.
     for at, word in enumerate(words):
-        if not word.startswith("-") and words[at - 1] not in ("-k", "--device", "--name", "--port", "--address") and is_app(pathlib.Path(word)):
+        if not word.startswith("-") and words[at - 1] not in ("-k", "--device", "--name", "--port", "--address", "--phone") and is_app(pathlib.Path(word)):
             return pathlib.Path(words.pop(at)).resolve()
     here = pathlib.Path.cwd()
     for folder in (here, *here.parents):
@@ -212,6 +213,13 @@ def main():
         import addons, upgrade
         try:
             return upgrade.main(words, take_app)
+        except addons.Wrong as error:
+            sys.exit(str(error))
+    if what == "check":
+        import addons, fits
+        need(doctor.code()[1], "A check")
+        try:
+            return fits.main(words, take_app, kept)
         except addons.Wrong as error:
             sys.exit(str(error))
     if what == "replay":

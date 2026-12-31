@@ -7,6 +7,7 @@ of it, and the page is served on 127.0.0.1 alone, below a key that is new each t
 import argparse, http.client, json, mimetypes, os, queue, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
 
 import doctor
+import fits
 import live
 import look_in
 
@@ -123,7 +124,7 @@ class Now:
 
 
 FILES = {"": ("wall.html", "text/html; charset=utf-8"), "one": ("browser.html", "text/html; charset=utf-8"), "wall.js": ("wall.js", "text/javascript; charset=utf-8"),
-         "phones.js": ("phones.js", "text/javascript; charset=utf-8"), "browser.css": ("browser.css", "text/css; charset=utf-8"), "browser.js": ("browser.js", "text/javascript; charset=utf-8")}
+         "phones.js": ("phones.js", "text/javascript; charset=utf-8"), "check.js": ("check.js", "text/javascript; charset=utf-8"), "browser.css": ("browser.css", "text/css; charset=utf-8"), "browser.js": ("browser.js", "text/javascript; charset=utf-8")}
 # Pictures may come from anywhere, as in the app. Everything else comes from here, and only our own page with many phones may put the one with a single phone into itself.
 RULES = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' http: https: data:; "
          "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
@@ -154,6 +155,10 @@ def serve(app, name, now, port=0):
             elif path == "turn":
                 turn, ready, wrong = now.after(int(more) if more.isdigit() else -1)
                 self.answer(200, "application/json", json.dumps({"app": name, "turn": turn, "ready": ready, "wrong": wrong}).encode())
+            elif path == "systems":
+                self.answer(200, "application/json", json.dumps(fits.systems()).encode())
+            elif path == "fits":
+                self.answer(200, "application/json", fits.said(app).encode())
             elif path.startswith("asset/"):
                 file = (assets / urllib.parse.unquote(path[6:])).resolve()
                 if file.is_relative_to(assets) and file.is_file():

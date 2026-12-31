@@ -4,26 +4,32 @@
 <link rel="icon" href="data:,"><link rel="stylesheet" href="browser.css"></head>
 <body class="wall">
 <header>
-<nav><b>Side by side</b><a href="one">One phone</a></nav>
 <b id="app"></b>
-<label>Compare <select id="how"></select></label>
-<details id="pick"><summary id="picked"></summary><div id="models"></div></details>
-<label id="onlyOne">On <select id="model"></select></label>
+<select id="how" aria-label="Compare"></select>
+<details class="pop" id="pick"><summary id="picked"></summary><div id="models"></div></details>
+<select id="model" aria-label="Phone"></select>
+<span class="gap"></span>
+<span id="said" role="status"></span>
+<button id="check">Check</button>
+<button id="calls" aria-expanded="false">Phone calls</button>
+<button id="back">Back</button>
+<details class="pop right" id="more"><summary>Settings</summary><div>
 <label><input type="checkbox" id="dark"> Dark</label>
+<label><input type="checkbox" id="turned"> Turned</label>
+<label><input type="checkbox" id="keys"> Show the keyboard</label>
 <label>Text <select id="letters"></select></label>
 <label>Language <select id="tongue"></select></label>
-<label><input type="checkbox" id="turned"> Turned</label>
-<label><input type="checkbox" id="keys"> Keyboard</label>
-<label>Size <input type="range" id="large" min="0.2" max="1" step="0.05"></label><button id="fit">Fit</button>
-<label title="What you do on one phone happens on all"><input type="checkbox" id="together"> Move together</label>
-<button id="gather" title="Puts all phones where the one is that you used last">Bring together</button>
-<button id="back">Back</button>
-<button id="fresh">Begin anew</button>
-<button id="calls" aria-expanded="false">Phone calls</button>
-<span id="said" role="status"></span>
+<hr>
+<label title="What you do on one phone happens on all"><input type="checkbox" id="together"> All phones move together</label>
+<button id="gather" title="Puts all phones where the large one is">Bring all to the same place</button>
+<button id="fresh">Start the app over</button>
+<a href="one">Only one phone</a>
+</div></details>
 </header>
 <main id="desk"><pre id="wrong" role="alert" hidden></pre><div id="phones"></div></main>
-<aside id="side" aria-label="Calls of the phone" hidden>
+<aside id="side" aria-label="Details" hidden>
+<section id="checked" hidden></section>
+<section id="asks">
 <h2>Waiting for an answer</h2><div id="waits"><p class="none">Nothing. What the app asks of the phone shows up here, once for all phones.</p></div>
 <h2>Tell the app</h2>
 <form id="news"><input id="newsText" placeholder="news, such as: place denied" aria-label="News"><button>Send</button></form>
@@ -31,6 +37,7 @@
 <h2>Internet</h2><label><input type="checkbox" id="real" checked> Real answers, fetched by this computer. The same question of several phones is asked once</label>
 <h2>What the app asked for</h2><ol id="asked"></ol>
 <p class="note">A preview, and no phone: letters are those of this computer, so lines may break elsewhere. Look at the real thing before you publish.</p>
+</section>
 </aside>
 <script src="phones.js"></script><script src="wall.js"></script>
 </body></html>
