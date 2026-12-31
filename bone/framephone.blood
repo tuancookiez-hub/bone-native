@@ -51,6 +51,8 @@ priv struct FrameFilm {
     cues: Vec<Cue> = []
     cue_label: u64 = 0
     cue_told: str = ""
+    /// A clock runs for the next one.
+    cue_waits: bool = false
     /// What makes the small window, how often it is asked for again, and whether the app knows of it.
     small: u64 = 0
     small_asks: u32 = 0
@@ -1316,7 +1318,11 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         return
     }
     if HAS_CUES && word == "cue" {
-        for k in 0..h.frame.films.len() { h.film_cue(k) }
+        for k in 0..h.frame.films.len() {
+            if h.frame.films[k].id != id { continue }
+            h.frame.films[k].cue_waits = false
+            h.film_cue(k)
+        }
         return
     }
     if word == "sleep" {

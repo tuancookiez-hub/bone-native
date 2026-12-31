@@ -64,8 +64,9 @@ pub fn Host.film_cue<S, Msg>(mut h: Host<S, Msg>, k: u64) needs { Kit, FrameKit,
     let (text, next): (str, f64) = if h.frame.films[k].cues.is_empty() { ("", 1.0e9) } else {
         cues_at(h.frame.films[k].cues, std.f64.max(frame_seconds(FrameKit.now(Obj { raw: h.frame.films[k].player })), 0.0))
     }
-    if h.frame.films[k].told == FILM_PLAYS && next < 0.5 {
-        let _ = Kit.later(Kit.class(c"NSTimer"), std.f64.max(next, 0.02), Obj { raw: h.frame.ear }, Kit.sel(c"frameCue:"), Kit.number(Kit.class(c"NSNumber"), 0), false)
+    if h.frame.films[k].told == FILM_PLAYS && next < 0.5 && !h.frame.films[k].cue_waits {
+        h.frame.films[k].cue_waits = true
+        let _ = Kit.later(Kit.class(c"NSTimer"), std.f64.max(next, 0.02), Obj { raw: h.frame.films[k].helper }, Kit.sel(c"frameCue:"), Kit.number(Kit.class(c"NSNumber"), 0), false)
     }
     // On the whole screen another player shows the film.
     let full = h.frame.films[k].full

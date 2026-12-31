@@ -91,7 +91,10 @@ pub fn DroidHost.film_cue<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, 
     if h.frame.films[k].ready && !h.frame.films[k].cues.is_empty() {
         let (now, next) = cues_at(h.frame.films[k].cues, film_now(d, h.frame.films[k].player))
         text = move now
-        if h.frame.films[k].told == FILM_PLAYS && next < 0.5 { d.later(AT_CUE, h.frame.films[k].note, std.num.max((next * 1000.0).ceil().to_i64(), 20)) }
+        if h.frame.films[k].told == FILM_PLAYS && next < 0.5 && !h.frame.films[k].cue_waits {
+            h.frame.films[k].cue_waits = true
+            d.later(AT_CUE, h.frame.films[k].note, std.num.max((next * 1000.0).ceil().to_i64(), 20))
+        }
     }
     if text == h.frame.films[k].cue_told { return }
     let label = h.frame.films[k].cue_label
@@ -122,6 +125,7 @@ pub fn DroidHost.film_words_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, n
     let k: u64 = 0
     while k < h.frame.films.len() && h.frame.films[k].note != note { k += 1 }
     if note == 0 || k == h.frame.films.len() { return }
+    if what == AT_CUE { h.frame.films[k].cue_waits = false }
     if what == AT_TIMED {
         let said = h.d.item(args, 1)
         h.frame.films[k].cue_timed = if said == 0 { "" } else { h.d.str(h.d.obj(said, CUE_TEXT, [0])).trim().clone() }
