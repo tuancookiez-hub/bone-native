@@ -48,6 +48,9 @@ pub struct PhotoDroid { waiting: Vec<(str, str)> = [] }
 priv const PHOTO_ASKS: u32 = 1700
 priv const PHOTO_MAY_WRITE: str = "android.permission.WRITE_EXTERNAL_STORAGE"
 
+/// What is still being written. A folder of its own: the thread of the files empties theirs.
+priv fn Droid.photo_parts(d: Droid) -> str needs { Vm, std.Unsafe } { "${d.files_folder(.Parts)}_photo" }
+
 /// How the camera held the picture, 1 to 8 as Exif counts. 1 when nothing is written.
 priv fn Droid.photo_held(d: Droid, path: str) -> i32 needs { Vm, std.Unsafe } {
     let facts = d.make(PHOTO_EXIF, [d.words(path)])
@@ -146,7 +149,7 @@ priv fn Droid.photo_edit_now(d: Droid, args: str, mark: str) -> str needs { Vm, 
             if value != 0 { place.push((name.clone(), d.str(value))) }
         }
     }
-    let parts = d.files_folder(.Parts)
+    let parts = d.photo_parts()
     d.files_make_folder(parts)
     d.files_make_folder(files_above(to))
     let part = "$parts/photo-$mark"
@@ -235,7 +238,7 @@ priv fn Droid.photo_get_now(d: Droid, t: Vec<str>, mark: str) -> str needs { Vm,
     let fault: u64 = 0
     let from = d.attempt(d.obj(d.whole(), PHOTO_ROOM, [0]), PHOTO_FROM, JAVA_OBJECT, [uri], mut fault)
     if from == 0 { return photo_failed(t[0]) }
-    let parts = d.files_folder(.Parts)
+    let parts = d.photo_parts()
     d.files_make_folder(parts)
     let part = "$parts/library-$mark"
     let _ = d.still_attempt(PHOTO_COPY_IN, JAVA_STILL_LONG, [from, d.files_path(part), pick_no(d, c"java/nio/file/CopyOption")], mut fault)
@@ -255,6 +258,8 @@ priv fn Droid.photo_get_now(d: Droid, t: Vec<str>, mark: str) -> str needs { Vm,
 pub fn Droid.photo_work(d: Droid, j: OffJob) -> str needs { Vm, std.Unsafe } {
     let t = list_words(j.args)
     let mark = "${d.still_long(CLOCK, [0])}-${j.serial}"
+    // What an earlier run left half done.
+    if j.serial == 1 { let _ = d.files_drop(d.photo_parts()) }
     if j.method == "edit" { return d.photo_edit_now(j.args, mark) }
     if (j.method == "save" || j.method == "save_film") && t.len() == 1 { return d.photo_save(t[0], j.method == "save_film") }
     if j.method == "list" && t.len() == 2 { return d.photo_list_now(t) }
