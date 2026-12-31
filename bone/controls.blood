@@ -40,7 +40,7 @@ priv fn first_letters(text: str, most: u32) -> str {
     let at: u32 = 0
     for c: u32 in text.chars() {
         if at == most { break }
-        push_letter(mut out, c)
+        push_sign(mut out, c)
         at += 1
     }
     out.into_str_lossy()
