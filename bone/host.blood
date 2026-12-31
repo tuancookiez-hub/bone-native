@@ -193,7 +193,10 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if h.moving && h.link == 0 { h.want_frame() }
         if HAS_OTA && !h.started && h.far.box == 0 { h.ota_run_pick() }
         let env = h.read_env()
-        if env.width <= 0.0 || h.started && env == h.env { return }
+        if env.width <= 0.0 || h.started && env == h.env {
+            if h.started && h.replies.is_owed() { h.send(Wire {}, draw, on) }
+            return
+        }
         let keys = h.env.keyboard
         h.env = env
         if HAS_GLIDE && h.started && keys != env.keyboard { h.tie_keys(keys) }
@@ -279,7 +282,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             end_work(at)
             // A picture may have told that it is there.
             if !HAS_PICTURE || h.replies.words.is_empty() { return }
-            h.send(std.mem.replace(mut h.replies, Wire {}), draw, on)
+            h.send(Wire {}, draw, on)
             return
         }
         say_reply(mut w, j.token.to_u32(), j.status > 0, j.status.to_u32(), if j.result == 0 { "" } else { Kit.utf8(Obj { raw: j.result }) ?? "" })
@@ -302,6 +305,8 @@ priv fn Host.send<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut h: Host<S, Msg>, move news: Wire, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
     let w = move news
+    // What was answered outside `apply`, or had no turn left the last time.
+    w.join(std.mem.replace(mut h.replies, Wire {}))
     let turns: u32 = 0
     while !w.words.is_empty() && turns < 8 {
         turns += 1
@@ -310,6 +315,11 @@ priv fn Host.send<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.replies.words.clear()
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
+    }
+    // The rest comes in the phone's next turn, so that the page stays alive: an app may load one thing after the other.
+    if w.is_owed() {
+        h.replies = move w
+        again_later(h.root, c"layoutSubviews", 0)
     }
 }
 
@@ -458,7 +468,9 @@ priv fn Host.want_frame<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
 
 pub fn Host.later<S, Msg>(h: Host<S, Msg>, token: u32, ms: f32) needs { Kit } {
     let info = Kit.number(Kit.class(c"NSNumber"), token)
-    let _ = Kit.later(Kit.class(c"NSTimer"), ms.to_f64() / 1000.0, Obj { raw: h.root }, Kit.sel(c"boneTimer:"), info, false)
+    let timer = Kit.later(Kit.class(c"NSTimer"), ms.to_f64() / 1000.0, Obj { raw: h.root }, Kit.sel(c"boneTimer:"), info, false)
+    // By itself it would stand still while a finger scrolls or holds a slider.
+    Kit.time_in(Kit.main_loop(Kit.class(c"NSRunLoop")), timer, words("UITrackingRunLoopMode"))
 }
 
 priv fn Host.measure<S, Msg>(mut h: Host<S, Msg>, slot: u32) needs { Kit } {

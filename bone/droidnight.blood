@@ -466,6 +466,10 @@ pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
         places[up.to_u64()] += 1
     }
     if h.wake.awake || h.wake.light >= 0.0 { h.screen_dress() }
+    if HAS_DEVICE_SCREEN {
+        if h.secret { let _ = h.screens_call("hide", "[true]") }
+        if h.screens.taken != 0 || h.screens.recorded != 0 { for on in ["[false]", "[true]"] { let _ = h.screens_call("watch", on) } }
+    }
     // The back gesture belongs to the page that is gone.
     if d.get(D_SDK) >= 33 { d.let_go(d.get(D_BACK)) }
     d.set(D_BACK, 0)

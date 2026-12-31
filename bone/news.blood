@@ -5,6 +5,12 @@ namespace bone
 /// Adds messages that were written elsewhere.
 pub fn Wire.join(mut w: Wire, other: Wire) { for word in other.words { w.word(word) } }
 
+/// Whether somebody waits for these words. A wish to draw again is no answer: two drawings that ask for each other for ever would keep the phone busy.
+pub fn Wire.is_owed(w: Wire) -> bool {
+    for word in w.words { if word != EV_REDRAW { return true } }
+    false
+}
+
 /// Something happened to a view, and there is no more to say about it.
 pub fn view_did(mut w: Wire, event: u32, slot: u32) {
     w.word(EV_NATIVE)
