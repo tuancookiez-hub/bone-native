@@ -7,6 +7,15 @@
 </picture>
 </h1>
 
+<p align="center">
+  <a href="https://github.com/tuancookiez-hub/bone-native/blob/main/LICENSE"><img src="https://img.shields.io/github/license/tuancookiez-hub/bone-native" alt="MIT license"></a>
+  <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/written%20in-Blood-DC1F3A" alt="Written in Blood"></a>
+  <a href="https://github.com/tuancookiez-hub/bone-native#build-it"><img src="https://img.shields.io/badge/platform-iOS%20%7C%20Android-555" alt="iOS and Android"></a>
+  <a href="https://github.com/tuancookiez-hub/bone-native/releases/latest"><img src="https://img.shields.io/github/v/release/tuancookiez-hub/bone-native" alt="Latest release"></a>
+  <a href="https://github.com/tuancookiez-hub/bone-native/commits/main"><img src="https://img.shields.io/github/last-commit/tuancookiez-hub/bone-native" alt="Last commit"></a>
+  <a href="https://github.com/tuancookiez-hub/bone-native/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/tuancookiez-hub/bone-native/check.yml?branch=main&label=check" alt="Check workflow"></a>
+</p>
+
 **Bone Native makes iPhone and Android apps in the [Blood](https://blood-lang.org) language.** You describe the screen once, and it keeps the phone's own
 views in step with it. There is no Java, Kotlin or JavaScript file, neither in your app nor in the framework. The only Swift is the iPhone's alarm, and small parts of the kits for
 widgets and Siri, which Apple offers to nothing else.
